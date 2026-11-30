@@ -233,8 +233,7 @@ pub fn umu_command(umu: &[String], launch: LaunchCommand, exe: &str, proton: Opt
     if gamemode {
         argv.insert(0, "gamemoderun".into());
     }
-    // PROTON_LOG as upstream: Proton writes ~/steam-<id>.log for bug reports.
-    let mut env = vec![("PROTON_LOG".to_string(), "1".to_string()), ("WINEPREFIX".to_string(), prefix.to_string_lossy().into_owned())];
+    let mut env = vec![("WINEPREFIX".to_string(), prefix.to_string_lossy().into_owned())];
     if let Some(proton) = proton {
         // Without PROTONPATH, umu-run fetches and uses UMU-Proton, as upstream relies on.
         env.push(("PROTONPATH".into(), proton.to_string_lossy().into_owned()));
@@ -337,7 +336,7 @@ mod tests {
         let cmd = umu_command(&["umu-run".into()], launch, "/g/a.exe", Some(Path::new("/p/GE")), Path::new("/pfx"), Some("105600"), true, false);
         assert_eq!(cmd.command, "gamemoderun");
         assert_eq!(cmd.args, ["gamescope", "-f", "--", "umu-run", "/g/a.exe", "-x"]);
-        assert_eq!(cmd.env, [("PROTON_LOG".into(), "1".into()), ("WINEPREFIX".into(), "/pfx".into()), ("PROTONPATH".into(), "/p/GE".into()), ("GAMEID".into(), "umu-105600".into()), ("A".to_string(), "1".to_string())]);
+        assert_eq!(cmd.env, [("WINEPREFIX".into(), "/pfx".into()), ("PROTONPATH".into(), "/p/GE".into()), ("GAMEID".into(), "umu-105600".into()), ("A".to_string(), "1".to_string())]);
         let plain = umu_command(&["python3".into(), "/d/umu-run".into()], LaunchCommand { command: "/g/a.exe".into(), args: vec![], env: vec![] }, "/g/a.exe", None, Path::new("/x"), None, false, true);
         assert_eq!((plain.command.as_str(), plain.args.as_slice()), ("python3", ["/d/umu-run".to_string(), "/g/a.exe".to_string()].as_slice()));
         assert!(plain.env.contains(&("MANGOHUD".into(), "1".into())));
