@@ -214,7 +214,7 @@ pub fn prepare_prefix(umu: &[String], prefix: &Path, proton: Option<&Path>, stea
     if let Some(dir) = prefix.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let mut env = vec![("PROTON_LOG".to_string(), "1".to_string()), ("WINEPREFIX".to_string(), prefix.to_string_lossy().into_owned())];
+    let mut env = vec![("WINEPREFIX".to_string(), prefix.to_string_lossy().into_owned())];
     env.extend(steam_id.map(|id| ("GAMEID".to_string(), format!("umu-{id}"))));
     env.extend(proton.map(|p| ("PROTONPATH".to_string(), p.to_string_lossy().into_owned())));
     let (program, prefix_args) = umu.split_first().ok_or("umu-run is not installed")?;

@@ -1,0 +1,97 @@
+@use "../../scss/globals.scss";
+
+$ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+.mod-manager {
+  display: flex;
+  flex-direction: column;
+  gap: calc(globals.$spacing-unit * 1.5);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: globals.$spacing-unit calc(globals.$spacing-unit * 3)
+    calc(globals.$spacing-unit * 3);
+  box-sizing: border-box;
+  overflow: hidden;
+
+  // A shelf of cover art, scrolling sideways when the library has many moddable games.
+  &__strip {
+    display: flex;
+    flex-shrink: 0;
+    gap: 10px;
+    padding: 4px 4px 8px;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  &__hint {
+    margin: 0;
+    color: globals.$body-color;
+    font-size: globals.$hint-font-size;
+  }
+
+  &__cover {
+    flex-shrink: 0;
+    width: 64px;
+    height: 96px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgb(255 255 255 / 0.08);
+    opacity: 0.55;
+    cursor: pointer;
+    transition:
+      opacity 0.35s $ease-out,
+      transform 0.35s $ease-out,
+      box-shadow 0.35s $ease-out;
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    &:hover {
+      opacity: 0.85;
+      transform: translateY(-2px);
+    }
+
+    &--active,
+    &--active:hover {
+      opacity: 1;
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+
+      &:hover {
+        transform: none;
+      }
+    }
+  }
+
+  &__cover-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 4px;
+    color: globals.$muted-color;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  > .mods-panel {
+    flex: 1;
+  }
+}

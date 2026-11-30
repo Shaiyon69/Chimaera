@@ -1,0 +1,940 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AlertIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckCircleIcon,
+  CircleSlashIcon,
+  DownloadIcon,
+  FileDirectoryIcon,
+  LinkExternalIcon,
+  PlusIcon,
+  SearchIcon,
+  SyncIcon,
+  TrashIcon,
+  XIcon,
+} from "@primer/octicons-react";
+import type {
+  GameShop,
+  InstalledMod,
+  ModDetails,
+  ModOverview,
+  ModSearchResponse,
+  ModSort,
+} from "@types";
+import {
+  Button,
+  CheckboxField,
+  SelectField,
+  TextField,
+} from "@renderer/components";
+import { useToast } from "@renderer/hooks";
+import { logger } from "@renderer/logger";
+import "./mods-panel.scss";
+
+export interface ModsPanelProps {
+  shop: GameShop;
+  objectId: string;
+  title: string;
+  /** The game's library hero art, shown behind the top bar. */
+  hero: string | null;
+}
+
+const SEARCH_DELAY_MS = 300;
+const PAGE_SIZE = 60;
+const NEW_PROFILE = "__new__";
+const SORTS: ModSort[] = [
+  "relevance",
+  "downloads",
+  "rating",
+  "updated",
+  "created",
+  "name",
+];
+const VISIBLE_CATEGORIES = 14;
+
+const compact = (count: number) =>
+  new Intl.NumberFormat(undefined, { notation: "compact" }).format(count);
+
+const shortDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString() : "";
+
+const pretty = (name: string | null | undefined, fallback: string) =>
+  (name ?? fallback).replaceAll("_", " ");
+
+interface HeroLayer {
+  url: string;
+  id: number;
+  shown: boolean;
+}
+
+/** Cross-fades the bar's game art: a new image fades in over the old once it has loaded. */
+function HeroBackdrop({ url }: Readonly<{ url: string | null }>) {
+  const [layers, setLayers] = useState<HeroLayer[]>([]);
+  const nextId = useRef(0);
+
+  useEffect(() => {
+    setLayers((list) => {
+      if (!url) return list.map((l) => ({ ...l, shown: false }));
+      if (list.at(-1)?.url === url) return list;
+      return [...list.slice(-1), { url, id: ++nextId.current, shown: false }];
+    });
+  }, [url]);
+
+  const show = (id: number) =>
+    setLayers((list) =>
+      list.map((l) => (l.id === id ? { ...l, shown: true } : l))
+    );
+  // Once the newest is fully in, the ones under it are not needed.
+  const settle = (id: number) =>
+    setLayers((list) =>
+      list.at(-1)?.id === id ? list.filter((l) => l.id === id) : list
+    );
+
+  return (
+    <div className="mods-panel__hero" aria-hidden="true">
+      {layers.map((layer) => (
+        <img
+          key={layer.id}
+          src={layer.url}
+          alt=""
+          className={`mods-panel__hero-image ${layer.shown ? "mods-panel__hero-image--shown" : ""}`}
+          onLoad={() => show(layer.id)}
+          onTransitionEnd={() => settle(layer.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function ModsPanel({
+  shop,
+  objectId,
+  title,
+  hero,
+}: Readonly<ModsPanelProps>) {
+  const { t } = useTranslation("mods");
+  const { showErrorToast } = useToast();
+  const [overview, setOverview] = useState<ModOverview | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [newProfile, setNewProfile] = useState<string | null>(null);
+  const [view, setView] = useState<"installed" | "browse">("installed");
+
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<ModSort>("relevance");
+  const [categories, setCategories] = useState<string[]>([]);
+  const [allCategories, setAllCategories] = useState(false);
+  const [search, setSearch] = useState<ModSearchResponse | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const [selected, setSelected] = useState<string | null>(null);
+  const [details, setDetails] = useState<ModDetails | null>(null);
+  const readmeRef = useRef<HTMLDivElement>(null);
+
+  const pendingRef = useRef(false);
+  pendingRef.current = overview?.indexPending ?? false;
+
+  const run = useCallback(
+    async (action: string, call: () => Promise<ModOverview>) => {
+      setBusy(action);
+      try {
+        setOverview(await call());
+      } catch (error) {
+        logger.error("Mod action failed", action, error);
+        showErrorToast(t("action_failed"), String(error));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [showErrorToast, t]
+  );
+
+  // Switching games keeps the current panel on screen (dimmed, not clickable) until the new
+  // game's data arrives, instead of unmounting to a "Loading" line and blinking.
+  const [overviewFor, setOverviewFor] = useState<string | null>(null);
+  const [searchFor, setSearchFor] = useState<string | null>(null);
+  const switching = overviewFor !== objectId || searchFor !== objectId;
+
+  useEffect(() => {
+    setSelected(null);
+    setQuery("");
+    setCategories([]);
+    let cancelled = false;
+    window.electron
+      .getModOverview(shop, objectId)
+      .then((loaded) => {
+        if (cancelled) return;
+        setOverview(loaded);
+        setOverviewFor(objectId);
+      })
+      .catch((error) => {
+        logger.error("Mod overview failed", error);
+        if (!cancelled) showErrorToast(t("action_failed"), String(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shop, objectId, showErrorToast, t]);
+
+  // Bumped per new search, so a late "next page" from an older search is dropped.
+  const searchId = useRef(0);
+  const loadingMore = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const id = ++searchId.current;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      window.electron
+        .searchMods(shop, objectId, {
+          query,
+          sort,
+          categories,
+          deprecated: false,
+          offset: 0,
+          limit: PAGE_SIZE,
+        })
+        .then((response) => {
+          if (cancelled || id !== searchId.current) return;
+          setSearch(response);
+          setSearchFor(objectId);
+          // The search downloaded the list the overview was missing; refresh update info quietly.
+          if (pendingRef.current) {
+            pendingRef.current = false;
+            window.electron
+              .getModOverview(shop, objectId)
+              .then(setOverview)
+              .catch((error) =>
+                logger.warn("Mod overview refresh failed", error)
+              );
+          }
+        })
+        .catch((error) => logger.warn("Mod search failed", error))
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, SEARCH_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [shop, objectId, query, sort, categories]);
+
+  // Next page, appended when the end of the results scrolls into view.
+  const loadMore = useCallback(() => {
+    if (!search || loadingMore.current) return;
+    if (search.results.length >= search.total) return;
+    loadingMore.current = true;
+    const id = searchId.current;
+    window.electron
+      .searchMods(shop, objectId, {
+        query,
+        sort,
+        categories,
+        deprecated: false,
+        offset: search.results.length,
+        limit: PAGE_SIZE,
+      })
+      .then((page) => {
+        if (id !== searchId.current) return;
+        setSearch((current) =>
+          current
+            ? { ...page, results: [...current.results, ...page.results] }
+            : page
+        );
+      })
+      .catch((error) => logger.warn("Mod search page failed", error))
+      .finally(() => {
+        loadingMore.current = false;
+      });
+  }, [search, shop, objectId, query, sort, categories]);
+
+  const sentinelRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node) return;
+    // Starts loading a little before the bottom, so scrolling rarely waits.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) loadMore();
+      },
+      // The list scrolls, not the window, so it is the root the margin applies to.
+      { root: node.parentElement, rootMargin: "0px 0px 400px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+    // The sentinel only exists in the Browse view.
+  }, [loadMore, view]);
+
+  useEffect(() => {
+    setDetails(null);
+    if (!selected) return;
+    let cancelled = false;
+    window.electron
+      .getModDetails(shop, objectId, selected)
+      .then((d) => {
+        if (!cancelled) setDetails(d);
+      })
+      .catch((error) => {
+        logger.warn("Mod details failed", error);
+        if (!cancelled) setSelected(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shop, objectId, selected, overview?.mods]);
+
+  // README links open in the browser, never inside the app window.
+  useEffect(() => {
+    const node = readmeRef.current;
+    if (!node) return;
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as HTMLElement).closest("a");
+      if (!link) return;
+      event.preventDefault();
+      if (link.href.startsWith("http")) window.electron.openExternal(link.href);
+    };
+    node.addEventListener("click", onClick);
+    return () => node.removeEventListener("click", onClick);
+  }, [details]);
+
+  if (!overview) {
+    return (
+      <div className="mods-panel">
+        <p className="mods-panel__hint">{t("loading")}</p>
+      </div>
+    );
+  }
+
+  const mods = overview.mods;
+  const updates = mods.filter((m) => m.hasUpdate);
+  const disabled = busy !== null;
+  const installedIds = new Set(mods.map((m) => m.id.toLowerCase()));
+
+  const statusText = {
+    chimaera: t("status_chimaera"),
+    disabled: t("status_disabled"),
+    other: t("status_other"),
+    none: t("status_none"),
+  }[overview.status];
+
+  const nameOf = (id: string) =>
+    pretty(
+      mods.find((m) => m.id === id)?.name,
+      id.split("-").slice(1).join("-")
+    );
+
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matchesQuery = (mod: InstalledMod) => {
+    const text =
+      `${mod.name ?? mod.id} ${mod.owner ?? ""} ${mod.description ?? ""}`
+        .toLowerCase()
+        .replaceAll("_", " ");
+    return terms.every((term) => text.includes(term));
+  };
+
+  const toggleCategory = (name: string) =>
+    setCategories((list) =>
+      list.includes(name) ? list.filter((c) => c !== name) : [...list, name]
+    );
+
+  const submitProfile = () => {
+    const name = newProfile?.trim();
+    if (!name) return;
+    setNewProfile(null);
+    run("profile", () =>
+      window.electron.switchModProfile(shop, objectId, name)
+    );
+  };
+
+  const install = (id: string) =>
+    run("install", () => window.electron.installMod(shop, objectId, id));
+  const remove = (id: string) =>
+    run("remove", () => window.electron.removeMod(shop, objectId, id));
+
+  const rowClass = (id: string, extra = "") =>
+    `mods-panel__row ${selected === id ? "mods-panel__row--selected" : ""} ${extra}`;
+
+  const renderMod = (mod: InstalledMod, index: number) => (
+    <li
+      key={mod.id}
+      className={rowClass(mod.id, mod.enabled ? "" : "mods-panel__row--off")}
+    >
+      <button
+        type="button"
+        className="mods-panel__select"
+        aria-pressed={selected === mod.id}
+        onClick={() => setSelected(selected === mod.id ? null : mod.id)}
+      >
+        {mod.icon ? (
+          <img
+            className="mods-panel__icon"
+            src={mod.icon}
+            alt=""
+            loading="lazy"
+          />
+        ) : (
+          <span className="mods-panel__icon" aria-hidden="true" />
+        )}
+        <span className="mods-panel__text">
+          <span className="mods-panel__name">
+            {pretty(mod.name, mod.id)}
+            {mod.isLoader && (
+              <span className="mods-panel__chip">{t("loader")}</span>
+            )}
+          </span>
+          <span className="mods-panel__meta">
+            {mod.owner && t("by", { owner: mod.owner })} · v{mod.version}
+            {mod.hasUpdate && (
+              <span className="mods-panel__update">
+                {" "}
+                <SyncIcon size={12} />{" "}
+                {t("update_to", { version: mod.latestVersion })}
+              </span>
+            )}
+          </span>
+          {mod.conflicts.length > 0 && (
+            <span className="mods-panel__conflict">
+              <AlertIcon size={12} />
+              {t("conflicts_with", {
+                mods: mod.conflicts.map(nameOf).join(", "),
+              })}
+            </span>
+          )}
+        </span>
+      </button>
+      <div className="mods-panel__row-actions">
+        {mod.hasUpdate && (
+          <Button
+            theme="outline"
+            disabled={disabled}
+            onClick={() =>
+              run("update", () =>
+                window.electron.updateMods(shop, objectId, [mod.id])
+              )
+            }
+          >
+            {t("update")}
+          </Button>
+        )}
+        <button
+          type="button"
+          className="mods-panel__icon-button"
+          aria-label={t("move_up")}
+          title={t("move_up")}
+          disabled={disabled || index === 0}
+          onClick={() =>
+            run("move", () =>
+              window.electron.moveMod(shop, objectId, mod.id, index - 1)
+            )
+          }
+        >
+          <ArrowUpIcon />
+        </button>
+        <button
+          type="button"
+          className="mods-panel__icon-button"
+          aria-label={t("move_down")}
+          title={t("move_down")}
+          disabled={disabled || index === mods.length - 1}
+          onClick={() =>
+            run("move", () =>
+              window.electron.moveMod(shop, objectId, mod.id, index + 1)
+            )
+          }
+        >
+          <ArrowDownIcon />
+        </button>
+        <CheckboxField
+          label={t("enabled")}
+          checked={mod.enabled}
+          disabled={disabled}
+          onChange={() =>
+            run("toggle", () =>
+              window.electron.setModEnabled(
+                shop,
+                objectId,
+                mod.id,
+                !mod.enabled
+              )
+            )
+          }
+        />
+        <button
+          type="button"
+          className="mods-panel__icon-button"
+          aria-label={t("remove")}
+          title={t("remove")}
+          disabled={disabled}
+          onClick={() => remove(mod.id)}
+        >
+          <TrashIcon />
+        </button>
+      </div>
+    </li>
+  );
+
+  const shownCategories = allCategories
+    ? (search?.categories ?? [])
+    : (search?.categories ?? []).slice(0, VISIBLE_CATEGORIES);
+
+  const renderDetails = () => {
+    if (!details) {
+      return <p className="mods-panel__hint">{t("details_loading")}</p>;
+    }
+    const isInstalled = installedIds.has(details.fullName.toLowerCase());
+    return (
+      <>
+        <div className="mods-panel__details-head">
+          {details.icon && (
+            <img
+              className="mods-panel__details-icon"
+              src={details.icon}
+              alt=""
+            />
+          )}
+          <div className="mods-panel__text">
+            <h3 className="mods-panel__details-name">
+              {pretty(details.name, details.fullName)}
+            </h3>
+            <span className="mods-panel__meta">
+              {t("by", { owner: details.owner })} · v
+              {details.installedVersion ?? details.version}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="mods-panel__icon-button"
+            aria-label={t("close_details")}
+            title={t("close_details")}
+            onClick={() => setSelected(null)}
+          >
+            <XIcon />
+          </button>
+        </div>
+
+        <p className="mods-panel__details-summary">{details.description}</p>
+
+        <div className="mods-panel__stats">
+          <span>
+            <DownloadIcon size={12} />{" "}
+            {t("downloads", { amount: compact(details.downloads) })}
+          </span>
+          <span>{t("rating", { count: details.rating ?? 0 })}</span>
+          {details.updated && (
+            <span>{t("updated_on", { date: shortDate(details.updated) })}</span>
+          )}
+          {details.deprecated && (
+            <span className="mods-panel__conflict">
+              <AlertIcon size={12} /> {t("deprecated")}
+            </span>
+          )}
+        </div>
+
+        {details.categories?.length > 0 && (
+          <div className="mods-panel__chips">
+            {details.categories.map((c) => (
+              <span key={c} className="mods-panel__chip">
+                {c}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="mods-panel__details-actions">
+          {isInstalled ? (
+            <Button
+              theme="outline"
+              disabled={disabled}
+              onClick={() => remove(details.fullName)}
+            >
+              <TrashIcon /> {t("remove")}
+            </Button>
+          ) : (
+            <Button
+              disabled={disabled}
+              onClick={() => install(details.fullName)}
+            >
+              <DownloadIcon /> {t("install")}
+            </Button>
+          )}
+          {details.url && (
+            <Button
+              theme="dark"
+              onClick={() => window.electron.openExternal(details.url)}
+            >
+              <LinkExternalIcon /> {t("open_thunderstore")}
+            </Button>
+          )}
+        </div>
+
+        <details className="mods-panel__deps">
+          <summary>
+            {t("dependencies")} ({details.dependencies?.length ?? 0})
+          </summary>
+          {details.dependencies?.length ? (
+            <ul>
+              {details.dependencies.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mods-panel__hint">{t("no_dependencies")}</p>
+          )}
+        </details>
+
+        {details.readme ? (
+          <div
+            ref={readmeRef}
+            className="mods-panel__readme"
+            // Rendered and sanitised in Rust (thunderstore::markdown_to_safe_html).
+            dangerouslySetInnerHTML={{ __html: details.readme }}
+          />
+        ) : (
+          <p className="mods-panel__hint">{t("readme_unavailable")}</p>
+        )}
+      </>
+    );
+  };
+
+  return (
+    <div className={`mods-panel ${switching ? "mods-panel--switching" : ""}`}>
+      <section className="mods-panel__card mods-panel__bar">
+        <HeroBackdrop url={hero} />
+        <h2 className="mods-panel__game-title">{title}</h2>
+        <div
+          className={`mods-panel__status mods-panel__status--${overview.status}`}
+          role="status"
+        >
+          {overview.status === "chimaera" ? (
+            <CheckCircleIcon />
+          ) : (
+            <CircleSlashIcon />
+          )}
+          <span>{statusText}</span>
+        </div>
+
+        <div className="mods-panel__bar-actions">
+          <div className="mods-panel__profile">
+            {newProfile === null ? (
+              <SelectField
+                label={t("profile")}
+                value={overview.profile}
+                disabled={disabled}
+                options={[
+                  ...overview.profiles.map((name) => ({
+                    key: name,
+                    value: name,
+                    label: name,
+                  })),
+                  {
+                    key: NEW_PROFILE,
+                    value: NEW_PROFILE,
+                    label: t("new_profile"),
+                  },
+                ]}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  if (name === NEW_PROFILE) return setNewProfile("");
+                  run("profile", () =>
+                    window.electron.switchModProfile(shop, objectId, name)
+                  );
+                }}
+              />
+            ) : (
+              <form
+                className="mods-panel__new-profile"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitProfile();
+                }}
+              >
+                <TextField
+                  label={t("new_profile")}
+                  value={newProfile}
+                  maxLength={40}
+                  onChange={(event) => setNewProfile(event.target.value)}
+                />
+                <Button
+                  type="submit"
+                  theme="outline"
+                  disabled={!newProfile.trim()}
+                >
+                  <PlusIcon /> {t("create")}
+                </Button>
+                <Button theme="dark" onClick={() => setNewProfile(null)}>
+                  {t("cancel")}
+                </Button>
+              </form>
+            )}
+          </div>
+          {overview.status === "chimaera" ? (
+            <Button
+              theme="outline"
+              disabled={disabled}
+              onClick={() =>
+                run("disable", () =>
+                  window.electron.disableMods(shop, objectId)
+                )
+              }
+            >
+              <CircleSlashIcon /> {t("disable_all")}
+            </Button>
+          ) : (
+            <Button
+              disabled={disabled || mods.length === 0 || !overview.gameFolder}
+              title={overview.gameFolder ? undefined : t("no_game_folder")}
+              onClick={() =>
+                run("activate", () =>
+                  window.electron.activateMods(shop, objectId)
+                )
+              }
+            >
+              <CheckCircleIcon /> {t("activate")}
+            </Button>
+          )}
+          {updates.length > 0 && (
+            <Button
+              theme="outline"
+              disabled={disabled}
+              onClick={() =>
+                run("update", () =>
+                  window.electron.updateMods(shop, objectId, [])
+                )
+              }
+            >
+              <SyncIcon /> {t("update_all", { count: updates.length })}
+            </Button>
+          )}
+          {overview.galeProfiles.length > 0 && (
+            <Button
+              theme="outline"
+              disabled={disabled}
+              title={overview.galeProfiles
+                .map((p) => t("gale_profile", { name: p.name, count: p.mods }))
+                .join("\n")}
+              onClick={() =>
+                run("gale", () =>
+                  window.electron.importGaleMods(shop, objectId)
+                )
+              }
+            >
+              <DownloadIcon /> {t("import_gale")}
+            </Button>
+          )}
+          <Button
+            theme="dark"
+            onClick={() => window.electron.openFolder(overview.profilePath)}
+          >
+            <FileDirectoryIcon /> {t("open_folder")}
+          </Button>
+        </div>
+        {busy && busy !== "load" && (
+          <p className="mods-panel__hint" role="status">
+            {t(`busy_${busy}`)}
+          </p>
+        )}
+      </section>
+
+      <div className="mods-panel__body">
+        <section className="mods-panel__card mods-panel__main">
+          <div className="mods-panel__tabs">
+            <div className="mods-panel__toggle" role="tablist">
+              {(["installed", "browse"] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === id}
+                  className={`mods-panel__tab ${view === id ? "mods-panel__tab--active" : ""}`}
+                  onClick={() => setView(id)}
+                >
+                  {id === "installed"
+                    ? t("installed_count", { count: mods.length })
+                    : t("browse")}
+                </button>
+              ))}
+            </div>
+            {view === "browse" && (
+              <SelectField
+                className="mods-panel__sort"
+                value={sort}
+                options={SORTS.map((s) => ({
+                  key: s,
+                  value: s,
+                  label: t(`sort_${s}`),
+                }))}
+                onChange={(event) => setSort(event.target.value as ModSort)}
+              />
+            )}
+            <label className="mods-panel__search">
+              <SearchIcon size={14} />
+              <input
+                type="search"
+                placeholder={t("search")}
+                aria-label={t("search")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+
+          {view === "installed" &&
+            (mods.length === 0 ? (
+              <p className="mods-panel__hint">{t("empty")}</p>
+            ) : (
+              <ol
+                key={overviewFor}
+                className="mods-panel__list mods-panel__fade"
+              >
+                {mods
+                  .map((mod, index) => [mod, index] as const)
+                  .filter(([mod]) => matchesQuery(mod))
+                  .map(([mod, index]) => renderMod(mod, index))}
+              </ol>
+            ))}
+
+          {view === "browse" && (
+            <>
+              {shownCategories.length > 0 && (
+                <div
+                  className="mods-panel__chips"
+                  role="group"
+                  aria-label={t("categories")}
+                >
+                  {shownCategories.map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      aria-pressed={categories.includes(c.name)}
+                      className={`mods-panel__filter ${categories.includes(c.name) ? "mods-panel__filter--on" : ""}`}
+                      onClick={() => toggleCategory(c.name)}
+                    >
+                      {categories.includes(c.name) && (
+                        <CheckCircleIcon size={12} />
+                      )}
+                      {c.name}{" "}
+                      <span className="mods-panel__faint">{c.count}</span>
+                    </button>
+                  ))}
+                  {(search?.categories.length ?? 0) > VISIBLE_CATEGORIES && (
+                    <button
+                      type="button"
+                      className="mods-panel__filter"
+                      onClick={() => setAllCategories(!allCategories)}
+                    >
+                      {allCategories ? "−" : "+"}
+                      {allCategories
+                        ? ""
+                        : ` ${(search?.categories.length ?? 0) - VISIBLE_CATEGORIES}`}
+                    </button>
+                  )}
+                  {categories.length > 0 && (
+                    <button
+                      type="button"
+                      className="mods-panel__filter"
+                      onClick={() => setCategories([])}
+                    >
+                      <XIcon size={12} /> {t("clear_filters")}
+                    </button>
+                  )}
+                </div>
+              )}
+              {search && (
+                <p className="mods-panel__hint">
+                  {t("results_count", { total: search.total })}
+                </p>
+              )}
+              {!searching && search?.results.length === 0 && (
+                <p className="mods-panel__hint">{t("no_results")}</p>
+              )}
+              <ul key={searchFor} className="mods-panel__list mods-panel__fade">
+                {search?.results.map((result) => (
+                  <li
+                    key={result.fullName}
+                    className={rowClass(result.fullName)}
+                  >
+                    <button
+                      type="button"
+                      className="mods-panel__select"
+                      aria-pressed={selected === result.fullName}
+                      onClick={() =>
+                        setSelected(
+                          selected === result.fullName ? null : result.fullName
+                        )
+                      }
+                    >
+                      <img
+                        className="mods-panel__icon"
+                        src={result.icon}
+                        alt=""
+                        loading="lazy"
+                      />
+                      <span className="mods-panel__text">
+                        <span className="mods-panel__name">
+                          {pretty(result.name, result.fullName)}
+                        </span>
+                        <span className="mods-panel__meta">
+                          {t("by", { owner: result.owner })} · v{result.version}{" "}
+                          ·{" "}
+                          {t("downloads", {
+                            amount: compact(result.downloads),
+                          })}
+                        </span>
+                        <span className="mods-panel__description">
+                          {result.description}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="mods-panel__row-actions">
+                      {installedIds.has(result.fullName.toLowerCase()) ? (
+                        <span className="mods-panel__chip">
+                          <CheckCircleIcon size={12} /> {t("is_installed")}
+                        </span>
+                      ) : (
+                        <Button
+                          theme="outline"
+                          disabled={disabled}
+                          onClick={() => install(result.fullName)}
+                        >
+                          <DownloadIcon /> {t("install")}
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+                {search && search.results.length < search.total && (
+                  <li
+                    ref={sentinelRef}
+                    className="mods-panel__hint mods-panel__more"
+                    aria-hidden="true"
+                  >
+                    {t("loading_more")}
+                  </li>
+                )}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <aside
+          className="mods-panel__card mods-panel__details"
+          aria-label={t("details_title")}
+        >
+          <h3 className="mods-panel__title">{t("details_title")}</h3>
+          {selected ? (
+            <div
+              key={details?.fullName ?? "loading"}
+              className="mods-panel__fade"
+            >
+              {renderDetails()}
+            </div>
+          ) : (
+            <p className="mods-panel__hint">{t("details_empty")}</p>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

@@ -53,6 +53,7 @@ mod scan;
 mod screenshots;
 mod local_files;
 mod misc;
+mod mods;
 mod notifications;
 mod optiscaler;
 mod processed_image;

@@ -43,6 +43,7 @@ const pathTitle: Record<string, string> = {
   "/downloads": "downloads",
   "/settings": "settings",
   "/friends": "friends",
+  "/mods": "mods",
 };
 
 export function Header() {

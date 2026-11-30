@@ -47,6 +47,7 @@ shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.4.
 chd = "0.4.0"
 flate2 = "1.1.10"
 regex = "1.13.1"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 
 [target.'cfg(windows)'.dependencies]
 lnk = "0.6"
