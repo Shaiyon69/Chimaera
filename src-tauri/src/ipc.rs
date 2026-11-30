@@ -168,6 +168,26 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "getOptiscalerGpu" => Ok(optiscaler::gpu(app).await),
         "getOptiscalerStatus" => optiscaler::status(app, shop(args), object_id(args), arg_str(args, 2)).await,
         "installOptiscaler" => optiscaler::install_for_game(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default(), arg_str(args, 3)).await,
+        "getModSupport" => Ok(crate::mods::support(app, shop(args), object_id(args)).await),
+        "getModdableGames" => {
+            let ids: Vec<String> = args.first().and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            crate::mods::moddable(app, &ids).await
+        }
+        "getModOverview" => crate::mods::overview(app, shop(args), object_id(args)).await,
+        "searchMods" => crate::mods::search(app, shop(args), object_id(args), args.get(2).unwrap_or(&Value::Null)).await,
+        "getModDetails" => crate::mods::details(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).await,
+        "installMod" => crate::mods::install(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).await,
+        "removeMod" => crate::mods::remove(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).await,
+        "setModEnabled" => crate::mods::set_enabled(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_bool).unwrap_or(true)).await,
+        "moveMod" => crate::mods::move_to(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_u64).unwrap_or(0) as usize).await,
+        "updateMods" => {
+            let ids: Vec<String> = args.get(2).and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            crate::mods::update(app, shop(args), object_id(args), &ids).await
+        }
+        "switchModProfile" => crate::mods::switch_profile(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).await,
+        "activateMods" => crate::mods::activate(app, shop(args), object_id(args)).await,
+        "disableMods" => crate::mods::disable(app, shop(args), object_id(args)).await,
+        "importGaleMods" => crate::mods::import_gale(app, shop(args), object_id(args)).await,
         "uninstallOptiscaler" => optiscaler::uninstall_for_game(app, shop(args), object_id(args)).map(|_| Value::Null),
         "setOptiPatcher" => optiscaler::set_optipatcher(app, shop(args), object_id(args), args.get(2).and_then(Value::as_bool).unwrap_or(false)).await.map(|_| Value::Null),
         "getOptiscalerProfiles" => Ok(optiscaler::profiles(app)),

@@ -3,6 +3,7 @@ import {
   DownloadIcon,
   BookIcon,
   HomeIcon,
+  PackageIcon,
   PeopleIcon,
 } from "@primer/octicons-react";
 
@@ -32,6 +33,12 @@ export const routes = [
     tint: "#7fa7e0",
     nameKey: "downloads",
     render: () => <DownloadIcon />,
+  },
+  {
+    path: "/mods",
+    tint: "#9fb3cf",
+    nameKey: "mods",
+    render: () => <PackageIcon />,
   },
   {
     path: "/friends",

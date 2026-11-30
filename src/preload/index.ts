@@ -905,6 +905,41 @@ contextBridge.exposeInMainWorld("electron", {
   ) => ipcRenderer.invoke("installOptiscaler", shop, objectId, proxy, version),
   uninstallOptiscaler: (shop: GameShop, objectId: string) =>
     ipcRenderer.invoke("uninstallOptiscaler", shop, objectId),
+  getModSupport: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("getModSupport", shop, objectId),
+  getModdableGames: (objectIds: string[]) =>
+    ipcRenderer.invoke("getModdableGames", objectIds),
+  getModOverview: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("getModOverview", shop, objectId),
+  searchMods: (
+    shop: GameShop,
+    objectId: string,
+    options: Record<string, unknown>
+  ) => ipcRenderer.invoke("searchMods", shop, objectId, options),
+  getModDetails: (shop: GameShop, objectId: string, id: string) =>
+    ipcRenderer.invoke("getModDetails", shop, objectId, id),
+  installMod: (shop: GameShop, objectId: string, id: string) =>
+    ipcRenderer.invoke("installMod", shop, objectId, id),
+  removeMod: (shop: GameShop, objectId: string, id: string) =>
+    ipcRenderer.invoke("removeMod", shop, objectId, id),
+  setModEnabled: (
+    shop: GameShop,
+    objectId: string,
+    id: string,
+    enabled: boolean
+  ) => ipcRenderer.invoke("setModEnabled", shop, objectId, id, enabled),
+  moveMod: (shop: GameShop, objectId: string, id: string, index: number) =>
+    ipcRenderer.invoke("moveMod", shop, objectId, id, index),
+  updateMods: (shop: GameShop, objectId: string, ids: string[]) =>
+    ipcRenderer.invoke("updateMods", shop, objectId, ids),
+  switchModProfile: (shop: GameShop, objectId: string, name: string) =>
+    ipcRenderer.invoke("switchModProfile", shop, objectId, name),
+  activateMods: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("activateMods", shop, objectId),
+  disableMods: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("disableMods", shop, objectId),
+  importGaleMods: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("importGaleMods", shop, objectId),
   setOptiPatcher: (shop: GameShop, objectId: string, enabled: boolean) =>
     ipcRenderer.invoke("setOptiPatcher", shop, objectId, enabled),
   getOptiscalerProfiles: () => ipcRenderer.invoke("getOptiscalerProfiles"),

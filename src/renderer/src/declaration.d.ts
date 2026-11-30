@@ -3,6 +3,11 @@ import type {
   SystemPowerAction,
   AppUpdaterEvent,
   GameShop,
+  ModOverview,
+  ModDetails,
+  ModSearchOptions,
+  ModSearchResponse,
+  ModSupport,
   LauncherId,
   DetectedLauncherGame,
   Steam250Game,
@@ -552,6 +557,59 @@ declare global {
       version?: string
     ) => Promise<{ version: string }>;
     uninstallOptiscaler: (shop: GameShop, objectId: string) => Promise<void>;
+    getModSupport: (
+      shop: GameShop,
+      objectId: string
+    ) => Promise<ModSupport | null>;
+    getModdableGames: (
+      objectIds: string[]
+    ) => Promise<{ objectId: string; community: string; name: string }[]>;
+    getModOverview: (shop: GameShop, objectId: string) => Promise<ModOverview>;
+    searchMods: (
+      shop: GameShop,
+      objectId: string,
+      options: ModSearchOptions
+    ) => Promise<ModSearchResponse>;
+    getModDetails: (
+      shop: GameShop,
+      objectId: string,
+      id: string
+    ) => Promise<ModDetails>;
+    installMod: (
+      shop: GameShop,
+      objectId: string,
+      id: string
+    ) => Promise<ModOverview>;
+    removeMod: (
+      shop: GameShop,
+      objectId: string,
+      id: string
+    ) => Promise<ModOverview>;
+    setModEnabled: (
+      shop: GameShop,
+      objectId: string,
+      id: string,
+      enabled: boolean
+    ) => Promise<ModOverview>;
+    moveMod: (
+      shop: GameShop,
+      objectId: string,
+      id: string,
+      index: number
+    ) => Promise<ModOverview>;
+    updateMods: (
+      shop: GameShop,
+      objectId: string,
+      ids: string[]
+    ) => Promise<ModOverview>;
+    switchModProfile: (
+      shop: GameShop,
+      objectId: string,
+      name: string
+    ) => Promise<ModOverview>;
+    activateMods: (shop: GameShop, objectId: string) => Promise<ModOverview>;
+    disableMods: (shop: GameShop, objectId: string) => Promise<ModOverview>;
+    importGaleMods: (shop: GameShop, objectId: string) => Promise<ModOverview>;
     getOptiscalerProfiles: () => Promise<
       {
         id: string;
