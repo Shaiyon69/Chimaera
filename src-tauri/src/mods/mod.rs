@@ -3,6 +3,7 @@
 //! Storage, under `<downloads folder>/Chimaera/mods/`: `cache/` zips, `store/<id>-<version>/`
 //! extracted packages, `thunderstore/` schema and index caches, `<community>/<profile>/` profiles.
 
+pub mod cyberpunk;
 pub mod deploy;
 pub mod gale;
 pub mod loose;
@@ -211,7 +212,69 @@ async fn nexus_apply(app: &AppHandle, shop: &str, object_id: &str, ctx: &NexusCt
     }
     ensure_closed(app, shop, object_id)?;
     let (profile, store, mods) = (ctx.profile_dir(), ctx.store(), mods.to_vec());
-    tauri::async_runtime::spawn_blocking(move || loose::deploy(&profile, &store, &game_dir, &mods)).await.map_err(|e| e.to_string())?.map(|_| ())
+    tauri::async_runtime::spawn_blocking(move || loose::deploy(&profile, &store, &game_dir, &mods)).await.map_err(|e| e.to_string())??;
+    redmod_sync(app, shop, object_id, ctx).await
+}
+
+/// Cyberpunk, after the game folder changed: redeploys the REDmods when their list changed since the
+/// last run (kept per game, since the folder is shared by all profiles). Missing REDmod tools are
+/// left to the health check.
+async fn redmod_sync(app: &AppHandle, shop: &str, object_id: &str, ctx: &NexusCtx) -> Result<(), String> {
+    let Some(game_dir) = ctx.game_dir.clone().filter(|_| ctx.domain == "cyberpunk2077") else { return Ok(()) };
+    let mods = deploy::read_profile(&ctx.profile_dir());
+    let names = cyberpunk::redmods(&ctx.store(), &mods, loose::is_deployed(&ctx.profile_dir()), &game_dir);
+    let text = cyberpunk::modlist_text(&names);
+    let stamp = cyberpunk::deploy_stamp(&names, &game_dir);
+    let last = ctx.community_dir.join("redmod-last.txt");
+    if std::fs::read_to_string(&last).ok().as_deref() == Some(stamp.as_str()) {
+        return Ok(());
+    }
+    // redMod rewrites r6/cache/modded, which a running game has open.
+    ensure_closed(app, shop, object_id)?;
+    if names.is_empty() {
+        cyberpunk::clear_output(&game_dir)?;
+    } else if game_dir.join(cyberpunk::REDMOD_EXE).is_file() {
+        let modlist = ctx.community_dir.join("redmod-modlist.txt");
+        std::fs::create_dir_all(&ctx.community_dir).map_err(|e| e.to_string())?;
+        std::fs::write(&modlist, &text).map_err(|e| e.to_string())?;
+        let log = ctx.community_dir.join("redmod.log");
+        let command = redmod_command(app, shop, object_id, &game_dir, &modlist, &log).await?;
+        let cwd = game_dir.join(cyberpunk::REDMOD_EXE).parent().unwrap_or(&game_dir).to_path_buf();
+        let process_log = if cfg!(windows) { log.clone() } else { ctx.community_dir.join("redmod-proton.log") };
+        nexus_progress(app, "REDmod", "redmod", 0.0, None);
+        let result = tauri::async_runtime::spawn_blocking(move || cyberpunk::run(&command, &cwd, &process_log, &log)).await.map_err(|e| e.to_string());
+        nexus_progress(app, "REDmod", "idle", 1.0, None);
+        result??;
+    } else {
+        return Ok(());
+    }
+    std::fs::write(&last, &stamp).map_err(|e| e.to_string())
+}
+
+/// redMod.exe as is on Windows; elsewhere a batch file running it, through umu-run with the game's
+/// Proton, in the game's prefix (Steam's own `compatdata` prefix for a Steam install).
+async fn redmod_command(app: &AppHandle, shop: &str, object_id: &str, game_dir: &Path, modlist: &Path, log: &Path) -> Result<crate::launch::LaunchCommand, String> {
+    if cfg!(windows) {
+        return Ok(cyberpunk::deploy_command(game_dir, modlist));
+    }
+    let batch = modlist.with_file_name("redmod-deploy.bat");
+    std::fs::write(&batch, cyberpunk::deploy_batch(game_dir, modlist, log)).map_err(|e| e.to_string())?;
+    let command = crate::launch::LaunchCommand { command: "C:\\windows\\system32\\cmd.exe".into(), args: vec!["/c".into(), cyberpunk::windows_path(&batch)], env: Vec::new() };
+    use crate::data_location::DataDir;
+    let store = app.state::<Store>();
+    let key = crate::games::game_key(shop, object_id);
+    let (game, prefs) = (store.get("games", &key)?, store.get("", "userPreferences")?);
+    let data_dir = app.path().chimaera_data_dir().map_err(|e| e.to_string())?;
+    if crate::umu_updater::umu_program(&data_dir).is_none() {
+        crate::umu_updater::check_for_updates(data_dir.clone()).await;
+    }
+    let umu = crate::umu_updater::umu_program(&data_dir).ok_or("REDmod needs umu-run, which could not be downloaded")?;
+    let prefix = crate::proton::prefix_for(&game, &prefs, &key);
+    // Steam's prefix stays on Steam's Proton, so redMod does not move it to another version.
+    let proton = crate::proton::steam_prefix_proton(&prefix).or_else(|| crate::proton::resolve(&game, &prefs, &crate::proton::installed_versions()));
+    let exe = command.command.clone();
+    // No GAMEID: the game's protonfixes are for the game, not for redMod.
+    Ok(crate::proton::umu_command(&umu, command, &exe, proton.as_deref(), &crate::proton::umu_prefix(&prefix), None, false, false))
 }
 
 struct Ctx {
@@ -562,6 +625,8 @@ pub async fn switch_profile(app: &AppHandle, shop: &str, object_id: &str, name: 
         ctx.profile = name.to_string();
         let mods = deploy::read_profile(&ctx.profile_dir());
         nexus_apply(app, shop, object_id, &ctx, &mods, was_applied).await?;
+        // Not reapplied: the old profile's REDmods left with the undeploy.
+        redmod_sync(app, shop, object_id, &ctx).await?;
         return Ok(nexus_overview_of(&ctx));
     }
     let mut ctx = ctx(app, shop, object_id).await?;
@@ -611,6 +676,7 @@ pub async fn disable(app: &AppHandle, shop: &str, object_id: &str) -> Result<Val
         if let Some(dir) = &ctx.game_dir {
             loose::undeploy(&ctx.profile_dir(), dir)?;
         }
+        redmod_sync(app, shop, object_id, &ctx).await?;
         return Ok(nexus_overview_of(&ctx));
     }
     let ctx = ctx(app, shop, object_id).await?;
@@ -827,13 +893,13 @@ fn issue(severity: &str, title: String, detail: String, url: Option<String>) -> 
 }
 
 /// Frameworks Cyberpunk mods load through: (what a mod ships, the framework file, its name, Nexus mod id).
-const CYBERPUNK_FRAMEWORKS: [(&str, &str, &str, u64); 6] = [
+// REDmod is checked on its own in `health`.
+const CYBERPUNK_FRAMEWORKS: [(&str, &str, &str, u64); 5] = [
     ("red4ext/plugins", "red4ext/RED4ext.dll", "RED4ext", 2380),
     ("bin/x64/plugins/cyber_engine_tweaks/mods", "bin/x64/plugins/cyber_engine_tweaks.asi", "Cyber Engine Tweaks", 107),
     ("r6/scripts", "engine/tools/scc.exe", "redscript", 1511),
     ("r6/tweaks", "red4ext/plugins/TweakXL/TweakXL.dll", "TweakXL", 4197),
     ("archive/pc/mod/*.xl", "red4ext/plugins/ArchiveXL/ArchiveXL.dll", "ArchiveXL", 4198),
-    ("mods", "tools/redmod/bin/redMod.exe", "REDmod (free DLC)", 0),
 ];
 
 fn has_content(dir: &Path) -> bool {
@@ -865,13 +931,22 @@ pub async fn health(app: &AppHandle, shop: &str, object_id: &str) -> Result<Valu
             }
         }
         if ctx.domain == "cyberpunk2077" {
+            if cyberpunk::has_redmods(dir) && !dir.join(cyberpunk::REDMOD_EXE).is_file() {
+                issues.push(issue("error", "REDmod is missing".into(), "Mods in mods/ need the free REDmod DLC. Install it from the game's DLC list in Steam (or GOG), then change any mod to deploy them.".into(), None));
+            }
+            if cyberpunk::has_redmods(dir) && cyberpunk::redmod_scripts_broken(dir) {
+                issues.push(issue("error", "REDmod 2.5 cannot deploy".into(), "REDmod 2.5 ships a script its own compiler rejects, so mods in mods/ are not deployed. Install the REDmod 2.5 Deploy Fix, then change any mod to deploy them.".into(), Some(page(cyberpunk::REDMOD_SCRIPT_FIX_MOD))));
+            }
+            if let Some(line) = cyberpunk::steam_launch_line(dir) {
+                issues.push(issue("info", "Steam launch options for mods".into(), format!("A Steam install starts through Steam, from Chimaera too, so paste this into the game's launch options in Steam: {line}. Other installs get these from Chimaera's launch."), None));
+            }
             for (uses, needs, framework, mod_id) in CYBERPUNK_FRAMEWORKS {
                 let used = match uses.strip_suffix("/*.xl") {
                     Some(folder) => std::fs::read_dir(dir.join(folder)).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("xl"))),
                     None => has_content(&dir.join(uses)),
                 };
                 if used && !dir.join(needs).exists() {
-                    let url = (mod_id > 0).then(|| page(mod_id));
+                    let url = Some(page(mod_id));
                     issues.push(issue("error", format!("{framework} is missing"), format!("Mods in {uses} need {framework}, and it is not in the game folder."), url));
                 }
             }

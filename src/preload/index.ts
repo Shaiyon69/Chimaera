@@ -964,7 +964,14 @@ contextBridge.exposeInMainWorld("electron", {
   onNexusDownload: (
     cb: (value: {
       name: string;
-      stage: "download" | "extract" | "apply" | "done" | "error";
+      stage:
+        | "download"
+        | "extract"
+        | "apply"
+        | "redmod"
+        | "idle"
+        | "done"
+        | "error";
       progress: number;
       message: string | null;
     }) => void

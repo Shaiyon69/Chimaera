@@ -2876,6 +2876,7 @@
     "nexus_stage_download": "Downloading {{name}}… {{percent}}%",
     "nexus_stage_extract": "Extracting {{name}}…",
     "nexus_stage_apply": "Applying {{name}} to the game…",
+    "nexus_stage_redmod": "Deploying REDmods…",
     "games": "Moddable games",
     "installed_count": "Installed ({{count}})",
     "sort": "Sort",

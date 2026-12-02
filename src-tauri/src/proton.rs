@@ -141,6 +141,23 @@ pub fn steam_compat_prefix(exe: &str, key: &str) -> Option<PathBuf> {
     Some(Path::new(library).join("steamapps/compatdata").join(app_id).join("pfx"))
 }
 
+/// The Proton Steam last ran a `compatdata/<id>/pfx` with: `config_info` beside it lists that
+/// Proton's own files (`<proton>/files/share/fonts/`) after the version line.
+pub fn steam_prefix_proton(prefix: &Path) -> Option<PathBuf> {
+    let info = std::fs::read_to_string(prefix.parent()?.join("config_info")).ok()?;
+    let dir = info.lines().find_map(|line| line.find("/files/").map(|at| PathBuf::from(&line[..at])))?;
+    dir.join("proton").is_file().then_some(dir)
+}
+
+/// What umu-run needs as WINEPREFIX: it is the compat-data folder, and Proton uses its `pfx/`. Given
+/// Steam's own `compatdata/<id>/pfx`, that is the parent; otherwise umu links `pfx` to the prefix itself.
+pub fn umu_prefix(prefix: &Path) -> PathBuf {
+    match prefix.parent() {
+        Some(compat) if prefix.ends_with("pfx") && compat.join("version").is_file() => compat.to_path_buf(),
+        _ => prefix.to_path_buf(),
+    }
+}
+
 /// A game Steam installed itself, so Steam's own Proton choice should run it.
 pub fn is_steam_install(exe: &str) -> bool {
     exe.contains("/steamapps/common/")
@@ -278,6 +295,22 @@ mod tests {
         let mut names: Vec<String> = flatpak_tools(&[root.clone()]).into_iter().map(|(n, _)| n).collect();
         names.sort();
         assert_eq!(names, ["GE-Proton10-25", "Proton (Flatpak beta)"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_the_proton_steam_used() {
+        let root = std::env::temp_dir().join(format!("chimaera-compat-{}", uuid::Uuid::new_v4()));
+        let proton = root.join("tools/Proton-CachyOS Latest");
+        std::fs::create_dir_all(proton.join("files")).unwrap();
+        std::fs::write(proton.join("proton"), "").unwrap();
+        std::fs::create_dir_all(root.join("compat/pfx")).unwrap();
+        std::fs::write(root.join("compat/config_info"), format!("CachyOS-11.0-100\n{0}/files/share/fonts/\n{0}/files/lib/\n", proton.display())).unwrap();
+        assert_eq!(steam_prefix_proton(&root.join("compat/pfx")), Some(proton));
+        assert_eq!(steam_prefix_proton(&root.join("missing/pfx")), None);
+        std::fs::write(root.join("compat/version"), "CachyOS-11.0-100").unwrap();
+        assert_eq!(umu_prefix(&root.join("compat/pfx")), root.join("compat"));
+        assert_eq!(umu_prefix(&root.join("tools")), root.join("tools"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

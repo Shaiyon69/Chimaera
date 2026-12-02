@@ -56,7 +56,14 @@ export interface ModsPanelProps {
 /** A Nexus "Mod Manager Download" in progress (`on-nexus-download`). */
 interface NexusTask {
   name: string;
-  stage: "download" | "extract" | "apply" | "done" | "error";
+  stage:
+    | "download"
+    | "extract"
+    | "apply"
+    | "redmod"
+    | "idle"
+    | "done"
+    | "error";
   progress: number;
   message: string | null;
 }
@@ -174,7 +181,7 @@ export function ModsPanel({
     });
     const offDownload = window.electron.onNexusDownload((task) => {
       setNexusTask(
-        task.stage === "done" || task.stage === "error" ? null : task
+        ["done", "error", "idle"].includes(task.stage) ? null : task
       );
       if (task.stage === "done")
         showSuccessToast(t("nexus_installed", { name: task.name }));
