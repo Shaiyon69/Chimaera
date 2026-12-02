@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+const SUCCESS_LINE: &str = "SMAPI is installed!";
 const RELEASES: &str = "https://api.github.com/repos/Pathoschild/SMAPI/releases/latest";
 
 pub fn is_installed(game_dir: &Path) -> bool {
@@ -86,17 +87,33 @@ pub fn install(zip: &Path, tmp: &Path, game_dir: &Path) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    if !is_installed(game_dir) {
-        let log = std::fs::read_to_string(&log_path).unwrap_or_default();
-        let last: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
-        return Err(format!("SMAPI did not install: {}", last[last.len().saturating_sub(3)..].join(" ")));
+    let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+    match failure(&log, is_installed(game_dir)) {
+        Some(reason) => Err(format!("SMAPI did not install: {reason}")),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// `smapi-internal` alone proves nothing on an update, since an earlier install left it. Only the
+/// installer's own success line ("SMAPI is installed! ...", checked in 4.5.2) counts.
+fn failure(log: &str, installed: bool) -> Option<String> {
+    if installed && log.contains(SUCCESS_LINE) {
+        return None;
+    }
+    let last: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
+    Some(last[last.len().saturating_sub(3)..].join(" "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_counts_only_with_the_success_line() {
+        assert_eq!(failure("Extracting install files...\nSMAPI is installed! Launch the game the same way as before to play with mods.\n", true), None);
+        assert_eq!(failure("Extracting install files...\nOops! The installer couldn't delete x\n", true).as_deref(), Some("Extracting install files... Oops! The installer couldn't delete x"));
+        assert!(failure("SMAPI is installed!", false).is_some());
+    }
 
     /// Live: installs the newest SMAPI into a copy of the user's game folder (the real one is not touched).
     /// `cargo test --lib mods::smapi -- --ignored --nocapture`
