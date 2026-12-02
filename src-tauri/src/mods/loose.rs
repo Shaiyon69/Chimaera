@@ -161,6 +161,10 @@ fn link_or_copy(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
+    // A hard link to `from` left here would make the copy fallback truncate both files.
+    if to.symlink_metadata().is_ok() {
+        fs::remove_file(to)?;
+    }
     fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
 }
 
@@ -300,6 +304,19 @@ fn push_unique(list: &mut Vec<String>, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relinking_an_existing_hard_link_keeps_the_content() {
+        let root = std::env::temp_dir().join(format!("chimaera-relink-{}", uuid::Uuid::new_v4()));
+        let (game, store) = (root.join("game.archive"), root.join("store/x.archive"));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&game, b"data").unwrap();
+        link_or_copy_file(&game, &store).unwrap();
+        link_or_copy_file(&game, &store).unwrap();
+        assert_eq!(fs::read(&game).unwrap(), b"data");
+        assert_eq!(fs::read(&store).unwrap(), b"data");
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("chimaera-loose-{name}-{}", uuid::Uuid::new_v4()));
