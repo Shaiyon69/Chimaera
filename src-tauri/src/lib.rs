@@ -223,6 +223,8 @@ pub fn run() {
                 .decorations(false)
                 .background_color(tauri::webview::Color(0, 0, 0, 0xff))
                 .initialization_script(&process_script())
+                // Tauri's file-drop handler swallows HTML5 drag events on Windows (Mods list reordering).
+                .disable_drag_drop_handler()
                 .build()?
                 .on_window_event({
                     let app = app.handle().clone();
