@@ -19,7 +19,7 @@ import { VersionSelect } from "@renderer/pages/game-details/modals/game-options-
 import { findBundledGame } from "@shared";
 import type { LibraryGame } from "@types";
 
-import { resolveImageSource } from "./library-game-card";
+import { GameCover } from "./game-cover";
 import { OptiscalerSettings } from "./optiscaler-settings";
 
 import "./graphics-bulk-modal.scss";
@@ -45,30 +45,6 @@ const CHIPS = [
   { label: "FSR", tone: "amd", kinds: ["fsr", "fsrfg"] },
   { label: "XeSS", tone: "intel", kinds: ["xess", "xefg"] },
 ] as const;
-
-/** Cover with the same fallback order as the library grid. */
-function Cover({ game }: Readonly<{ game: LibraryGame }>) {
-  const sources = [
-    game.customCoverImageUrl,
-    game.coverImageUrl,
-    game.libraryImageUrl,
-    game.iconUrl,
-  ]
-    .map(resolveImageSource)
-    .filter((src, i, all) => src && all.indexOf(src) === i);
-  const [index, setIndex] = useState(0);
-
-  if (index >= sources.length)
-    return <span className="graphics-bulk__cover-fallback">{game.title}</span>;
-  return (
-    <img
-      src={sources[index]}
-      alt=""
-      loading="lazy"
-      onError={() => setIndex((i) => i + 1)}
-    />
-  );
-}
 
 export function GraphicsBulkModal({
   visible,
@@ -607,7 +583,10 @@ export function GraphicsBulkModal({
                       onClick={() => !running && toggle(key)}
                     >
                       <span className="graphics-bulk__cover">
-                        <Cover game={g} />
+                        <GameCover
+                          game={g}
+                          fallbackClassName="graphics-bulk__cover-fallback"
+                        />
                         <span
                           className="graphics-bulk__check"
                           aria-hidden="true"
