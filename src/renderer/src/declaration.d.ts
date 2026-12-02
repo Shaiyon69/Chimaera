@@ -4,10 +4,12 @@ import type {
   AppUpdaterEvent,
   GameShop,
   ModOverview,
+  ModHealthIssue,
   ModDetails,
   ModSearchOptions,
   ModSearchResponse,
   ModSupport,
+  NexusAccount,
   LauncherId,
   DetectedLauncherGame,
   Steam250Game,
@@ -562,8 +564,22 @@ declare global {
       objectId: string
     ) => Promise<ModSupport | null>;
     getModdableGames: (
-      objectIds: string[]
-    ) => Promise<{ objectId: string; community: string; name: string }[]>;
+      games: { shop: GameShop; objectId: string; title: string }[]
+    ) => Promise<
+      {
+        shop: GameShop;
+        objectId: string;
+        source: "thunderstore" | "nexus";
+        community?: string;
+        name?: string;
+        nexus?: {
+          gameId: number;
+          domainName: string;
+          name: string;
+          modCount: number;
+        };
+      }[]
+    >;
     getModOverview: (shop: GameShop, objectId: string) => Promise<ModOverview>;
     searchMods: (
       shop: GameShop,
@@ -610,6 +626,30 @@ declare global {
     activateMods: (shop: GameShop, objectId: string) => Promise<ModOverview>;
     disableMods: (shop: GameShop, objectId: string) => Promise<ModOverview>;
     importGaleMods: (shop: GameShop, objectId: string) => Promise<ModOverview>;
+    importNexusAppMods: (
+      shop: GameShop,
+      objectId: string
+    ) => Promise<ModOverview>;
+    installSmapi: (shop: GameShop, objectId: string) => Promise<ModOverview>;
+    getModHealth: (
+      shop: GameShop,
+      objectId: string
+    ) => Promise<ModHealthIssue[]>;
+    getNexusAccount: () => Promise<NexusAccount | null>;
+    setNexusApiKey: (key: string) => Promise<NexusAccount>;
+    clearNexusApiKey: () => Promise<void>;
+    openNexusPage: (url: string) => Promise<void>;
+    onModsChanged: (
+      cb: (value: { shop: GameShop; objectId: string }) => void
+    ) => () => Electron.IpcRenderer;
+    onNexusDownload: (
+      cb: (value: {
+        name: string;
+        stage: "download" | "extract" | "apply" | "done" | "error";
+        progress: number;
+        message: string | null;
+      }) => void
+    ) => () => Electron.IpcRenderer;
     getOptiscalerProfiles: () => Promise<
       {
         id: string;

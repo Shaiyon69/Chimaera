@@ -5,12 +5,17 @@
 
 pub mod deploy;
 pub mod gale;
+pub mod loose;
+pub mod nexus;
+pub mod nexus_app;
+pub mod nx;
+pub mod smapi;
 pub mod thunderstore;
 
 use crate::store::Store;
 use deploy::Entry;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tauri::{AppHandle, Manager};
@@ -40,6 +45,173 @@ async fn game_for(app: &AppHandle, shop: &str, object_id: &str) -> Result<Option
     }
     let schema = thunderstore::schema(&root(app)?.join("thunderstore")).await?;
     Ok(thunderstore::find_game(&schema, object_id))
+}
+
+/// The Nexus game for a library game Thunderstore does not cover (phase 1 BepInEx games stay there).
+async fn nexus_game_for(app: &AppHandle, shop: &str, object_id: &str) -> Result<Option<Value>, String> {
+    if game_for(app, shop, object_id).await?.is_some() {
+        return Ok(None);
+    }
+    let record = app.state::<Store>().get("games", &crate::games::game_key(shop, object_id))?;
+    let Some(title) = record["title"].as_str() else { return Ok(None) };
+    let games = nexus::games(&root(app)?.join("nexus")).await?;
+    Ok(nexus::match_game(&games, title).cloned().filter(|g| g["domainName"].as_str().is_some_and(nexus::valid_domain)))
+}
+
+/// A Nexus game's mod folders: profiles under `nexus/<domain>/`, the store under `store/nexus-<domain>/`.
+struct NexusCtx {
+    root: PathBuf,
+    domain: String,
+    name: String,
+    community_dir: PathBuf,
+    profile: String,
+    game_dir: Option<PathBuf>,
+    game_id: u64,
+    /// The Nexus Mods app's database, when that app is installed.
+    nexus_app_db: Option<PathBuf>,
+}
+
+impl NexusCtx {
+    fn profile_dir(&self) -> PathBuf {
+        self.community_dir.join(&self.profile)
+    }
+    fn store(&self) -> PathBuf {
+        self.root.join("store").join(format!("nexus-{}", self.domain))
+    }
+    fn meta_file(&self) -> PathBuf {
+        self.community_dir.join("meta.json")
+    }
+    fn meta(&self) -> Value {
+        std::fs::read_to_string(self.meta_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}))
+    }
+    fn status(&self) -> &'static str {
+        match &self.game_dir {
+            None => "none",
+            Some(_) if loose::is_deployed(&self.profile_dir()) => "chimaera",
+            Some(dir) if loose::has_foreign_mods(&self.domain, dir) => "other",
+            Some(_) => "disabled",
+        }
+    }
+}
+
+fn nexus_ctx(app: &AppHandle, shop: &str, object_id: &str, game: &Value) -> Result<NexusCtx, String> {
+    let root = root(app)?;
+    let domain = game["domainName"].as_str().filter(|d| nexus::valid_domain(d)).ok_or("bad Nexus game")?.to_string();
+    let community_dir = root.join("nexus").join(&domain);
+    let profile = active_profile(&community_dir);
+    let record = app.state::<Store>().get("games", &crate::games::game_key(shop, object_id))?;
+    let game_dir = record["executablePath"].as_str().filter(|p| !p.is_empty()).and_then(|exe| Some(game_root(&domain, Path::new(exe).parent()?)));
+    let (data, local) = (app.path().data_dir().map_err(|e| e.to_string())?, app.path().local_data_dir().map_err(|e| e.to_string())?);
+    Ok(NexusCtx {
+        root,
+        domain,
+        name: game["name"].as_str().unwrap_or_default().to_string(),
+        community_dir,
+        profile,
+        game_dir,
+        game_id: game["id"].as_u64().unwrap_or(0),
+        nexus_app_db: nexus_app::db_dir(&data, &local),
+    })
+}
+
+/// The folder mods are installed relative to. Cyberpunk's exe sits in `bin/x64/`; the others next to the exe.
+fn game_root(domain: &str, exe_dir: &Path) -> PathBuf {
+    match domain {
+        "cyberpunk2077" if exe_dir.ends_with("bin/x64") || exe_dir.ends_with("bin\\x64") => exe_dir.parent().and_then(Path::parent).unwrap_or(exe_dir).to_path_buf(),
+        _ => exe_dir.to_path_buf(),
+    }
+}
+
+fn nexus_overview_of(ctx: &NexusCtx) -> Value {
+    let meta = ctx.meta();
+    let conflicts = loose::read_conflicts(&ctx.profile_dir());
+    let mods: Vec<Value> = deploy::read_profile(&ctx.profile_dir())
+        .iter()
+        .map(|m| {
+            let info = &meta[&m.id];
+            json!({
+                "id": m.id,
+                "version": m.version,
+                "enabled": m.enabled,
+                "name": info["name"],
+                "owner": info["owner"],
+                "description": info["description"],
+                "icon": info["icon"],
+                "url": info["url"],
+                "latestVersion": Value::Null,
+                "hasUpdate": false,
+                "isLoader": false,
+                "conflicts": conflicts.get(&m.id).cloned().unwrap_or_default(),
+            })
+        })
+        .collect();
+    json!({
+        "community": ctx.domain,
+        "gameName": ctx.name,
+        "profile": ctx.profile,
+        "profiles": profile_names(&ctx.community_dir, &ctx.profile),
+        "profilePath": ctx.profile_dir().to_string_lossy(),
+        "gameFolder": ctx.game_dir.as_ref().map(|d| d.to_string_lossy().into_owned()),
+        "status": ctx.status(),
+        "mods": mods,
+        "galeProfiles": [],
+        "indexPending": false,
+        "nexusApp": ctx.nexus_app_db.is_some(),
+        "smapi": (ctx.domain == "stardewvalley").then(|| {
+            let dir = ctx.game_dir.as_deref();
+            json!({"installed": dir.is_some_and(smapi::is_installed), "launchLine": dir.and_then(smapi::launch_line)})
+        }),
+    })
+}
+
+fn nexus_overview(app: &AppHandle, shop: &str, object_id: &str, game: &Value) -> Result<Value, String> {
+    let ctx = nexus_ctx(app, shop, object_id, game)?;
+    if !missing_icons(&ctx).is_empty() {
+        tauri::async_runtime::spawn(fill_icons(app.clone(), shop.to_string(), object_id.to_string(), game.clone()));
+    }
+    Ok(nexus_overview_of(&ctx))
+}
+
+/// Mods whose meta has no icon yet (`null`; `""` means Nexus had none), by Nexus mod id.
+fn missing_icons(ctx: &NexusCtx) -> Vec<(String, u64)> {
+    let meta = ctx.meta();
+    deploy::read_profile(&ctx.profile_dir()).into_iter().filter(|m| meta[&m.id].is_object() && meta[&m.id]["icon"].is_null()).filter_map(|m| Some((m.id.clone(), nexus::mod_id_of(&m.id)?))).collect()
+}
+
+/// Fetches the missing thumbnails off the overview path, saves them in meta, and tells the page to reload.
+async fn fill_icons(app: AppHandle, shop: String, object_id: String, game: Value) {
+    let Ok(ctx) = nexus_ctx(&app, &shop, &object_id, &game) else { return };
+    let wanted = missing_icons(&ctx);
+    let mut ids: Vec<u64> = wanted.iter().map(|(_, id)| *id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let found = match nexus::thumbnails(&ctx.domain, &ids).await {
+        Ok(found) => found,
+        Err(error) => return eprintln!("[mods] Nexus thumbnails: {error}"),
+    };
+    let _guard = LOCK.lock().await;
+    let mut meta = ctx.meta();
+    for (id, mod_id) in &wanted {
+        if meta[id].is_object() && meta[id]["icon"].is_null() {
+            meta[id]["icon"] = found.get(mod_id).cloned().unwrap_or_default().into();
+        }
+    }
+    if std::fs::write(ctx.meta_file(), serde_json::to_string_pretty(&meta).unwrap_or_default()).is_ok() {
+        use tauri::Emitter;
+        let _ = app.emit("on-mods-changed", json!({"shop": shop, "objectId": object_id}));
+    }
+}
+
+/// Saves the list and, when this profile is applied (or `apply`), puts it in the game folder.
+async fn nexus_apply(app: &AppHandle, shop: &str, object_id: &str, ctx: &NexusCtx, mods: &[Entry], apply: bool) -> Result<(), String> {
+    deploy::write_profile(&ctx.profile_dir(), mods)?;
+    let Some(game_dir) = ctx.game_dir.clone() else { return Ok(()) };
+    if !apply && !loose::is_deployed(&ctx.profile_dir()) {
+        return Ok(());
+    }
+    ensure_closed(app, shop, object_id)?;
+    let (profile, store, mods) = (ctx.profile_dir(), ctx.store(), mods.to_vec());
+    tauri::async_runtime::spawn_blocking(move || loose::deploy(&profile, &store, &game_dir, &mods)).await.map_err(|e| e.to_string())?.map(|_| ())
 }
 
 struct Ctx {
@@ -131,13 +303,24 @@ pub async fn support(app: &AppHandle, shop: &str, object_id: &str) -> Value {
     }
 }
 
-/// `getModdableGames`: which of these Steam app IDs Chimaera can mod, read from one schema load.
-pub async fn moddable(app: &AppHandle, ids: &[String]) -> Result<Value, String> {
-    let schema = thunderstore::schema(&root(app)?.join("thunderstore")).await?;
-    let list: Vec<Value> = ids
+/// `getModdableGames`: which library games (`{shop, objectId, title}`) have mods. A game Chimaera
+/// fully supports on Thunderstore (BepInEx) stays Thunderstore; any other game Nexus lists is Nexus.
+/// Either source failing to load only hides its games.
+pub async fn moddable(app: &AppHandle, games: &[Value]) -> Result<Value, String> {
+    let root = root(app)?;
+    let schema = thunderstore::schema(&root.join("thunderstore")).await.map_err(|e| eprintln!("[mods] Thunderstore schema: {e}")).ok();
+    let nexus_games = nexus::games(&root.join("nexus")).await.map_err(|e| eprintln!("[mods] Nexus games: {e}")).unwrap_or_default();
+    let list: Vec<Value> = games
         .iter()
-        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
-        .filter_map(|id| thunderstore::find_game(&schema, id).map(|g| json!({"objectId": id, "community": g.community, "name": g.name})))
+        .filter_map(|game| {
+            let (shop, object_id, title) = (game["shop"].as_str()?, game["objectId"].as_str()?, game["title"].as_str().unwrap_or_default());
+            let steam_id = (shop == "steam" && !object_id.is_empty() && object_id.bytes().all(|b| b.is_ascii_digit())).then_some(object_id);
+            if let Some(g) = steam_id.zip(schema.as_deref()).and_then(|(id, schema)| thunderstore::find_game(schema, id)) {
+                return Some(json!({"shop": shop, "objectId": object_id, "source": "thunderstore", "community": g.community, "name": g.name}));
+            }
+            let n = nexus::match_game(&nexus_games, title)?;
+            Some(json!({"shop": shop, "objectId": object_id, "source": "nexus", "nexus": {"gameId": n["id"], "domainName": n["domainName"], "name": n["name"], "modCount": n["modCount"]}}))
+        })
         .collect();
     Ok(Value::Array(list))
 }
@@ -162,6 +345,9 @@ async fn redeploy(ctx: &Ctx, mods: &[Entry]) -> Result<(), String> {
 
 /// `getModOverview`: the active profile's mods with update info, profiles, and game folder status.
 pub async fn overview(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        return nexus_overview(app, shop, object_id, &game);
+    }
     let ctx = ctx(app, shop, object_id).await?;
     overview_of(app, &ctx).await
 }
@@ -213,6 +399,9 @@ async fn overview_of(app: &AppHandle, ctx: &Ctx) -> Result<Value, String> {
 
 /// `searchMods`: options `{query, sort, categories, deprecated, limit}`.
 pub async fn search(app: &AppHandle, shop: &str, object_id: &str, options: &Value) -> Result<Value, String> {
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        return nexus::search(game["domainName"].as_str().unwrap_or_default(), options).await;
+    }
     let ctx = ctx(app, shop, object_id).await?;
     let packages = thunderstore::index(&ctx.index_cache(), &ctx.game, false).await?;
     let installed: HashSet<String> = deploy::read_profile(&ctx.profile_dir()).into_iter().map(|m| m.id.to_lowercase()).collect();
@@ -241,6 +430,10 @@ pub async fn details(app: &AppHandle, shop: &str, object_id: &str, id: &str) -> 
     if !valid_package_id(id) {
         return Err("bad package id".into());
     }
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        let mod_id = nexus::mod_id_of(id).ok_or("bad Nexus mod id")?;
+        return nexus::details(game["id"].as_u64().unwrap_or(0), game["domainName"].as_str().unwrap_or_default(), mod_id).await;
+    }
     let ctx = ctx(app, shop, object_id).await?;
     let packages = thunderstore::index(&ctx.index_cache(), &ctx.game, false).await?;
     let mut package = packages.iter().find(|p| p["fullName"].as_str().is_some_and(|f| f.eq_ignore_ascii_case(id))).cloned().ok_or("Not on Thunderstore")?;
@@ -264,6 +457,13 @@ pub async fn details(app: &AppHandle, shop: &str, object_id: &str, id: &str) -> 
 pub async fn install(app: &AppHandle, shop: &str, object_id: &str, id: &str) -> Result<Value, String> {
     if !valid_package_id(id) {
         return Err("bad package id".into());
+    }
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        // Until the download flow lands, Install opens the mod's files in the Nexus window.
+        let mod_id = nexus::mod_id_of(id).ok_or("bad Nexus mod id")?;
+        let domain = game["domainName"].as_str().unwrap_or_default();
+        nexus::open_browser(app, &format!("https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files"))?;
+        return nexus_overview(app, shop, object_id, &game);
     }
     let _guard = LOCK.lock().await;
     let ctx = ctx(app, shop, object_id).await?;
@@ -309,6 +509,13 @@ pub async fn move_to(app: &AppHandle, shop: &str, object_id: &str, id: &str, ind
 
 async fn edit(app: &AppHandle, shop: &str, object_id: &str, change: impl FnOnce(&mut Vec<Entry>)) -> Result<Value, String> {
     let _guard = LOCK.lock().await;
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        let ctx = nexus_ctx(app, shop, object_id, &game)?;
+        let mut mods = deploy::read_profile(&ctx.profile_dir());
+        change(&mut mods);
+        nexus_apply(app, shop, object_id, &ctx, &mods, false).await?;
+        return Ok(nexus_overview_of(&ctx));
+    }
     let ctx = ctx(app, shop, object_id).await?;
     let mut mods = deploy::read_profile(&ctx.profile_dir());
     change(&mut mods);
@@ -319,6 +526,10 @@ async fn edit(app: &AppHandle, shop: &str, object_id: &str, change: impl FnOnce(
 /// `updateMods`: the listed ids, or every mod with an update when the list is empty.
 pub async fn update(app: &AppHandle, shop: &str, object_id: &str, ids: &[String]) -> Result<Value, String> {
     let _guard = LOCK.lock().await;
+    // Nexus updates are a new download from the mod's page (a free account cannot download from the API).
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        return nexus_overview(app, shop, object_id, &game);
+    }
     let ctx = ctx(app, shop, object_id).await?;
     let packages = thunderstore::index(&ctx.index_cache(), &ctx.game, true).await?;
     let latest: std::collections::HashMap<String, String> = packages.iter().filter_map(|p| Some((p["fullName"].as_str()?.to_lowercase(), p["version"].as_str()?.to_string()))).collect();
@@ -340,6 +551,19 @@ pub async fn switch_profile(app: &AppHandle, shop: &str, object_id: &str, name: 
         return Err("Use letters, numbers, spaces, - _ ( ) only (up to 40)".into());
     }
     let _guard = LOCK.lock().await;
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        let mut ctx = nexus_ctx(app, shop, object_id, &game)?;
+        let was_applied = loose::is_deployed(&ctx.profile_dir());
+        if let (true, Some(dir)) = (was_applied, &ctx.game_dir) {
+            ensure_closed(app, shop, object_id)?;
+            loose::undeploy(&ctx.profile_dir(), dir)?;
+        }
+        set_active(&ctx.community_dir, name)?;
+        ctx.profile = name.to_string();
+        let mods = deploy::read_profile(&ctx.profile_dir());
+        nexus_apply(app, shop, object_id, &ctx, &mods, was_applied).await?;
+        return Ok(nexus_overview_of(&ctx));
+    }
     let mut ctx = ctx(app, shop, object_id).await?;
     let was_active = ctx.game_dir.as_ref().is_some_and(|(dir, proton)| deploy::status(&ctx.profile_dir(), dir, *proton) == "chimaera");
     if was_active {
@@ -363,6 +587,13 @@ pub async fn switch_profile(app: &AppHandle, shop: &str, object_id: &str, name: 
 pub async fn activate(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
     ensure_closed(app, shop, object_id)?;
     let _guard = LOCK.lock().await;
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        let ctx = nexus_ctx(app, shop, object_id, &game)?;
+        ctx.game_dir.as_ref().ok_or("Set the game's executable first")?;
+        let mods = deploy::read_profile(&ctx.profile_dir());
+        nexus_apply(app, shop, object_id, &ctx, &mods, true).await?;
+        return Ok(nexus_overview_of(&ctx));
+    }
     let ctx = ctx(app, shop, object_id).await?;
     let (dir, proton) = ctx.game_dir.clone().ok_or("Set the game's executable first")?;
     let mods = deploy::read_profile(&ctx.profile_dir());
@@ -375,6 +606,13 @@ pub async fn activate(app: &AppHandle, shop: &str, object_id: &str) -> Result<Va
 pub async fn disable(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
     ensure_closed(app, shop, object_id)?;
     let _guard = LOCK.lock().await;
+    if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        let ctx = nexus_ctx(app, shop, object_id, &game)?;
+        if let Some(dir) = &ctx.game_dir {
+            loose::undeploy(&ctx.profile_dir(), dir)?;
+        }
+        return Ok(nexus_overview_of(&ctx));
+    }
     let ctx = ctx(app, shop, object_id).await?;
     if let Some((dir, _)) = &ctx.game_dir {
         deploy::disable(dir)?;
@@ -423,6 +661,418 @@ pub async fn import_gale(app: &AppHandle, shop: &str, object_id: &str) -> Result
     set_active(&ctx.community_dir, &name)?;
     ctx.profile = name;
     overview_of(app, &ctx).await
+}
+
+/// `importNexusAppMods`: each Nexus Mods app loadout for this game becomes a Chimaera profile. The
+/// files are already in the game folder (the app put them there), so they are copied into the store
+/// (the rest unpacked from the app's `.nx` archives)
+/// and taken over where they are; the game folder is not changed. The app's own data is only read.
+pub async fn import_nexus_app(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
+    let _guard = LOCK.lock().await;
+    let game = nexus_game_for(app, shop, object_id).await?.ok_or("Not a Nexus game")?;
+    let mut ctx = nexus_ctx(app, shop, object_id, &game)?;
+    let db = ctx.nexus_app_db.clone().ok_or("The Nexus Mods app is not installed")?;
+    let game_dir = ctx.game_dir.clone().ok_or("Set the game's executable first")?;
+    ensure_closed(app, shop, object_id)?;
+    let scratch = ctx.root.join("tmp").join(format!("nexus-app-db-{}", uuid::Uuid::new_v4()));
+    let (loadouts, archives) = tauri::async_runtime::spawn_blocking(move || nexus_app::loadouts(&db, &scratch).map(|l| (l, std::sync::Arc::new(nx::index(&nexus_app::archives_dir(&db))))))
+        .await
+        .map_err(|e| e.to_string())??;
+    let nexus_games = nexus::games(&ctx.root.join("nexus")).await.unwrap_or_default();
+    let ours: Vec<nexus_app::Loadout> = loadouts
+        .into_iter()
+        .filter(|l| nexus::normalize(&l.game_name) == nexus::normalize(&ctx.name) || nexus::match_game(&nexus_games, &l.game_name).is_some_and(|g| g["domainName"] == ctx.domain.as_str()))
+        .collect();
+    if ours.is_empty() {
+        return Err(format!("The Nexus Mods app has no loadout for {}", ctx.name));
+    }
+    // Two profiles applied at once would fight over the folder: only the first one is taken over.
+    if let Some(dir) = &ctx.game_dir {
+        if loose::is_deployed(&ctx.profile_dir()) {
+            loose::undeploy(&ctx.profile_dir(), dir)?;
+        }
+    }
+    let mut meta = ctx.meta();
+    let mut first = None;
+    let mut skipped = Vec::new();
+    for loadout in ours {
+        let mut name: String = loadout.name.chars().filter(|c| c.is_alphanumeric() || " -_()".contains(*c)).collect();
+        if !valid_profile_name(&name) {
+            name = DEFAULT_PROFILE.into();
+        }
+        if !deploy::read_profile(&ctx.community_dir.join(&name)).is_empty() {
+            name = format!("{} (Nexus app)", name.chars().take(26).collect::<String>());
+        }
+        ctx.profile = name.clone();
+        let adopt = first.is_none();
+        let (store, gd, mods, archives) = (ctx.store(), game_dir.clone(), loadout.mods.clone(), archives.clone());
+        // Copy into the store off the async runtime: hundreds of files.
+        let (entries, placed, missing) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+            let mut entries: Vec<(Entry, nexus_app::AppMod, usize)> = Vec::new();
+            let mut placed = Vec::new();
+            let mut missing = Vec::new();
+            for m in mods.into_iter().filter(|m| !m.files.is_empty()) {
+                let base = m.mod_id.map_or_else(|| format!("local-{}", nexus::normalize(&m.name).chars().take(40).collect::<String>()), |id| format!("nexus-{id}"));
+                let mut id = base.clone();
+                let mut n = 2;
+                while entries.iter().any(|(e, _, _)| e.id == id) {
+                    id = format!("{base}-{n}");
+                    n += 1;
+                }
+                let entry = Entry { id, version: safe_version(&m.version), enabled: !m.disabled };
+                let dest = store.join(entry.store_name());
+                let mut lost = 0;
+                // Files not in the game folder (disabled mods, other loadouts) come from the app's archives.
+                let mut unpack: HashMap<usize, Vec<(usize, PathBuf)>> = HashMap::new();
+                for (rel, _, hash) in &m.files {
+                    let Some(rel_str) = rel.to_str().filter(|r| Path::new(r).components().all(|c| matches!(c, std::path::Component::Normal(_)))) else { continue };
+                    let from = gd.join(rel);
+                    if !from.is_file() {
+                        match hash.and_then(|h| archives.1.get(&h)) {
+                            Some(&(archive, entry)) => unpack.entry(archive).or_default().push((entry, dest.join(rel))),
+                            None => lost += 1,
+                        }
+                        continue;
+                    }
+                    loose::link_or_copy_file(&from, &dest.join(rel)).map_err(|e| format!("{rel_str}: {e}"))?;
+                    if entry.enabled {
+                        placed.push((rel_str.to_string(), entry.id.clone()));
+                    }
+                }
+                for (archive, wanted) in unpack {
+                    if let Err(e) = archives.0[archive].extract(&wanted) {
+                        eprintln!("[mods] Nexus app import, {}: {e}", m.name);
+                        lost += wanted.iter().filter(|(_, to)| !to.is_file()).count();
+                    }
+                }
+                std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+                std::fs::write(dest.join(".complete"), "").map_err(|e| e.to_string())?;
+                if lost > 0 {
+                    missing.push(format!("{}: {lost} of {} files", m.name, m.files.len()));
+                }
+                entries.push((entry, m, lost));
+            }
+            Ok((entries, placed, missing))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        for (entry, m, lost) in &entries {
+            meta[&entry.id] = json!({
+                "name": m.name,
+                "owner": Value::Null,
+                "description": format!("Imported from the Nexus Mods app ({}).", m.file_name),
+                "icon": Value::Null,
+                "url": m.mod_id.map(|id| format!("https://www.nexusmods.com/{}/mods/{id}", ctx.domain)),
+                "fileName": m.file_name,
+                "missingFiles": lost,
+            });
+        }
+        skipped.extend(loadout.mods.iter().filter(|m| m.files.is_empty()).map(|m| m.name.clone()));
+        let list: Vec<Entry> = entries.into_iter().map(|(e, _, _)| e).collect();
+        deploy::write_profile(&ctx.profile_dir(), &list)?;
+        if adopt {
+            loose::adopt(&ctx.profile_dir(), &placed)?;
+        }
+        if !missing.is_empty() {
+            eprintln!("[mods] Nexus app import, files in neither the game folder nor the app's archives: {missing:?}");
+        }
+        first.get_or_insert(name);
+    }
+    std::fs::create_dir_all(&ctx.community_dir).map_err(|e| e.to_string())?;
+    std::fs::write(ctx.meta_file(), serde_json::to_string_pretty(&meta).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let name = first.ok_or("Nothing to import")?;
+    set_active(&ctx.community_dir, &name)?;
+    ctx.profile = name;
+    if !skipped.is_empty() {
+        eprintln!("[mods] Nexus app import skipped mods with no files: {skipped:?}");
+    }
+    let mut overview = nexus_overview_of(&ctx);
+    overview["importSkipped"] = json!(skipped);
+    Ok(overview)
+}
+
+/// `installSmapi`: Stardew's mod loader, newest release, through SMAPI's own installer.
+/// Progress goes out on `on-nexus-download` like a Nexus download.
+pub async fn install_smapi(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
+    let game = nexus_game_for(app, shop, object_id).await?.ok_or("Not a Nexus game")?;
+    let ctx = nexus_ctx(app, shop, object_id, &game)?;
+    if ctx.domain != "stardewvalley" {
+        return Err("SMAPI is for Stardew Valley".into());
+    }
+    let game_dir = ctx.game_dir.clone().ok_or("Set the game's executable first")?;
+    ensure_closed(app, shop, object_id)?;
+    let result = async {
+        let (name, url) = smapi::latest_installer().await?;
+        let zip = ctx.root.join("cache").join("smapi").join(&name);
+        download(app, "SMAPI", &url, &zip).await?;
+        nexus_progress(app, "SMAPI", "extract", 0.0, None);
+        let _guard = LOCK.lock().await;
+        let tmp = ctx.root.join("tmp").join(format!("smapi-{}", uuid::Uuid::new_v4()));
+        let out = tmp.clone();
+        let installed = tauri::async_runtime::spawn_blocking(move || smapi::install(&zip, &out, &game_dir)).await.map_err(|e| e.to_string());
+        let _ = std::fs::remove_dir_all(&tmp);
+        installed?
+    }
+    .await;
+    match &result {
+        Ok(()) => nexus_progress(app, "SMAPI", "done", 1.0, None),
+        Err(error) => nexus_progress(app, "SMAPI", "error", 0.0, Some(error)),
+    }
+    result?;
+    Ok(nexus_overview_of(&ctx))
+}
+
+fn issue(severity: &str, title: String, detail: String, url: Option<String>) -> Value {
+    json!({"severity": severity, "title": title, "detail": detail, "url": url})
+}
+
+/// Frameworks Cyberpunk mods load through: (what a mod ships, the framework file, its name, Nexus mod id).
+const CYBERPUNK_FRAMEWORKS: [(&str, &str, &str, u64); 6] = [
+    ("red4ext/plugins", "red4ext/RED4ext.dll", "RED4ext", 2380),
+    ("bin/x64/plugins/cyber_engine_tweaks/mods", "bin/x64/plugins/cyber_engine_tweaks.asi", "Cyber Engine Tweaks", 107),
+    ("r6/scripts", "engine/tools/scc.exe", "redscript", 1511),
+    ("r6/tweaks", "red4ext/plugins/TweakXL/TweakXL.dll", "TweakXL", 4197),
+    ("archive/pc/mod/*.xl", "red4ext/plugins/ArchiveXL/ArchiveXL.dll", "ArchiveXL", 4198),
+    ("mods", "tools/redmod/bin/redMod.exe", "REDmod (free DLC)", 0),
+];
+
+fn has_content(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
+}
+
+/// `getModHealth`: problems with this game's mods, like the Nexus app's health check. Errors stop
+/// mods from working; warnings may; info is for awareness.
+pub async fn health(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
+    let Some(game) = nexus_game_for(app, shop, object_id).await? else {
+        // Thunderstore games: only file conflicts, which the list already marks.
+        return Ok(json!([]));
+    };
+    let ctx = nexus_ctx(app, shop, object_id, &game)?;
+    let mods = deploy::read_profile(&ctx.profile_dir());
+    let meta = ctx.meta();
+    let name_of = |id: &str| meta[id]["name"].as_str().unwrap_or(id).to_string();
+    let page = |id: u64| format!("https://www.nexusmods.com/{}/mods/{id}", ctx.domain);
+    let mut issues = Vec::new();
+
+    if let Some(dir) = &ctx.game_dir {
+        if ctx.domain == "stardewvalley" {
+            if !smapi::is_installed(dir) {
+                if !mods.is_empty() {
+                    issues.push(issue("error", "SMAPI is missing".into(), "Stardew mods load through SMAPI. Install it from the Installed tab.".into(), None));
+                }
+            } else if let Some(line) = smapi::launch_line(dir) {
+                issues.push(issue("info", "Start SMAPI from Steam".into(), format!("Paste this into the game's Steam launch options: {line}"), None));
+            }
+        }
+        if ctx.domain == "cyberpunk2077" {
+            for (uses, needs, framework, mod_id) in CYBERPUNK_FRAMEWORKS {
+                let used = match uses.strip_suffix("/*.xl") {
+                    Some(folder) => std::fs::read_dir(dir.join(folder)).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("xl"))),
+                    None => has_content(&dir.join(uses)),
+                };
+                if used && !dir.join(needs).exists() {
+                    let url = (mod_id > 0).then(|| page(mod_id));
+                    issues.push(issue("error", format!("{framework} is missing"), format!("Mods in {uses} need {framework}, and it is not in the game folder."), url));
+                }
+            }
+        }
+        let lost = loose::missing_files(&ctx.profile_dir(), dir);
+        if !lost.is_empty() {
+            let mut by_mod: std::collections::BTreeMap<String, usize> = Default::default();
+            for (_, id) in &lost {
+                *by_mod.entry(id.clone()).or_default() += 1;
+            }
+            for (id, count) in by_mod {
+                issues.push(issue("warning", format!("{} has missing files", name_of(&id)), format!("{count} of its files are gone from the game folder. Disable all, then Activate, to put them back."), None));
+            }
+        }
+    }
+    for m in &mods {
+        if let Some(lost) = meta[&m.id]["missingFiles"].as_u64().filter(|n| *n > 0) {
+            issues.push(issue("warning", format!("{} was imported incomplete", name_of(&m.id)), format!("{lost} of its files were not in the game folder when it was imported. Download it again from Nexus."), meta[&m.id]["url"].as_str().map(str::to_string)));
+        }
+    }
+
+    // Required Nexus mods: missing, or installed but turned off.
+    let installed: HashMap<u64, bool> = mods.iter().filter_map(|m| Some((nexus::mod_id_of(&m.id)?, m.enabled))).collect();
+    let enabled_ids: Vec<u64> = mods.iter().filter(|m| m.enabled).filter_map(|m| nexus::mod_id_of(&m.id)).collect();
+    let needs = nexus::requirements_cached(&ctx.community_dir.join("requirements.json"), ctx.game_id, &enabled_ids).await;
+    for m in mods.iter().filter(|m| m.enabled) {
+        let Some(id) = nexus::mod_id_of(&m.id) else { continue };
+        for need in needs.get(&id).into_iter().flatten() {
+            let Some(need_id) = need["modId"].as_str().and_then(|v| v.parse::<u64>().ok()) else { continue };
+            if need["gameId"].as_str().and_then(|g| g.parse::<u64>().ok()).is_some_and(|g| g != ctx.game_id) {
+                continue;
+            }
+            let need_name = need["modName"].as_str().unwrap_or("a required mod");
+            match installed.get(&need_id) {
+                Some(true) => {}
+                Some(false) => issues.push(issue("warning", format!("{need_name} is turned off"), format!("{} needs it. Turn it on in the list.", name_of(&m.id)), None)),
+                // Installed by hand or another way: the framework check above covers the big ones.
+                None => issues.push(issue("warning", format!("{need_name} is not installed"), format!("{} needs it.", name_of(&m.id)), Some(page(need_id)))),
+            }
+        }
+    }
+
+    let conflicts = loose::read_conflicts(&ctx.profile_dir());
+    for (id, others) in conflicts.iter().filter(|(id, _)| mods.iter().any(|m| &m.id == *id)) {
+        // Each pair is listed once, from the mod lower in the list (the one that wins).
+        let position = |x: &str| mods.iter().position(|m| m.id == x);
+        let losers: Vec<String> = others.iter().filter(|o| position(o) < position(id)).map(|o| name_of(o)).collect();
+        if !losers.is_empty() {
+            issues.push(issue("info", format!("{} overrides files of other mods", name_of(id)), format!("Shared files come from it, not from: {}. Reorder the list to change that.", losers.join(", ")), None));
+        }
+    }
+    // Errors first, then warnings, then info.
+    let rank = |v: &Value| match v["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 };
+    issues.sort_by_key(rank);
+    Ok(Value::Array(issues))
+}
+
+/// Progress of a Nexus download for the renderer (`on-nexus-download`).
+fn nexus_progress(app: &AppHandle, name: &str, stage: &str, progress: f64, message: Option<&str>) {
+    use tauri::Emitter;
+    let _ = app.emit("on-nexus-download", json!({"name": name, "stage": stage, "progress": progress, "message": message}));
+}
+
+/// Version strings become folder names.
+fn safe_version(version: &str) -> String {
+    let v: String = version.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).take(40).collect();
+    if v.is_empty() { "0".into() } else { v }
+}
+
+/// A "Mod Manager Download" link caught in the Nexus window: download, extract, lay out by the
+/// game's rules, add to the active profile and apply it. Reports through `on-nexus-download`.
+pub async fn install_nxm(app: AppHandle, link: String) {
+    if let Err(error) = install_nxm_inner(&app, &link).await {
+        eprintln!("[mods] Nexus install failed: {error}");
+        nexus_progress(&app, "", "error", 0.0, Some(&error));
+    }
+}
+
+async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
+    let url: tauri::Url = link.parse().map_err(|_| "bad nxm link")?;
+    let domain = url.host_str().unwrap_or_default().to_lowercase();
+    let parts: Vec<&str> = url.path().trim_matches('/').split('/').collect();
+    let (mod_id, file_id) = match parts.as_slice() {
+        ["mods", m, "files", f] => (m.parse::<u64>().map_err(|_| "bad mod id")?, f.parse::<u64>().map_err(|_| "bad file id")?),
+        _ => return Err("This Nexus link is not a mod file (collections are not supported)".into()),
+    };
+    let query: std::collections::HashMap<String, String> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    let api_key = nexus::api_key().ok_or("Add your Nexus API key in Settings > Integrations first")?;
+    if !nexus::valid_domain(&domain) {
+        return Err("bad game in nxm link".into());
+    }
+
+    // The library game this link is for.
+    let root = root(app)?;
+    let nexus_games = nexus::games(&root.join("nexus")).await?;
+    let records = app.state::<Store>().entries("games")?;
+    let (shop, object_id, game) = records
+        .iter()
+        .filter(|(_, r)| !r["isDeleted"].as_bool().unwrap_or(false))
+        .find_map(|(_, r)| {
+            let game = nexus::match_game(&nexus_games, r["title"].as_str()?)?;
+            (game["domainName"] == domain.as_str()).then(|| (r["shop"].as_str().unwrap_or_default().to_string(), r["objectId"].as_str().unwrap_or_default().to_string(), game.clone()))
+        })
+        .ok_or_else(|| format!("No game in your library matches Nexus game \"{domain}\""))?;
+
+    let file = nexus::v1_get(&format!("/games/{domain}/mods/{mod_id}/files/{file_id}.json"), &api_key).await?;
+    let info = nexus::v1_get(&format!("/games/{domain}/mods/{mod_id}.json"), &api_key).await?;
+    let name = info["name"].as_str().or(file["name"].as_str()).unwrap_or("Nexus mod").to_string();
+    nexus_progress(app, &name, "download", 0.0, None);
+
+    let mut path = format!("/games/{domain}/mods/{mod_id}/files/{file_id}/download_link.json");
+    if let (Some(key), Some(expires)) = (query.get("key"), query.get("expires")) {
+        path.push_str(&format!("?key={}&expires={}", urlencode(key), urlencode(expires)));
+    }
+    let links = nexus::v1_get(&path, &api_key).await?;
+    let source = links[0]["URI"].as_str().ok_or("Nexus gave no download link")?.to_string();
+
+    let file_name: String = file["file_name"].as_str().unwrap_or("download.zip").chars().filter(|c| !"/\\:*?\"<>|".contains(*c)).collect();
+    let cache = root.join("cache").join("nexus").join(format!("{domain}-{mod_id}-{file_id}-{file_name}"));
+    download(app, &name, &source, &cache).await?;
+
+    nexus_progress(app, &name, "extract", 0.0, None);
+    let tmp = root.join("tmp").join(format!("nexus-{}", uuid::Uuid::new_v4()));
+    let binary = crate::extraction::seven_zip(app)?;
+    let (archive, out) = (cache.clone(), tmp.clone());
+    let extracted = tauri::async_runtime::spawn_blocking(move || crate::extraction::run_7z(&binary, &archive, &out, &mut |_| {})).await.map_err(|e| e.to_string())?;
+    let result = async {
+        extracted?;
+        let _guard = LOCK.lock().await;
+        let ctx = nexus_ctx(app, &shop, &object_id, &game)?;
+        // Main files replace each other (a new version); optional and misc files are add-ons kept beside them.
+        let addon = matches!(file["category_name"].as_str(), Some("OPTIONAL" | "MISCELLANEOUS"));
+        let id = if addon { format!("nexus-{mod_id}-f{file_id}") } else { format!("nexus-{mod_id}") };
+        let entry = Entry { id, version: safe_version(file["version"].as_str().unwrap_or("0")), enabled: true };
+        let (planned_from, store_dir, d) = (tmp.clone(), ctx.store().join(entry.store_name()), domain.clone());
+        tauri::async_runtime::spawn_blocking(move || loose::fill_store(&loose::plan(&d, &planned_from)?, &store_dir)).await.map_err(|e| e.to_string())??;
+
+        let mut meta = ctx.meta();
+        let shown = match file["name"].as_str() {
+            Some(file_name) if addon => format!("{name}: {file_name}"),
+            _ => name.clone(),
+        };
+        meta[&entry.id] = json!({
+            "name": shown,
+            "owner": info["author"],
+            "description": info["summary"],
+            "icon": info["picture_url"],
+            "url": format!("https://www.nexusmods.com/{domain}/mods/{mod_id}"),
+            "fileId": file_id,
+            "fileName": file["name"],
+        });
+        std::fs::create_dir_all(&ctx.community_dir).map_err(|e| e.to_string())?;
+        std::fs::write(ctx.meta_file(), serde_json::to_string_pretty(&meta).unwrap_or_default()).map_err(|e| e.to_string())?;
+
+        let mut mods = deploy::read_profile(&ctx.profile_dir());
+        // Same id (a newer main file, or the same add-on again) replaces the old one in place.
+        match mods.iter_mut().find(|m| m.id == entry.id) {
+            Some(existing) => *existing = entry,
+            None => mods.push(entry),
+        }
+        nexus_progress(app, &name, "apply", 1.0, None);
+        nexus_apply(app, &shop, &object_id, &ctx, &mods, true).await
+    }
+    .await;
+    let _ = std::fs::remove_dir_all(&tmp);
+    result?;
+    nexus_progress(app, &name, "done", 1.0, None);
+    use tauri::Emitter;
+    let _ = app.emit("on-mods-changed", json!({"shop": shop, "objectId": object_id}));
+    Ok(())
+}
+
+fn urlencode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Streams a file to `dest` (via a `.part` file), reporting progress about every 2%.
+async fn download(app: &AppHandle, name: &str, source: &str, dest: &Path) -> Result<(), String> {
+    use std::io::Write;
+    if dest.exists() {
+        return Ok(());
+    }
+    let mut response = reqwest::Client::new().get(source).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("download: {e}"))?;
+    let total = response.content_length().unwrap_or(0);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let part = dest.with_extension("part");
+    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let (mut done, mut reported) = (0u64, 0.0);
+    while let Some(chunk) = response.chunk().await.map_err(|e| format!("download: {e}"))? {
+        out.write_all(&chunk).map_err(|e| e.to_string())?;
+        done += chunk.len() as u64;
+        let progress = if total > 0 { done as f64 / total as f64 } else { 0.0 };
+        if progress - reported >= 0.02 {
+            reported = progress;
+            nexus_progress(app, name, "download", progress, None);
+        }
+    }
+    drop(out);
+    std::fs::rename(&part, dest).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

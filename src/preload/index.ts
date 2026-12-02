@@ -907,8 +907,9 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("uninstallOptiscaler", shop, objectId),
   getModSupport: (shop: GameShop, objectId: string) =>
     ipcRenderer.invoke("getModSupport", shop, objectId),
-  getModdableGames: (objectIds: string[]) =>
-    ipcRenderer.invoke("getModdableGames", objectIds),
+  getModdableGames: (
+    games: { shop: GameShop; objectId: string; title: string }[]
+  ) => ipcRenderer.invoke("getModdableGames", games),
   getModOverview: (shop: GameShop, objectId: string) =>
     ipcRenderer.invoke("getModOverview", shop, objectId),
   searchMods: (
@@ -940,6 +941,41 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("disableMods", shop, objectId),
   importGaleMods: (shop: GameShop, objectId: string) =>
     ipcRenderer.invoke("importGaleMods", shop, objectId),
+  importNexusAppMods: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("importNexusAppMods", shop, objectId),
+  installSmapi: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("installSmapi", shop, objectId),
+  getModHealth: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("getModHealth", shop, objectId),
+  getNexusAccount: () => ipcRenderer.invoke("getNexusAccount"),
+  setNexusApiKey: (key: string) => ipcRenderer.invoke("setNexusApiKey", key),
+  clearNexusApiKey: () => ipcRenderer.invoke("clearNexusApiKey"),
+  openNexusPage: (url: string) => ipcRenderer.invoke("openNexusPage", url),
+  onModsChanged: (
+    cb: (value: { shop: GameShop; objectId: string }) => void
+  ) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      value: { shop: GameShop; objectId: string }
+    ) => cb(value);
+    ipcRenderer.on("on-mods-changed", listener);
+    return () => ipcRenderer.removeListener("on-mods-changed", listener);
+  },
+  onNexusDownload: (
+    cb: (value: {
+      name: string;
+      stage: "download" | "extract" | "apply" | "done" | "error";
+      progress: number;
+      message: string | null;
+    }) => void
+  ) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      value: Parameters<typeof cb>[0]
+    ) => cb(value);
+    ipcRenderer.on("on-nexus-download", listener);
+    return () => ipcRenderer.removeListener("on-nexus-download", listener);
+  },
   setOptiPatcher: (shop: GameShop, objectId: string, enabled: boolean) =>
     ipcRenderer.invoke("setOptiPatcher", shop, objectId, enabled),
   getOptiscalerProfiles: () => ipcRenderer.invoke("getOptiscalerProfiles"),

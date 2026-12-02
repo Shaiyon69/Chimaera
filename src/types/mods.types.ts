@@ -35,6 +35,19 @@ export interface ModOverview {
   galeProfiles: { name: string; mods: number }[];
   /** No Thunderstore list cached yet; update info fills in after the first download. */
   indexPending: boolean;
+  /** Nexus games: the Nexus Mods app is installed, so its loadout can be imported. */
+  nexusApp?: boolean;
+  /** Stardew only: SMAPI in the game folder, and the Steam launch options it needs (Windows). */
+  smapi?: { installed: boolean; launchLine: string | null } | null;
+  /** Set by the Nexus app import: mods it had no files for. */
+  importSkipped?: string[];
+}
+
+export interface ModHealthIssue {
+  severity: "error" | "warning" | "info";
+  title: string;
+  detail: string;
+  url: string | null;
 }
 
 export interface ModSearchResult {
@@ -83,4 +96,13 @@ export interface ModDetails extends ModSearchResult {
   /** README rendered to HTML on the Rust side (raw HTML escaped, http(s) links only); null offline. */
   readme: string | null;
   installedVersion: string | null;
+}
+
+/** The signed-in Nexus account behind the saved personal API key. */
+export interface NexusAccount {
+  name: string;
+  userId: number;
+  isPremium: boolean;
+  /** Daily API calls left, or -1 before a keyed call has answered. */
+  dailyRemaining: number;
 }

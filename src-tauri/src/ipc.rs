@@ -169,10 +169,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "getOptiscalerStatus" => optiscaler::status(app, shop(args), object_id(args), arg_str(args, 2)).await,
         "installOptiscaler" => optiscaler::install_for_game(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default(), arg_str(args, 3)).await,
         "getModSupport" => Ok(crate::mods::support(app, shop(args), object_id(args)).await),
-        "getModdableGames" => {
-            let ids: Vec<String> = args.first().and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-            crate::mods::moddable(app, &ids).await
-        }
+        "getModdableGames" => crate::mods::moddable(app, args.first().and_then(Value::as_array).map_or(&[][..], Vec::as_slice)).await,
         "getModOverview" => crate::mods::overview(app, shop(args), object_id(args)).await,
         "searchMods" => crate::mods::search(app, shop(args), object_id(args), args.get(2).unwrap_or(&Value::Null)).await,
         "getModDetails" => crate::mods::details(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).await,
@@ -188,6 +185,13 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "activateMods" => crate::mods::activate(app, shop(args), object_id(args)).await,
         "disableMods" => crate::mods::disable(app, shop(args), object_id(args)).await,
         "importGaleMods" => crate::mods::import_gale(app, shop(args), object_id(args)).await,
+        "importNexusAppMods" => crate::mods::import_nexus_app(app, shop(args), object_id(args)).await,
+        "installSmapi" => crate::mods::install_smapi(app, shop(args), object_id(args)).await,
+        "getModHealth" => crate::mods::health(app, shop(args), object_id(args)).await,
+        "getNexusAccount" => crate::mods::nexus::account().await,
+        "setNexusApiKey" => crate::mods::nexus::set_api_key(arg_str(args, 0).unwrap_or_default()).await,
+        "clearNexusApiKey" => crate::mods::nexus::clear_api_key().map(|_| Value::Null),
+        "openNexusPage" => crate::mods::nexus::open_browser(app, arg_str(args, 0).unwrap_or_default()).map(|_| Value::Null),
         "uninstallOptiscaler" => optiscaler::uninstall_for_game(app, shop(args), object_id(args)).map(|_| Value::Null),
         "setOptiPatcher" => optiscaler::set_optipatcher(app, shop(args), object_id(args), args.get(2).and_then(Value::as_bool).unwrap_or(false)).await.map(|_| Value::Null),
         "getOptiscalerProfiles" => Ok(optiscaler::profiles(app)),

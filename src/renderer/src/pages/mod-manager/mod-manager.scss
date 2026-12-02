@@ -22,13 +22,25 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     padding: 4px 4px 8px;
     overflow-x: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
+    // Scrolled with the mouse wheel (mod-manager.tsx) or by tabbing; no bar needed.
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
+  // Fills the strip at cover height, so the page keeps its layout when no cover shows.
   &__hint {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    height: 96px;
     margin: 0;
     color: globals.$body-color;
     font-size: globals.$hint-font-size;
+    font-weight: 600;
   }
 
   &__cover {

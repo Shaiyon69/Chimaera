@@ -71,12 +71,15 @@ export function Header() {
 
   const isOnLibraryPage = location.pathname.startsWith("/library");
   const isOnCataloguePage = location.pathname.startsWith("/catalogue");
+  // The Mods page filters its game strip with the library query.
+  const isOnModsPage = location.pathname.startsWith("/mods");
+  const searchesLibrary = isOnLibraryPage || isOnModsPage;
 
   const isLibraryScanSupported =
     window.electron.platform === "win32" ||
     window.electron.platform === "linux";
 
-  const searchValue = isOnLibraryPage
+  const searchValue = searchesLibrary
     ? librarySearchValue
     : catalogueSearchValue;
 
@@ -123,12 +126,12 @@ export function Header() {
   const { suggestions, isLoading: isLoadingSuggestions } = useSearchSuggestions(
     deferredSearchValue,
     isOnLibraryPage,
-    isDropdownVisible && isFocused && !isOnCataloguePage,
+    isDropdownVisible && isFocused && !isOnCataloguePage && !isOnModsPage,
     suggestionShop
   );
 
   const historyItems = getRecentHistory(
-    isOnLibraryPage ? "library" : "catalogue",
+    searchesLibrary ? "library" : "catalogue",
     3
   );
 
@@ -148,7 +151,7 @@ export function Header() {
 
   useEffect(() => {
     setLocalSearchValue(searchValue);
-  }, [searchValue, isOnLibraryPage, isOnCataloguePage]);
+  }, [searchValue, searchesLibrary, isOnCataloguePage]);
 
   useEffect(() => {
     return () => {
@@ -202,7 +205,7 @@ export function Header() {
     debouncedLibrarySearch.cancel();
     debouncedCatalogueSearch.cancel();
 
-    if (isOnLibraryPage) {
+    if (searchesLibrary) {
       dispatch(setLibrarySearchQuery(value.slice(0, 255)));
     } else {
       dispatch(setFilters({ title: value.slice(0, 255) }));
@@ -216,7 +219,7 @@ export function Header() {
     setLocalSearchValue(normalizedValue);
     setActiveIndex(-1);
 
-    if (isOnLibraryPage) {
+    if (searchesLibrary) {
       debouncedCatalogueSearch.cancel();
       debouncedLibrarySearch(normalizedValue);
     } else {
@@ -227,13 +230,13 @@ export function Header() {
 
   const executeSearch = (query: string) => {
     setLocalSearchValue(query.slice(0, 255));
-    const context = isOnLibraryPage ? "library" : "catalogue";
+    const context = searchesLibrary ? "library" : "catalogue";
     if (query.trim()) {
       addToHistory(query, context);
     }
     handleSearch(query);
 
-    if (!isOnLibraryPage && !location.pathname.startsWith("/catalogue")) {
+    if (!searchesLibrary && !location.pathname.startsWith("/catalogue")) {
       navigate("/catalogue");
     }
 
@@ -261,7 +264,7 @@ export function Header() {
 
     setLocalSearchValue("");
 
-    if (isOnLibraryPage) {
+    if (searchesLibrary) {
       dispatch(setLibrarySearchQuery(""));
     } else {
       dispatch(setFilters({ title: "" }));
@@ -455,7 +458,7 @@ export function Header() {
               ref={inputRef}
               type="text"
               name="search"
-              placeholder={isOnLibraryPage ? t("search_library") : t("search")}
+              placeholder={searchesLibrary ? t("search_library") : t("search")}
               value={localSearchValue}
               className="header__search-input"
               onChange={(event) => handleInputChange(event.target.value)}

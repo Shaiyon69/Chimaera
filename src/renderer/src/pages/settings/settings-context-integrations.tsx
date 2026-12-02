@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsDebrid } from "./settings-debrid";
 import { SettingsEpic } from "./settings-epic";
 import { SettingsGog } from "./settings-gog";
+import { SettingsNexus } from "./settings-nexus";
 import { SettingsSteam } from "./settings-steam";
 
 export function SettingsContextIntegrations() {
@@ -13,6 +14,13 @@ export function SettingsContextIntegrations() {
         <SettingsSteam />
         <SettingsGog />
         <SettingsEpic />
+      </div>
+
+      <hr className="settings-context-panel__divider" />
+
+      <div className="settings-context-panel__group">
+        <h3>{t("nexus_mods")}</h3>
+        <SettingsNexus />
       </div>
 
       <hr className="settings-context-panel__divider" />
