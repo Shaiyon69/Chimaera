@@ -207,7 +207,8 @@ async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, E
         .map_err(|e| Error::Transport(e.to_string()))?;
     let url = response.url().to_string();
     let html = response.text().await.map_err(|e| Error::Transport(e.to_string()))?;
-    let (steam_id, token) = parse_store_config(&url, &html).ok_or(Error::Message(SESSION_REQUIRED))?;
+    let fallback = store_cookies.iter().find(|c| c.name() == "steamLoginSecure").and_then(|c| cookie_token(c.value()));
+    let (steam_id, token) = parse_store_config(&url, &html, fallback).ok_or(Error::Message(SESSION_REQUIRED))?;
     let timezone = community_cookies.iter().chain(&store_cookies).find(|c| c.name() == "timezoneOffset").map(|c| c.value().to_string());
     Ok(Session {
         steam_id,
@@ -219,7 +220,8 @@ async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, E
 }
 
 /// parseSteamStoreSessionConfig: (SteamID64, web API token) from `#application_config`.
-fn parse_store_config(url: &str, html: &str) -> Option<(String, String)> {
+/// `fallback` is the login cookie's token: the store page stopped carrying `webapi_token` (seen 2026-12).
+fn parse_store_config(url: &str, html: &str, fallback: Option<String>) -> Option<(String, String)> {
     if url.contains("/login") {
         return None;
     }
@@ -232,8 +234,15 @@ fn parse_store_config(url: &str, html: &str) -> Option<(String, String)> {
         return None;
     }
     let steam_id = id_string(&user["steamid"])?;
-    let token = config["webapi_token"].as_str().map(str::trim).filter(|t| !t.is_empty())?.to_string();
+    let token = config["webapi_token"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).or(fallback)?;
     (steam_id.len() == 17 && steam_id.bytes().all(|b| b.is_ascii_digit())).then_some((steam_id, token))
+}
+
+/// `steamLoginSecure` is "<steamid>||<JWT>" (the bars URL-encoded); the JWT is accepted as a Web API access token.
+fn cookie_token(value: &str) -> Option<String> {
+    let value = value.replace("%7C", "|").replace("%7c", "|");
+    let (_, token) = value.split_once("||")?;
+    (token.split('.').count() == 3).then(|| token.to_string())
 }
 
 fn attribute(tag: &str, name: &str) -> Option<String> {
@@ -1654,10 +1663,21 @@ mod tests {
     #[test]
     fn store_config_yields_the_steam_id_and_token() {
         let html = r#"<div id="application_config" data-config="{}" data-userinfo="{&quot;logged_in&quot;:true,&quot;steamid&quot;:&quot;76561198000000001&quot;}" data-store_user_config="{&quot;webapi_token&quot;:&quot;tok&quot;}"></div>"#;
-        assert_eq!(parse_store_config(EXPLORE_URL, html), Some(("76561198000000001".into(), "tok".into())));
-        assert_eq!(parse_store_config(LOGIN_URL, html), None);
+        assert_eq!(parse_store_config(EXPLORE_URL, html, None), Some(("76561198000000001".into(), "tok".into())));
+        assert_eq!(parse_store_config(LOGIN_URL, html, None), None);
         let logged_out = html.replace("true", "false");
-        assert_eq!(parse_store_config(EXPLORE_URL, &logged_out), None);
+        assert_eq!(parse_store_config(EXPLORE_URL, &logged_out, None), None);
+        // Steam's page without the token: the login cookie's token is used.
+        let no_token = html.replace("webapi_token", "webkey");
+        assert_eq!(parse_store_config(EXPLORE_URL, &no_token, None), None);
+        assert_eq!(parse_store_config(EXPLORE_URL, &no_token, Some("a.b.c".into())), Some(("76561198000000001".into(), "a.b.c".into())));
+    }
+
+    #[test]
+    fn login_cookie_carries_the_token() {
+        assert_eq!(cookie_token("76561198000000001%7C%7Ca.b.c"), Some("a.b.c".into()));
+        assert_eq!(cookie_token("76561198000000001||a.b.c"), Some("a.b.c".into()));
+        assert_eq!(cookie_token("garbage"), None);
     }
 
     #[test]
