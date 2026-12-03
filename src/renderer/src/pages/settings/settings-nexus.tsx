@@ -16,6 +16,7 @@ export function SettingsNexus() {
   const [account, setAccount] = useState<NexusAccount | null>(null);
   const [key, setKey] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [handlesLinks, setHandlesLinks] = useState(false);
 
   useEffect(() => {
     window.electron
@@ -23,7 +24,22 @@ export function SettingsNexus() {
       .then(setAccount)
       .catch((error) => logger.error("Nexus account check failed", error))
       .finally(() => setIsLoading(false));
+    window.electron
+      .getNxmHandler()
+      .then(setHandlesLinks)
+      .catch((error) => logger.error("nxm handler check failed", error));
   }, []);
+
+  const useForLinks = async () => {
+    try {
+      setHandlesLinks(await window.electron.setNxmHandler());
+    } catch (error) {
+      showErrorToast(
+        t("nexus_links_failed"),
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  };
 
   const save: React.FormEventHandler<HTMLFormElement> = async (event) => {
     event.preventDefault();
@@ -93,6 +109,15 @@ export function SettingsNexus() {
           }
         />
       )}
+
+      <div className="settings-torbox__description-container">
+        <p>{t(handlesLinks ? "nexus_links_on" : "nexus_links_off")}</p>
+        {!handlesLinks && (
+          <Button theme="outline" onClick={useForLinks}>
+            {t("nexus_links_button")}
+          </Button>
+        )}
+      </div>
     </form>
   );
 }

@@ -5,11 +5,13 @@
 
 pub mod cyberpunk;
 pub mod deploy;
+pub mod fomod;
 pub mod gale;
 pub mod loose;
 pub mod nexus;
 pub mod nexus_app;
 pub mod nx;
+pub mod nxm_handler;
 pub mod smapi;
 pub mod thunderstore;
 
@@ -102,6 +104,11 @@ fn nexus_ctx(app: &AppHandle, shop: &str, object_id: &str, game: &Value) -> Resu
     let profile = active_profile(&community_dir);
     let record = app.state::<Store>().get("games", &crate::games::game_key(shop, object_id))?;
     let game_dir = record["executablePath"].as_str().filter(|p| !p.is_empty()).and_then(|exe| Some(game_root(&domain, Path::new(exe).parent()?)));
+    // Steam games synced without an executable: Steam's own manifest names the folder.
+    let game_dir = game_dir.or_else(|| {
+        let libraries = (shop == "steam").then(crate::steam_shortcuts::steam_path).flatten().map(|s| crate::scan::library_folders(&s))?;
+        crate::scan::app_install_dir(&libraries, object_id).filter(|d| d.is_dir())
+    });
     let (data, local) = (app.path().data_dir().map_err(|e| e.to_string())?, app.path().local_data_dir().map_err(|e| e.to_string())?);
     Ok(NexusCtx {
         root,
@@ -199,7 +206,7 @@ async fn fill_icons(app: AppHandle, shop: String, object_id: String, game: Value
     }
     if std::fs::write(ctx.meta_file(), serde_json::to_string_pretty(&meta).unwrap_or_default()).is_ok() {
         use tauri::Emitter;
-        let _ = app.emit("on-mods-changed", json!({"shop": shop, "objectId": object_id}));
+        let _ = app.emit("on-mods-changed", [json!({"shop": shop, "objectId": object_id})]);
     }
 }
 
@@ -971,6 +978,14 @@ pub async fn health(app: &AppHandle, shop: &str, object_id: &str) -> Result<Valu
     // Required Nexus mods: missing, or installed but turned off.
     let installed: HashMap<u64, bool> = mods.iter().filter_map(|m| Some((nexus::mod_id_of(&m.id)?, m.enabled))).collect();
     let enabled_ids: Vec<u64> = mods.iter().filter(|m| m.enabled).filter_map(|m| nexus::mod_id_of(&m.id)).collect();
+    // Loaders put in the game folder another way (SMAPI's installer, by hand) meet the requirement too.
+    let in_game_folder = |need_id: u64| {
+        ctx.game_dir.as_deref().is_some_and(|dir| match ctx.domain.as_str() {
+            "stardewvalley" => need_id == smapi::NEXUS_MOD_ID && smapi::is_installed(dir),
+            "cyberpunk2077" => CYBERPUNK_FRAMEWORKS.iter().any(|(_, needs, _, id)| *id == need_id && dir.join(needs).exists()),
+            _ => false,
+        })
+    };
     let needs = nexus::requirements_cached(&ctx.community_dir.join("requirements.json"), ctx.game_id, &enabled_ids).await;
     for m in mods.iter().filter(|m| m.enabled) {
         let Some(id) = nexus::mod_id_of(&m.id) else { continue };
@@ -983,7 +998,7 @@ pub async fn health(app: &AppHandle, shop: &str, object_id: &str) -> Result<Valu
             match installed.get(&need_id) {
                 Some(true) => {}
                 Some(false) => issues.push(issue("warning", format!("{need_name} is turned off"), format!("{} needs it. Turn it on in the list.", name_of(&m.id)), None)),
-                // Installed by hand or another way: the framework check above covers the big ones.
+                None if in_game_folder(need_id) => {}
                 None => issues.push(issue("warning", format!("{need_name} is not installed"), format!("{} needs it.", name_of(&m.id)), Some(page(need_id)))),
             }
         }
@@ -1007,7 +1022,7 @@ pub async fn health(app: &AppHandle, shop: &str, object_id: &str) -> Result<Valu
 /// Progress of a Nexus download for the renderer (`on-nexus-download`).
 fn nexus_progress(app: &AppHandle, name: &str, stage: &str, progress: f64, message: Option<&str>) {
     use tauri::Emitter;
-    let _ = app.emit("on-nexus-download", json!({"name": name, "stage": stage, "progress": progress, "message": message}));
+    let _ = app.emit("on-nexus-download", [json!({"name": name, "stage": stage, "progress": progress, "message": message})]);
 }
 
 /// Version strings become folder names.
@@ -1073,15 +1088,28 @@ async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
     let binary = crate::extraction::seven_zip(app)?;
     let (archive, out) = (cache.clone(), tmp.clone());
     let extracted = tauri::async_runtime::spawn_blocking(move || crate::extraction::run_7z(&binary, &archive, &out, &mut |_| {})).await.map_err(|e| e.to_string())?;
+    let fomod_stage = tmp.with_extension("fomod");
     let result = async {
         extracted?;
+        // A FOMOD installer: the user picks options, and only those files go on to the game's rules.
+        let planned_from = match fomod::find(&tmp) {
+            Some(fomod_root) => {
+                let config = fomod::parse(&fomod_root)?;
+                nexus_progress(app, &name, "choose", 0.0, None);
+                let Some(choice) = fomod::ask(app, &name, &config).await else { return Ok(false) };
+                let (config, out) = (config.clone(), fomod_stage.clone());
+                tauri::async_runtime::spawn_blocking(move || fomod::stage(&fomod_root, &config, &choice, &out)).await.map_err(|e| e.to_string())??;
+                fomod_stage.clone()
+            }
+            None => tmp.clone(),
+        };
         let _guard = LOCK.lock().await;
         let ctx = nexus_ctx(app, &shop, &object_id, &game)?;
         // Main files replace each other (a new version); optional and misc files are add-ons kept beside them.
         let addon = matches!(file["category_name"].as_str(), Some("OPTIONAL" | "MISCELLANEOUS"));
         let id = if addon { format!("nexus-{mod_id}-f{file_id}") } else { format!("nexus-{mod_id}") };
         let entry = Entry { id, version: safe_version(file["version"].as_str().unwrap_or("0")), enabled: true };
-        let (planned_from, store_dir, d) = (tmp.clone(), ctx.store().join(entry.store_name()), domain.clone());
+        let (store_dir, d) = (ctx.store().join(entry.store_name()), domain.clone());
         tauri::async_runtime::spawn_blocking(move || loose::fill_store(&loose::plan(&d, &planned_from)?, &store_dir)).await.map_err(|e| e.to_string())??;
 
         let mut meta = ctx.meta();
@@ -1108,14 +1136,27 @@ async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
             None => mods.push(entry),
         }
         nexus_progress(app, &name, "apply", 1.0, None);
-        nexus_apply(app, &shop, &object_id, &ctx, &mods, true).await
+        nexus_apply(app, &shop, &object_id, &ctx, &mods, true).await.map(|_| true)
     }
     .await;
     let _ = std::fs::remove_dir_all(&tmp);
-    result?;
-    nexus_progress(app, &name, "done", 1.0, None);
+    let _ = std::fs::remove_dir_all(&fomod_stage);
+    // Refresh even on failure: a failed REDmod deploy comes after the mod is already in the profile.
     use tauri::Emitter;
-    let _ = app.emit("on-mods-changed", json!({"shop": shop, "objectId": object_id}));
+    let _ = app.emit("on-mods-changed", [json!({"shop": shop, "objectId": object_id})]);
+    let installed = match result {
+        // The mod is stored, listed and in the game folder; only the REDmod step after it failed.
+        Err(error) if error.starts_with("REDmod deploy failed") || error.starts_with("redMod") => {
+            nexus_progress(app, &name, "done", 1.0, Some(&error));
+            return Ok(());
+        }
+        other => other?,
+    };
+    if !installed {
+        nexus_progress(app, &name, "idle", 0.0, None);
+        return Ok(());
+    }
+    nexus_progress(app, &name, "done", 1.0, None);
     Ok(())
 }
 

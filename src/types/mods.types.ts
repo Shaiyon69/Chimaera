@@ -106,3 +106,40 @@ export interface NexusAccount {
   /** Daily API calls left, or -1 before a keyed call has answered. */
   dailyRemaining: number;
 }
+
+/** A FOMOD visibility condition: a flag check, or And/Or over more conditions (empty = met). */
+export type FomodCond =
+  | { flag: string; value: string }
+  | { op: string; items: FomodCond[] };
+
+export interface FomodPlugin {
+  name: string;
+  description: string;
+  /** Required, Recommended, Optional, NotUsable or CouldBeUsable. */
+  type: string;
+  /** [flag, value] pairs set while this option is picked. */
+  flags: [string, string][];
+}
+
+export interface FomodGroup {
+  name: string;
+  /** SelectExactlyOne, SelectAtMostOne, SelectAtLeastOne, SelectAny or SelectAll. */
+  type: string;
+  plugins: FomodPlugin[];
+}
+
+export interface FomodStep {
+  name: string;
+  visible: FomodCond | null;
+  groups: FomodGroup[];
+}
+
+/** A FOMOD installer waiting for the user's options (`on-nexus-fomod`). */
+export interface FomodRequest {
+  id: string;
+  name: string;
+  config: { name: string; steps: FomodStep[] };
+}
+
+/** Picked plugin indexes: `choice[step][group] = [plugin, ...]`. */
+export type FomodChoice = number[][][];

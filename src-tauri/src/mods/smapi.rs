@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 const SUCCESS_LINE: &str = "SMAPI is installed!";
 const RELEASES: &str = "https://api.github.com/repos/Pathoschild/SMAPI/releases/latest";
 
+/// SMAPI's Nexus page, which mods list as a requirement.
+pub const NEXUS_MOD_ID: u64 = 2400;
+
 pub fn is_installed(game_dir: &Path) -> bool {
     game_dir.join("smapi-internal").is_dir()
 }

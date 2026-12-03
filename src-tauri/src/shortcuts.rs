@@ -67,6 +67,9 @@ pub fn handle_second_instance(app: &AppHandle, args: &[String]) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { run_game(&app, &shop, &object_id).await });
     }
+    if let Some(link) = crate::mods::nxm_handler::link_arg(args) {
+        tauri::async_runtime::spawn(crate::mods::install_nxm(app.clone(), link.to_string()));
+    }
 }
 
 /// handleRunGame: classics start through their emulator, shop games through their exe.

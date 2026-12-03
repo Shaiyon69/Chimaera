@@ -56,6 +56,8 @@ import type {
   EpicSyncState,
   EpicSyncFinishedPayload,
   ExtractionFailure,
+  FomodChoice,
+  FomodRequest,
 } from "@types";
 import type { Downloader } from "@shared";
 
@@ -950,6 +952,20 @@ contextBridge.exposeInMainWorld("electron", {
   getNexusAccount: () => ipcRenderer.invoke("getNexusAccount"),
   setNexusApiKey: (key: string) => ipcRenderer.invoke("setNexusApiKey", key),
   clearNexusApiKey: () => ipcRenderer.invoke("clearNexusApiKey"),
+  getNxmHandler: () => ipcRenderer.invoke("getNxmHandler"),
+  setNxmHandler: () => ipcRenderer.invoke("setNxmHandler"),
+  getPendingFomods: (): Promise<FomodRequest[]> =>
+    ipcRenderer.invoke("getPendingFomods"),
+  answerFomod: (id: string, choice: FomodChoice | null) =>
+    ipcRenderer.invoke("answerFomod", id, choice),
+  onNexusFomod: (cb: (request: FomodRequest) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      request: FomodRequest
+    ) => cb(request);
+    ipcRenderer.on("on-nexus-fomod", listener);
+    return () => ipcRenderer.removeListener("on-nexus-fomod", listener);
+  },
   openNexusPage: (url: string) => ipcRenderer.invoke("openNexusPage", url),
   onModsChanged: (
     cb: (value: { shop: GameShop; objectId: string }) => void
@@ -967,6 +983,7 @@ contextBridge.exposeInMainWorld("electron", {
       stage:
         | "download"
         | "extract"
+        | "choose"
         | "apply"
         | "redmod"
         | "idle"

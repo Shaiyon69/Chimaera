@@ -10,6 +10,8 @@ import type {
   ModSearchResponse,
   ModSupport,
   NexusAccount,
+  FomodChoice,
+  FomodRequest,
   LauncherId,
   DetectedLauncherGame,
   Steam250Game,
@@ -638,6 +640,11 @@ declare global {
     getNexusAccount: () => Promise<NexusAccount | null>;
     setNexusApiKey: (key: string) => Promise<NexusAccount>;
     clearNexusApiKey: () => Promise<void>;
+    getNxmHandler: () => Promise<boolean>;
+    setNxmHandler: () => Promise<boolean>;
+    getPendingFomods: () => Promise<FomodRequest[]>;
+    answerFomod: (id: string, choice: FomodChoice | null) => Promise<void>;
+    onNexusFomod: (cb: (request: FomodRequest) => void) => () => void;
     openNexusPage: (url: string) => Promise<void>;
     onModsChanged: (
       cb: (value: { shop: GameShop; objectId: string }) => void
@@ -648,6 +655,7 @@ declare global {
         stage:
           | "download"
           | "extract"
+          | "choose"
           | "apply"
           | "redmod"
           | "idle"

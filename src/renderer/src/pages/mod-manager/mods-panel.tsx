@@ -59,6 +59,7 @@ interface NexusTask {
   stage:
     | "download"
     | "extract"
+    | "choose"
     | "apply"
     | "redmod"
     | "idle"
@@ -180,19 +181,16 @@ export function ModsPanel({
         .catch((error) => logger.warn("Mod overview refresh failed", error));
     });
     const offDownload = window.electron.onNexusDownload((task) => {
+      // Done and error toasts are app-wide (app.tsx): links can arrive from the browser.
       setNexusTask(
         ["done", "error", "idle"].includes(task.stage) ? null : task
       );
-      if (task.stage === "done")
-        showSuccessToast(t("nexus_installed", { name: task.name }));
-      if (task.stage === "error")
-        showErrorToast(t("nexus_install_failed"), task.message ?? undefined);
     });
     return () => {
       offChanged();
       offDownload();
     };
-  }, [shop, objectId, showErrorToast, showSuccessToast, t]);
+  }, [shop, objectId]);
   const [busy, setBusy] = useState<string | null>(null);
   const [newProfile, setNewProfile] = useState<string | null>(null);
   const [view, setView] = useState<"installed" | "browse" | "health">(

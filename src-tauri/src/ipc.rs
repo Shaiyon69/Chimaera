@@ -191,6 +191,13 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "getNexusAccount" => crate::mods::nexus::account().await,
         "setNexusApiKey" => crate::mods::nexus::set_api_key(arg_str(args, 0).unwrap_or_default()).await,
         "clearNexusApiKey" => crate::mods::nexus::clear_api_key().map(|_| Value::Null),
+        "getNxmHandler" => Ok(Value::Bool(crate::mods::nxm_handler::is_registered())),
+        "setNxmHandler" => crate::mods::nxm_handler::register().map(|_| Value::Bool(crate::mods::nxm_handler::is_registered())),
+        "getPendingFomods" => Ok(crate::mods::fomod::pending()),
+        "answerFomod" => {
+            crate::mods::fomod::answer(arg_str(args, 0).unwrap_or_default(), args.get(1).unwrap_or(&Value::Null));
+            Ok(Value::Null)
+        }
         "openNexusPage" => crate::mods::nexus::open_browser(app, arg_str(args, 0).unwrap_or_default()).map(|_| Value::Null),
         "uninstallOptiscaler" => optiscaler::uninstall_for_game(app, shop(args), object_id(args)).map(|_| Value::Null),
         "setOptiPatcher" => optiscaler::set_optipatcher(app, shop(args), object_id(args), args.get(2).and_then(Value::as_bool).unwrap_or(false)).await.map(|_| Value::Null),

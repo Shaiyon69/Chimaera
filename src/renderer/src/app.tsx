@@ -47,6 +47,7 @@ import {
   useNavigate,
   useNavigationType,
 } from "react-router-dom";
+import { FomodModal } from "./pages/mod-manager/fomod-modal";
 import { ArchiveDeletionModal } from "./pages/downloads/archive-deletion-error-modal";
 import { BundledGameSetupModal } from "./components/bundled-game-setup-modal/bundled-game-setup-modal";
 import { BUNDLED_GAMES } from "@shared";
@@ -398,6 +399,22 @@ export function App() {
       window.electron.onExtractionProgress((shop, objectId, progress) => {
         dispatch(setExtractionProgress({ shop, objectId, progress }));
       }),
+      window.electron.onNexusDownload((task) => {
+        if (task.stage === "done" && task.message)
+          showWarningToast(
+            t("nexus_installed_redmod_failed", { ns: "mods", name: task.name }),
+            task.message
+          );
+        else if (task.stage === "done")
+          showSuccessToast(
+            t("nexus_installed", { ns: "mods", name: task.name })
+          );
+        if (task.stage === "error")
+          showErrorToast(
+            t("nexus_install_failed", { ns: "mods" }),
+            task.message ?? undefined
+          );
+      }),
       window.electron.onExtractionComplete(() => {
         dispatch(clearExtraction());
         updateLibrary();
@@ -620,6 +637,8 @@ export function App() {
         onClose={handleToastClose}
         duration={toast.duration}
       />
+
+      <FomodModal />
 
       <BundledGameSetupModal />
 
