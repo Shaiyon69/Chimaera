@@ -165,7 +165,20 @@ fn link_or_copy(from: &Path, to: &Path) -> std::io::Result<()> {
     if to.symlink_metadata().is_ok() {
         fs::remove_file(to)?;
     }
-    fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
+    fs::hard_link(from, to).or_else(|_| copy_keeping_time(from, to))
+}
+
+/// A copy (game on another drive) keeps the store file's time, so the REDmod stamp
+/// (`cyberpunk::deploy_stamp`) does not change on every apply.
+fn copy_keeping_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::copy(from, to)?;
+    // The copy keeps a read-only mode; Unix sets times through a read handle (owner), Windows needs write.
+    // Best effort: a missed time only costs an extra REDmod deploy.
+    let file = if cfg!(windows) { fs::File::options().write(true).open(to) } else { fs::File::open(to) };
+    if let (Ok(file), Ok(time)) = (file, fs::metadata(from).and_then(|m| m.modified())) {
+        let _ = file.set_modified(time);
+    }
+    Ok(())
 }
 
 /// Rename, or copy and delete when the two paths are on different drives.

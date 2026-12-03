@@ -131,28 +131,42 @@ pub fn clear_output(game_dir: &Path) -> Result<(), String> {
 /// Runs a deploy command to the end, its own output into `process_log`, then reads redMod's
 /// output from `redmod_log` (the same file on Windows). Blocking.
 pub fn run(command: &LaunchCommand, cwd: &Path, process_log: &Path, redmod_log: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_file(redmod_log);
-    let file = std::fs::File::create(process_log).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(&command.command);
-    crate::proton::use_host_env(&mut cmd).args(&command.args).envs(command.env.iter().cloned()).current_dir(cwd).stdin(Stdio::null()).stdout(file.try_clone().map_err(|e| e.to_string())?).stderr(file);
+    crate::proton::use_host_env(&mut cmd).args(&command.args).envs(command.env.iter().cloned()).current_dir(cwd).stdin(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    // A Wine dialog or stuck wineserver must not hold the mods lock forever.
-    let mut child = cmd.spawn().map_err(|e| format!("redMod: {e}"))?;
+    let mut output = String::new();
+    // A Wine dialog or stuck wineserver must not hold the mods lock forever; one deadline for both runs.
     let started = std::time::Instant::now();
-    while child.try_wait().map_err(|e| format!("redMod: {e}"))?.is_none() {
-        if started.elapsed() > std::time::Duration::from_secs(600) {
-            let _ = child.kill();
-            return Err(format!("redMod did not finish in 10 minutes (log: {})", redmod_log.display()));
+    // Under Proton redMod sometimes dies mid-stage with no error; a second run then succeeds.
+    for _ in 0..2 {
+        let _ = std::fs::remove_file(redmod_log);
+        let file = std::fs::File::create(process_log).map_err(|e| e.to_string())?;
+        cmd.stdout(file.try_clone().map_err(|e| e.to_string())?).stderr(file);
+        let mut child = cmd.spawn().map_err(|e| format!("redMod: {e}"))?;
+        while child.try_wait().map_err(|e| format!("redMod: {e}"))?.is_none() {
+            if started.elapsed() > std::time::Duration::from_secs(600) {
+                let _ = child.kill();
+                return Err(format!("redMod did not finish in 10 minutes (log: {})", redmod_log.display()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
         }
-        std::thread::sleep(std::time::Duration::from_millis(250));
+        output = std::fs::read_to_string(redmod_log).unwrap_or_default();
+        if !died_midway(&output) {
+            break;
+        }
     }
-    let output = std::fs::read_to_string(redmod_log).unwrap_or_default();
     failure(&output).map_or(Ok(()), |reason| Err(format!("{reason} (log: {})", redmod_log.display())))
+}
+
+/// A stage started, then neither the success nor the failure line nor an error: the process ended early.
+/// An empty log (redMod never ran) is not retried.
+fn died_midway(output: &str) -> bool {
+    output.contains("[DEPLOY]") && !output.lines().map(str::trim).any(|l| l == SUCCESS_LINE || l == FAILED_LINE || l.contains("ERROR"))
 }
 
 /// redMod prints its reason as the last line before the failure line.
@@ -268,6 +282,10 @@ mod tests {
         assert_eq!(failure("[DEPLOY] Stage 1/5\r\nCommandlet deploy has succeeded.\r\n"), None);
         assert_eq!(failure("[DEPLOY] x\nScript compilation error in foo.script\nCommandlet deploy has failed."), Some("REDmod deploy failed: Script compilation error in foo.script".into()));
         assert_eq!(failure(""), Some("REDmod deploy failed: no result from redMod".into()));
+        assert!(died_midway("[DEPLOY] Stage 3/5 - TweakDB Compilation\n"));
+        assert!(!died_midway("ScriptCompiler: ERROR: x\nERROR: Script compilation has failed!"));
+        assert!(!died_midway("Commandlet deploy has succeeded."));
+        assert!(!died_midway(""));
     }
 
     #[test]
