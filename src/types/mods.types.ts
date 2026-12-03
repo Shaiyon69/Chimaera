@@ -35,6 +35,19 @@ export interface ModOverview {
   galeProfiles: { name: string; mods: number }[];
   /** No Thunderstore list cached yet; update info fills in after the first download. */
   indexPending: boolean;
+  /** Nexus games: the Nexus Mods app is installed, so its loadout can be imported. */
+  nexusApp?: boolean;
+  /** Stardew only: SMAPI in the game folder, and the Steam launch options it needs (Windows). */
+  smapi?: { installed: boolean; launchLine: string | null } | null;
+  /** Set by the Nexus app import: mods it had no files for. */
+  importSkipped?: string[];
+}
+
+export interface ModHealthIssue {
+  severity: "error" | "warning" | "info";
+  title: string;
+  detail: string;
+  url: string | null;
 }
 
 export interface ModSearchResult {
@@ -84,3 +97,49 @@ export interface ModDetails extends ModSearchResult {
   readme: string | null;
   installedVersion: string | null;
 }
+
+/** The signed-in Nexus account behind the saved personal API key. */
+export interface NexusAccount {
+  name: string;
+  userId: number;
+  isPremium: boolean;
+  /** Daily API calls left, or -1 before a keyed call has answered. */
+  dailyRemaining: number;
+}
+
+/** A FOMOD visibility condition: a flag check, or And/Or over more conditions (empty = met). */
+export type FomodCond =
+  | { flag: string; value: string }
+  | { op: string; items: FomodCond[] };
+
+export interface FomodPlugin {
+  name: string;
+  description: string;
+  /** Required, Recommended, Optional, NotUsable or CouldBeUsable. */
+  type: string;
+  /** [flag, value] pairs set while this option is picked. */
+  flags: [string, string][];
+}
+
+export interface FomodGroup {
+  name: string;
+  /** SelectExactlyOne, SelectAtMostOne, SelectAtLeastOne, SelectAny or SelectAll. */
+  type: string;
+  plugins: FomodPlugin[];
+}
+
+export interface FomodStep {
+  name: string;
+  visible: FomodCond | null;
+  groups: FomodGroup[];
+}
+
+/** A FOMOD installer waiting for the user's options (`on-nexus-fomod`). */
+export interface FomodRequest {
+  id: string;
+  name: string;
+  config: { name: string; steps: FomodStep[] };
+}
+
+/** Picked plugin indexes: `choice[step][group] = [plugin, ...]`. */
+export type FomodChoice = number[][][];

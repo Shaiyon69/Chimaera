@@ -1,0 +1,40 @@
+@use "../../scss/globals.scss";
+
+.fomod-modal {
+  display: flex;
+  flex-direction: column;
+  gap: calc(globals.$spacing-unit * 2);
+  min-width: 480px;
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: globals.$spacing-unit;
+    border: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  &__group-name {
+    font-weight: 600;
+    margin-bottom: globals.$spacing-unit;
+  }
+
+  &__option {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__description {
+    color: globals.$body-color;
+    font-size: 12px;
+    white-space: pre-line;
+  }
+
+  &__actions {
+    display: flex;
+    align-self: flex-end;
+    gap: globals.$spacing-unit;
+  }
+}

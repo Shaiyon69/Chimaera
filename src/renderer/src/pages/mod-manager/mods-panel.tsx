@@ -4,12 +4,17 @@ import {
   AlertIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  GrabberIcon,
   CheckCircleIcon,
   CircleSlashIcon,
   DownloadIcon,
   FileDirectoryIcon,
+  InfoIcon,
+  KebabHorizontalIcon,
   LinkExternalIcon,
+  PlayIcon,
   PlusIcon,
+  StopIcon,
   SearchIcon,
   SyncIcon,
   TrashIcon,
@@ -18,7 +23,9 @@ import {
 import type {
   GameShop,
   InstalledMod,
+  LibraryGame,
   ModDetails,
+  ModHealthIssue,
   ModOverview,
   ModSearchResponse,
   ModSort,
@@ -26,10 +33,13 @@ import type {
 import {
   Button,
   CheckboxField,
+  ConfirmationModal,
   SelectField,
   TextField,
 } from "@renderer/components";
+import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { useToast } from "@renderer/hooks";
+import { useGameActions } from "@renderer/components/game-context-menu/use-game-actions";
 import { logger } from "@renderer/logger";
 import "./mods-panel.scss";
 
@@ -39,6 +49,24 @@ export interface ModsPanelProps {
   title: string;
   /** The game's library hero art, shown behind the top bar. */
   hero: string | null;
+  /** The library game, for the Play button. */
+  game: LibraryGame;
+}
+
+/** A Nexus "Mod Manager Download" in progress (`on-nexus-download`). */
+interface NexusTask {
+  name: string;
+  stage:
+    | "download"
+    | "extract"
+    | "choose"
+    | "apply"
+    | "redmod"
+    | "idle"
+    | "done"
+    | "error";
+  progress: number;
+  message: string | null;
 }
 
 const SEARCH_DELAY_MS = 300;
@@ -54,7 +82,28 @@ const SORTS: ModSort[] = [
 ];
 const VISIBLE_CATEGORIES = 14;
 
-const compact = (count: number) =>
+const isNexusUrl = (url: string) => {
+  try {
+    const host = new URL(url).hostname;
+    return host === "nexusmods.com" || host.endsWith(".nexusmods.com");
+  } catch {
+    return false;
+  }
+};
+
+/** Nexus pages open in Chimaera's own Nexus window (it catches Mod Manager downloads); the rest in the browser. */
+const openLink = (url: string) => {
+  if (isNexusUrl(url)) {
+    window.electron.openNexusPage(url).catch((error) => {
+      logger.error("Nexus window failed", error);
+      window.electron.openExternal(url);
+    });
+  } else {
+    window.electron.openExternal(url);
+  }
+};
+
+export const compact = (count: number) =>
   new Intl.NumberFormat(undefined, { notation: "compact" }).format(count);
 
 const shortDate = (iso: string | null | undefined) =>
@@ -70,7 +119,7 @@ interface HeroLayer {
 }
 
 /** Cross-fades the bar's game art: a new image fades in over the old once it has loaded. */
-function HeroBackdrop({ url }: Readonly<{ url: string | null }>) {
+export function HeroBackdrop({ url }: Readonly<{ url: string | null }>) {
   const [layers, setLayers] = useState<HeroLayer[]>([]);
   const nextId = useRef(0);
 
@@ -113,13 +162,41 @@ export function ModsPanel({
   objectId,
   title,
   hero,
+  game,
 }: Readonly<ModsPanelProps>) {
   const { t } = useTranslation("mods");
-  const { showErrorToast } = useToast();
+  const { showErrorToast, showSuccessToast } = useToast();
+  const { canPlay, isGameRunning, handlePlayGame, handleCloseGame } =
+    useGameActions(game);
   const [overview, setOverview] = useState<ModOverview | null>(null);
+  const [nexusTask, setNexusTask] = useState<NexusTask | null>(null);
+
+  // A download caught in the Nexus window installs in the background; follow it and refresh.
+  useEffect(() => {
+    const offChanged = window.electron.onModsChanged((changed) => {
+      if (changed.shop !== shop || changed.objectId !== objectId) return;
+      window.electron
+        .getModOverview(shop, objectId)
+        .then(setOverview)
+        .catch((error) => logger.warn("Mod overview refresh failed", error));
+    });
+    const offDownload = window.electron.onNexusDownload((task) => {
+      // Done and error toasts are app-wide (app.tsx): links can arrive from the browser.
+      setNexusTask(
+        ["done", "error", "idle"].includes(task.stage) ? null : task
+      );
+    });
+    return () => {
+      offChanged();
+      offDownload();
+    };
+  }, [shop, objectId]);
   const [busy, setBusy] = useState<string | null>(null);
   const [newProfile, setNewProfile] = useState<string | null>(null);
-  const [view, setView] = useState<"installed" | "browse">("installed");
+  const [view, setView] = useState<"installed" | "browse" | "health">(
+    "installed"
+  );
+  const [health, setHealth] = useState<ModHealthIssue[] | null>(null);
 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ModSort>("relevance");
@@ -129,8 +206,47 @@ export function ModsPanel({
   const [searching, setSearching] = useState(false);
 
   const [selected, setSelected] = useState<string | null>(null);
+  // The mod waiting for the remove confirmation.
+  const [removing, setRemoving] = useState<string | null>(null);
+  // Drag to reorder: the row being dragged and the full-list index it would drop at.
+  const [dragged, setDragged] = useState<{ id: string; from: number } | null>(
+    null
+  );
+  const [dropAt, setDropAt] = useState<number | null>(null);
   const [details, setDetails] = useState<ModDetails | null>(null);
   const readmeRef = useRef<HTMLDivElement>(null);
+
+  // Re-checked after every change to the mod list (overview is replaced on each action).
+  useEffect(() => {
+    if (!overview) return;
+    let current = true;
+    window.electron
+      .getModHealth(shop, objectId)
+      .then((issues) => current && setHealth(issues))
+      .catch((error) => logger.error("Mod health check failed", error));
+    return () => {
+      current = false;
+    };
+  }, [overview, shop, objectId]);
+
+  const importNexusApp = async () => {
+    setBusy("nexus_app");
+    try {
+      const result = await window.electron.importNexusAppMods(shop, objectId);
+      setOverview(result);
+      showSuccessToast(
+        t("nexus_app_imported", { count: result.mods.length }),
+        result.importSkipped?.length
+          ? t("nexus_app_skipped", { names: result.importSkipped.join(", ") })
+          : undefined
+      );
+    } catch (error) {
+      logger.error("Nexus app import failed", error);
+      showErrorToast(t("action_failed"), String(error));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const pendingRef = useRef(false);
   pendingRef.current = overview?.indexPending ?? false;
@@ -293,7 +409,7 @@ export function ModsPanel({
       const link = (event.target as HTMLElement).closest("a");
       if (!link) return;
       event.preventDefault();
-      if (link.href.startsWith("http")) window.electron.openExternal(link.href);
+      if (link.href.startsWith("http")) openLink(link.href);
     };
     node.addEventListener("click", onClick);
     return () => node.removeEventListener("click", onClick);
@@ -317,6 +433,12 @@ export function ModsPanel({
     disabled: t("status_disabled"),
     other: t("status_other"),
     none: t("status_none"),
+  }[overview.status];
+  const statusHint = {
+    chimaera: t("status_chimaera_hint"),
+    disabled: t("status_disabled_hint"),
+    other: t("status_other_hint"),
+    none: t("status_none_hint"),
   }[overview.status];
 
   const nameOf = (id: string) =>
@@ -356,11 +478,52 @@ export function ModsPanel({
   const rowClass = (id: string, extra = "") =>
     `mods-panel__row ${selected === id ? "mods-panel__row--selected" : ""} ${extra}`;
 
+  const endDrag = () => {
+    setDragged(null);
+    setDropAt(null);
+  };
+
+  const dropClass = (index: number) => {
+    if (!dragged || dropAt !== index || dragged.from === index) return "";
+    // Moving down lands below the target row, moving up lands above it.
+    return dragged.from < index
+      ? "mods-panel__row--drop-below"
+      : "mods-panel__row--drop-above";
+  };
+
   const renderMod = (mod: InstalledMod, index: number) => (
     <li
       key={mod.id}
-      className={rowClass(mod.id, mod.enabled ? "" : "mods-panel__row--off")}
+      className={rowClass(
+        mod.id,
+        `${mod.enabled ? "" : "mods-panel__row--off"} ${dragged?.id === mod.id ? "mods-panel__row--dragging" : ""} ${dropClass(index)}`
+      )}
+      draggable={!disabled}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", mod.id);
+        setDragged({ id: mod.id, from: index });
+      }}
+      onDragOver={(event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        if (dropAt !== index) setDropAt(index);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        const moving = dragged;
+        endDrag();
+        if (!moving || moving.from === index) return;
+        run("move", () =>
+          window.electron.moveMod(shop, objectId, moving.id, index)
+        );
+      }}
+      onDragEnd={endDrag}
     >
+      <span className="mods-panel__grip" aria-hidden="true">
+        <GrabberIcon />
+      </span>
       <button
         type="button"
         className="mods-panel__select"
@@ -385,7 +548,8 @@ export function ModsPanel({
             )}
           </span>
           <span className="mods-panel__meta">
-            {mod.owner && t("by", { owner: mod.owner })} · v{mod.version}
+            {mod.owner && <span>{t("by", { owner: mod.owner })}</span>}
+            <span>v{mod.version}</span>
             {mod.hasUpdate && (
               <span className="mods-panel__update">
                 {" "}
@@ -467,7 +631,7 @@ export function ModsPanel({
           aria-label={t("remove")}
           title={t("remove")}
           disabled={disabled}
-          onClick={() => remove(mod.id)}
+          onClick={() => setRemoving(mod.id)}
         >
           <TrashIcon />
         </button>
@@ -499,8 +663,10 @@ export function ModsPanel({
               {pretty(details.name, details.fullName)}
             </h3>
             <span className="mods-panel__meta">
-              {t("by", { owner: details.owner })} · v
-              {details.installedVersion ?? details.version}
+              {details.owner && (
+                <span>{t("by", { owner: details.owner })}</span>
+              )}
+              <span>v{details.installedVersion ?? details.version}</span>
             </span>
           </div>
           <button
@@ -547,7 +713,7 @@ export function ModsPanel({
             <Button
               theme="outline"
               disabled={disabled}
-              onClick={() => remove(details.fullName)}
+              onClick={() => setRemoving(details.fullName)}
             >
               <TrashIcon /> {t("remove")}
             </Button>
@@ -560,11 +726,11 @@ export function ModsPanel({
             </Button>
           )}
           {details.url && (
-            <Button
-              theme="dark"
-              onClick={() => window.electron.openExternal(details.url)}
-            >
-              <LinkExternalIcon /> {t("open_thunderstore")}
+            <Button theme="dark" onClick={() => openLink(details.url)}>
+              <LinkExternalIcon />{" "}
+              {isNexusUrl(details.url)
+                ? t("open_nexus")
+                : t("open_thunderstore")}
             </Button>
           )}
         </div>
@@ -606,6 +772,7 @@ export function ModsPanel({
         <div
           className={`mods-panel__status mods-panel__status--${overview.status}`}
           role="status"
+          title={statusHint}
         >
           {overview.status === "chimaera" ? (
             <CheckCircleIcon />
@@ -614,6 +781,37 @@ export function ModsPanel({
           )}
           <span>{statusText}</span>
         </div>
+        {(nexusTask ||
+          (busy &&
+            ["install", "update", "gale", "nexus_app"].includes(busy))) && (
+          // Downloads show a bar centred in the title card; the text is for screen readers only.
+          <div
+            className="mods-panel__loading"
+            role="progressbar"
+            aria-label={
+              nexusTask
+                ? t(`nexus_stage_${nexusTask.stage}`, {
+                    name: nexusTask.name,
+                    percent: Math.round(nexusTask.progress * 100),
+                  })
+                : t(`busy_${busy}`)
+            }
+            {...(nexusTask?.stage === "download" && {
+              "aria-valuemin": 0,
+              "aria-valuemax": 100,
+              "aria-valuenow": Math.round(nexusTask.progress * 100),
+            })}
+          >
+            <div
+              className={`mods-panel__loading-fill ${nexusTask?.stage === "download" ? "" : "mods-panel__loading-fill--busy"}`}
+              style={
+                nexusTask?.stage === "download"
+                  ? { width: `${nexusTask.progress * 100}%` }
+                  : undefined
+              }
+            />
+          </div>
+        )}
 
         <div className="mods-panel__bar-actions">
           <div className="mods-panel__profile">
@@ -669,6 +867,30 @@ export function ModsPanel({
               </form>
             )}
           </div>
+          {isGameRunning ? (
+            <Button theme="outline" onClick={handleCloseGame}>
+              <StopIcon /> {t("close_game")}
+            </Button>
+          ) : (
+            <Button
+              disabled={!canPlay || disabled}
+              title={canPlay ? undefined : t("no_game_folder")}
+              onClick={handlePlayGame}
+            >
+              <PlayIcon /> {t("play")}
+            </Button>
+          )}
+          {overview.smapi && !overview.smapi.installed && (
+            <Button
+              disabled={disabled || !overview.gameFolder}
+              title={overview.gameFolder ? undefined : t("no_game_folder")}
+              onClick={() =>
+                run("smapi", () => window.electron.installSmapi(shop, objectId))
+              }
+            >
+              <DownloadIcon /> {t("install_smapi")}
+            </Button>
+          )}
           {overview.status === "chimaera" ? (
             <Button
               theme="outline"
@@ -707,41 +929,45 @@ export function ModsPanel({
               <SyncIcon /> {t("update_all", { count: updates.length })}
             </Button>
           )}
-          {overview.galeProfiles.length > 0 && (
-            <Button
-              theme="outline"
-              disabled={disabled}
-              title={overview.galeProfiles
-                .map((p) => t("gale_profile", { name: p.name, count: p.mods }))
-                .join("\n")}
-              onClick={() =>
-                run("gale", () =>
-                  window.electron.importGaleMods(shop, objectId)
-                )
-              }
-            >
-              <DownloadIcon /> {t("import_gale")}
-            </Button>
-          )}
-          <Button
-            theme="dark"
-            onClick={() => window.electron.openFolder(overview.profilePath)}
+          <DropdownMenu
+            align="end"
+            items={[
+              {
+                icon: <DownloadIcon />,
+                label: t("import_nexus_app"),
+                show: overview.nexusApp,
+                disabled,
+                onClick: importNexusApp,
+              },
+              {
+                icon: <DownloadIcon />,
+                label: t("import_gale"),
+                show: overview.galeProfiles.length > 0,
+                disabled,
+                onClick: () =>
+                  run("gale", () =>
+                    window.electron.importGaleMods(shop, objectId)
+                  ),
+              },
+              {
+                icon: <FileDirectoryIcon />,
+                label: t("open_folder"),
+                onClick: () => window.electron.openFolder(overview.profilePath),
+              },
+            ]}
           >
-            <FileDirectoryIcon /> {t("open_folder")}
-          </Button>
+            <Button theme="dark" aria-label={t("more_actions")}>
+              <KebabHorizontalIcon />
+            </Button>
+          </DropdownMenu>
         </div>
-        {busy && busy !== "load" && (
-          <p className="mods-panel__hint" role="status">
-            {t(`busy_${busy}`)}
-          </p>
-        )}
       </section>
 
       <div className="mods-panel__body">
         <section className="mods-panel__card mods-panel__main">
           <div className="mods-panel__tabs">
             <div className="mods-panel__toggle" role="tablist">
-              {(["installed", "browse"] as const).map((id) => (
+              {(["installed", "browse", "health"] as const).map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -752,7 +978,11 @@ export function ModsPanel({
                 >
                   {id === "installed"
                     ? t("installed_count", { count: mods.length })
-                    : t("browse")}
+                    : id === "browse"
+                      ? t("browse")
+                      : health?.length
+                        ? t("health_count", { count: health.length })
+                        : t("health")}
                 </button>
               ))}
             </div>
@@ -793,6 +1023,47 @@ export function ModsPanel({
                   .filter(([mod]) => matchesQuery(mod))
                   .map(([mod, index]) => renderMod(mod, index))}
               </ol>
+            ))}
+
+          {view === "health" &&
+            (health === null ? (
+              <p className="mods-panel__hint">{t("health_loading")}</p>
+            ) : health.length === 0 ? (
+              <p className="mods-panel__hint">
+                <CheckCircleIcon size={14} /> {t("health_ok")}
+              </p>
+            ) : (
+              <ul className="mods-panel__health mods-panel__fade">
+                {health.map((issue) => (
+                  <li
+                    key={`${issue.severity}:${issue.title}`}
+                    className={`mods-panel__issue mods-panel__issue--${issue.severity}`}
+                  >
+                    {issue.severity === "info" ? (
+                      <InfoIcon size={16} />
+                    ) : (
+                      <AlertIcon size={16} />
+                    )}
+                    <div className="mods-panel__text">
+                      <strong>
+                        <span className="mods-panel__severity">
+                          {t(`severity_${issue.severity}`)}
+                        </span>{" "}
+                        {issue.title}
+                      </strong>
+                      <span className="mods-panel__meta">{issue.detail}</span>
+                    </div>
+                    {issue.url && (
+                      <Button
+                        theme="outline"
+                        onClick={() => openLink(issue.url as string)}
+                      >
+                        <LinkExternalIcon /> {t("open_nexus")}
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             ))}
 
           {view === "browse" && (
@@ -876,11 +1147,15 @@ export function ModsPanel({
                           {pretty(result.name, result.fullName)}
                         </span>
                         <span className="mods-panel__meta">
-                          {t("by", { owner: result.owner })} · v{result.version}{" "}
-                          ·{" "}
-                          {t("downloads", {
-                            amount: compact(result.downloads),
-                          })}
+                          {result.owner && (
+                            <span>{t("by", { owner: result.owner })}</span>
+                          )}
+                          <span>v{result.version}</span>
+                          <span>
+                            {t("downloads", {
+                              amount: compact(result.downloads),
+                            })}
+                          </span>
                         </span>
                         <span className="mods-panel__description">
                           {result.description}
@@ -935,6 +1210,22 @@ export function ModsPanel({
           )}
         </aside>
       </div>
+
+      <ConfirmationModal
+        visible={removing !== null}
+        title={t("remove_title")}
+        descriptionText={t("remove_confirm", {
+          name: removing ? nameOf(removing) : "",
+        })}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) remove(removing);
+          setRemoving(null);
+        }}
+        cancelButtonLabel={t("cancel")}
+        confirmButtonLabel={t("remove")}
+        confirmButtonTheme="danger"
+      />
     </div>
   );
 }

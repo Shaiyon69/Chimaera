@@ -223,6 +223,8 @@ pub fn run() {
                 .decorations(false)
                 .background_color(tauri::webview::Color(0, 0, 0, 0xff))
                 .initialization_script(&process_script())
+                // Tauri's file-drop handler swallows HTML5 drag events on Windows (Mods list reordering).
+                .disable_drag_drop_handler()
                 .build()?
                 .on_window_event({
                     let app = app.handle().clone();
@@ -273,6 +275,9 @@ pub fn run() {
             if let Some((shop, object_id)) = shortcuts::deep_link_arg(&args).and_then(shortcuts::run_target) {
                 let app = app.handle().clone();
                 tauri::async_runtime::spawn(async move { shortcuts::run_game(&app, &shop, &object_id).await });
+            }
+            if let Some(link) = mods::nxm_handler::link_arg(&args) {
+                tauri::async_runtime::spawn(mods::install_nxm(app.handle().clone(), link.to_string()));
             }
             Ok(())
         })

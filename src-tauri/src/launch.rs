@@ -252,7 +252,9 @@ pub async fn open_game(app: &AppHandle, shop: &str, object_id: &str, executable_
     crate::common_redist::preflight(app).await;
     tokio::time::sleep(std::time::Duration::from_millis(LAUNCH_DELAY_MS)).await;
 
-    let launch = resolve_launch_command(&parsed, launch_options);
+    let mut launch = resolve_launch_command(&parsed, launch_options);
+    // On Windows `-modded` turns the shell open below into a direct spawn; Cyberpunk needs no elevation.
+    crate::mods::cyberpunk::add_launch_needs(&mut launch, Path::new(&parsed));
     let cwd = Path::new(&parsed).parent().unwrap_or(Path::new("."));
     if !cfg!(windows) && is_windows_binary(&parsed) {
         // Opening an .exe on Linux hands it to the desktop's default app (a browser downloads it).
