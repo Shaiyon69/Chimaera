@@ -249,7 +249,8 @@ jobs:
           NO_STRIP: "true"
           # The torrent bridge prebuilt references glibc 2.38 symbols that 22.04 lacks; rust-lld (default since
           # Rust 1.90) refuses that at link time, while the user's distro resolves them at run time.
-          RUSTFLAGS: "-C link-arg=-Wl,--allow-shlib-undefined"
+          # Linux target only: plain RUSTFLAGS also reaches the companions' wasm build, whose linker rejects -Wl.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-Wl,--allow-shlib-undefined"
         run: |
           yarn tauri:build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
           test -f resources/companions/terraria/_data/pages.json || { echo "::error::Terraria Guide bundle missing"; exit 1; }
