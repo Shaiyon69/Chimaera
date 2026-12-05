@@ -5,7 +5,7 @@
   <h1 align="center">Chimaera</h1>
 
   <p align="center">
-    <strong>Chimaera is an open-source gaming platform for managing your whole game library in one place. It is a fork of Hydra Launcher, written in Electron, React, TypeScript and Rust, with libtorrent providing the torrent engine.</strong>
+    <strong>Chimaera is an open-source gaming platform for managing your whole game library in one place. It is a fork of Hydra Launcher, built with Tauri 2 and Rust, a React and TypeScript interface, and libtorrent as the torrent engine.</strong>
   </p>
 
 </div>
@@ -35,9 +35,25 @@ The native build includes a Rust wrapper around pinned libtorrent. Development a
 
 On Windows x64 and Linux x64, the libtorrent bridge comes prebuilt from `native/torrent-bridge/prebuilt`, so installs skip compiling libtorrent through vcpkg. Other platforms build it from source. When a branch push changes `native/torrent-bridge` or `scripts/build-torrent-bridge.cjs`, the "Torrent bridge prebuilts" workflow rebuilds the binaries and commits them to that branch; until then, installs build the bridge from source. Set `HYDRA_TORRENT_BRIDGE_FROM_SOURCE=1` to always build it from source.
 
+## Disclaimer
+
+Chimaera is a personal, unofficial project. It is provided "as is", without warranty of any kind, as stated in the [MIT License](LICENSE). You use it entirely at your own risk.
+
+- The author is not liable for any damage, data loss, account bans, legal claims or other consequences that come from using Chimaera.
+- Chimaera does not host, store or distribute any games or copyrighted content. Download sources are added by the user and are not controlled or endorsed by the author.
+- You are responsible for making sure that what you download and play is legal where you live. Support the developers of the games you enjoy.
+- Chimaera is not affiliated with, endorsed by or connected to Hydra Launcher, Valve, Steam, or any game developer or publisher. All trademarks belong to their owners.
+
 ## Credits
 
-Chimaera is built on [Hydra Launcher](https://github.com/hydralauncher/hydra) by Los Broxas and its [contributors](https://github.com/hydralauncher/hydra/graphs/contributors), used under the MIT License.
+Chimaera is a fork of [Hydra Launcher](https://github.com/hydralauncher/hydra), created by Los Broxas and its [contributors](https://github.com/hydralauncher/hydra/graphs/contributors). Most of Chimaera's foundation is their work. Hydra is used under the MIT License, and its original copyright notice is kept in [LICENSE](LICENSE). If you like Chimaera, please support the original project.
+
+Chimaera also uses:
+
+- [libtorrent](https://www.libtorrent.org/) for torrent downloads
+- [Ludusavi](https://github.com/mtkennerly/ludusavi) for game save backups
+- [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) and Proton for running Windows games on Linux
+- [7-Zip](https://www.7-zip.org/) for extracting archives
 
 ## License
 
