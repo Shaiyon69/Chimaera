@@ -248,7 +248,9 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         }
         "addGameToLibrary" => {
             let (title, platform) = (arg_str(args, 2).unwrap_or_default(), arg_str(args, 3));
-            games::add_to_library(&app.state::<Store>(), shop(args), object_id(args), title, platform).map(|_| Value::Null)
+            games::add_to_library(&app.state::<Store>(), shop(args), object_id(args), title, platform)?;
+            achievements::backfill_in_background(app);
+            Ok(Value::Null)
         }
         "removeGameFromLibrary" => games::remove_from_library(&app.state::<Store>(), shop(args), object_id(args)).map(|_| Value::Null),
         "removeGame" => app.state::<Store>().del("downloads", &games::game_key(shop(args), object_id(args))).map(|_| Value::Null),

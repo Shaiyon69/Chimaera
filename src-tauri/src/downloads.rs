@@ -796,6 +796,7 @@ pub async fn start_game_download(app: &AppHandle, payload: &Value) -> Value {
     if let Err(e) = prepare_game_entry(&store, &download, payload["title"].as_str().unwrap_or_default()) {
         return failed(&e);
     }
+    crate::achievements::backfill_in_background(app);
     cancel_runtime(app, &key, is_torrent(&download)).await;
     if let Err(e) = put(&store, &download) {
         return failed(&e);
@@ -845,6 +846,7 @@ pub async fn add_game_to_queue(app: &AppHandle, payload: &Value) -> Value {
     if let Err(e) = prepare_game_entry(&store, &download, payload["title"].as_str().unwrap_or_default()) {
         return failed(&e);
     }
+    crate::achievements::backfill_in_background(app);
     cancel_runtime(app, &key, is_torrent(&download)).await;
     if let Err(e) = put(&store, &download).and_then(|_| queue_download(&store, &download, None)) {
         discard(app, &key, is_torrent(&download)).await;
