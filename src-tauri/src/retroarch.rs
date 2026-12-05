@@ -536,10 +536,31 @@ fn parse_listing(stdout: &str) -> Vec<(String, u64, bool)> {
         .collect()
 }
 
-// shortcut: no 30 s timeout on 7-Zip like Electron; add a kill timer if a broken archive ever hangs a scan.
+/// Electron's limit: a broken archive must not hang the scan.
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn list_archive(binary: &Path, archive: &Path) -> Option<Vec<(String, u64, bool)>> {
-    let output = seven_zip_command(binary).args(["l", "-slt", "-ba", "-sccUTF-8", "-p-", "--"]).arg(archive).output().ok()?;
-    output.status.success().then(|| parse_listing(&String::from_utf8_lossy(&output.stdout)))
+    let mut child = seven_zip_command(binary).args(["l", "-slt", "-ba", "-sccUTF-8", "-p-", "--"]).arg(archive).stdout(Stdio::piped()).spawn().ok()?;
+    // Read on a thread: a listing bigger than the pipe buffer would block 7-Zip until drained.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        stdout.read_to_end(&mut text).map(|_| text)
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if start.elapsed() < LIST_TIMEOUT => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let text = reader.join().ok()?.ok()?;
+    status?.success().then(|| parse_listing(&String::from_utf8_lossy(&text)))
 }
 
 /// selectArchivedRom: a bare archive must hold exactly one ROM, else RetroArch may load another one.
@@ -651,20 +672,45 @@ fn hash_rom(binary: Option<&Path>, rom: &ScannedRom, cancel: &AtomicBool) -> Opt
     }
 }
 
+/// Archives listed at once, like Electron.
+const LIST_WORKERS: usize = 4;
+
+/// The ROM inside each archive in `files`, by index, listed `LIST_WORKERS` at a time.
+fn archived_roms(binary: &Path, files: &[(PathBuf, String, u64)], cancel: &AtomicBool) -> HashMap<usize, (String, u64, &'static str)> {
+    let archives: Vec<usize> = (0..files.len()).filter(|&i| is_archive(&files[i].1)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = Mutex::new(HashMap::new());
+    std::thread::scope(|scope| {
+        for _ in 0..LIST_WORKERS.min(archives.len()) {
+            scope.spawn(|| {
+                while let Some(&i) = archives.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(rom) = list_archive(binary, &files[i].0).and_then(|entries| select_archived_rom(&entries)) {
+                        found.lock().unwrap_or_else(|e| e.into_inner()).insert(i, rom);
+                    }
+                }
+            });
+        }
+    });
+    found.into_inner().unwrap_or_else(|e| e.into_inner())
+}
+
 /// scanRetroArchFolder: a folder (or a single ROM file) as ROMs with their platform.
-// shortcut: archives are listed one at a time (Electron runs 4 at once); parallelise if big zip sets scan slowly.
 fn scan_folder(binary: Option<&Path>, folder: &Folder, cancel: &AtomicBool) -> Vec<ScannedRom> {
     let root = Path::new(&folder.path);
     let files = match fs::metadata(root) {
         Ok(m) if m.is_file() => vec![(root.to_path_buf(), root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), m.len())],
         _ => collect_files(root, folder.scan_subfolders, cancel),
     };
+    let mut archived_by_index = binary.map(|b| archived_roms(b, &files, cancel)).unwrap_or_default();
     let mut roms = Vec::new();
-    for (path, name, size) in files {
+    for (index, (path, name, size)) in files.into_iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let archived = if is_archive(&name) { binary.and_then(|b| select_archived_rom(&list_archive(b, &path)?)) } else { None };
+        let archived = if is_archive(&name) { archived_by_index.remove(&index) } else { None };
         let Some(platform) = archived.as_ref().map(|a| a.2).or_else(|| extension_platform(&name)) else { continue };
         roms.push(ScannedRom { folder: folder.path.clone(), path, name, size, platform, archive_entry: archived.map(|(n, s, _)| (n, s)) });
     }
