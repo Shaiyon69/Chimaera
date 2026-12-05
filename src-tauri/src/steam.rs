@@ -184,6 +184,20 @@ async fn read_cookies(app: &AppHandle, cancel: &AtomicBool) -> Result<(String, V
                 _ => break,
             }
         }
+        // Steam scopes its login token per site and refreshes the community one only when a
+        // community page loads; without this the community token expires and achievements fail.
+        if !final_url.contains("/login") {
+            let _ = window.navigate(format!("{COMMUNITY}/my/").parse().expect("static url"));
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+            loop {
+                check(cancel)?;
+                match tokio::time::timeout_at(deadline.min(tokio::time::Instant::now() + Duration::from_millis(250)), rx.recv()).await {
+                    Ok(Some(url)) if url.host_str() == Some("steamcommunity.com") => break,
+                    Ok(Some(_)) | Err(_) if tokio::time::Instant::now() < deadline => {}
+                    _ => break,
+                }
+            }
+        }
         let read = |url: &str| window.cookies_for_url(url.parse().expect("static url")).map_err(|e| Error::Transport(format!("steam cookies: {e}")));
         Ok((final_url, read(STORE_URL)?, read(COMMUNITY)?))
     }
