@@ -22,7 +22,9 @@ use tokio::sync::watch;
 
 use crate::debrid::{Entry, Link};
 
-pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:144.0) Gecko/20100101 Firefox/144.0";
+// FileKeeper, its CDN and DataNodes' proxy 403 the exact Firefox 144 string Hydra shipped (Hydra #3183).
+// shortcut: one fixed string; rotate like Hydra's random browser UA if a hoster blocks this one too.
+pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0";
 const RANGE_SIZE: u64 = 8 * 1024 * 1024;
 const CONNECTIONS: usize = 4;
 const MAX_RETRY_ATTEMPTS: u32 = 10;
