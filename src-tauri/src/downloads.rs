@@ -1394,9 +1394,14 @@ async fn bootstrap(app: &AppHandle) -> Result<(), String> {
             eprintln!("[downloads] resume seeding {}: {e}", id(d));
         }
     }
+    // Same path as a manual resume, so the record shows active (not paused and queued)
+    // while libtorrent checks the files already on disk.
     if let Some(d) = resume {
-        if let Err(e) = start_runtime(app, &d).await {
-            eprintln!("[downloads] resume {}: {e}", id(&d));
+        let downloads_state = app.state::<Downloads>();
+        let _activation = downloads_state.activation.lock().await;
+        match activate(app, &d).await {
+            Ok(_) => remove_from_layout(&store, &id(&d), &all(&store)?)?,
+            Err(e) => eprintln!("[downloads] resume {}: {e}", id(&d)),
         }
     }
     updated(app);
