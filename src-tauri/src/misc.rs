@@ -112,8 +112,38 @@ fn set_run_entry(enabled: bool, minimized: bool) -> Result<(), String> {
     key.set_value(RUN_VALUE, &command).map_err(|e| e.to_string())
 }
 
-// shortcut: start-with-system is Windows only for now (Linux needs an XDG autostart entry).
-#[cfg(not(windows))]
+/// Linux: an XDG autostart entry, `$XDG_CONFIG_HOME/autostart/chimaera.desktop`.
+#[cfg(target_os = "linux")]
+fn set_run_entry(enabled: bool, minimized: bool) -> Result<(), String> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).ok_or("No config folder")?;
+    let file = config.join("autostart").join(format!("{RUN_VALUE}.desktop"));
+    if !enabled {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    // An AppImage runs from a new mount each start; $APPIMAGE is the file itself.
+    let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).map_or_else(std::env::current_exe, Ok).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&file, desktop_entry(&exe.to_string_lossy(), minimized)).map_err(|e| e.to_string())
+}
+
+/// The Exec line quotes the path per the Desktop Entry spec, so spaces and `%` survive. The
+/// spec unescapes the value as a string before parsing quotes, so each escape is doubled.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_entry(exe: &str, minimized: bool) -> String {
+    let quoted: String = exe.chars().map(|c| match c {
+        '\\' => r"\\\\".to_string(),
+        '"' | '`' | '$' => format!(r"\\{c}"),
+        '%' => "%%".to_string(),
+        c => c.to_string(),
+    }).collect();
+    let hidden = if minimized { format!(" {HIDDEN_ARG}") } else { String::new() };
+    format!("[Desktop Entry]\nType=Application\nName=Chimaera\nExec=\"{quoted}\"{hidden}\nX-GNOME-Autostart-enabled=true\n")
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn set_run_entry(_enabled: bool, _minimized: bool) -> Result<(), String> {
     Ok(())
 }
@@ -143,6 +173,13 @@ mod tests {
         eprintln!("{list:#}");
         let first = list[0]["name"].as_str().unwrap();
         eprintln!("binding for {first}: {}", interface_binding(Some(first)));
+    }
+
+    #[test]
+    fn desktop_entry_quotes_the_exec_path() {
+        let entry = desktop_entry("/home/a b/100%/$x.AppImage", true);
+        assert!(entry.contains(r#"Exec="/home/a b/100%%/\\$x.AppImage" --hidden"#), "{entry}");
+        assert!(desktop_entry("/opt/chimaera", false).contains("Exec=\"/opt/chimaera\"\n"));
     }
 
     #[test]

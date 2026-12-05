@@ -195,6 +195,16 @@ pub fn run() {
             if let Err(error) = bundled_games::seed(&store, &app.path().resource_dir().unwrap_or_default()) {
                 eprintln!("[bundled] seeding bundled games failed: {error}");
             }
+            // Linux: rewrite the autostart entry each start, so it follows a moved AppImage and
+            // exists for users who turned the setting on before Linux support.
+            if cfg!(target_os = "linux") {
+                let prefs = store.get("", "userPreferences").unwrap_or_default();
+                if prefs["runAtStartup"].as_bool().unwrap_or(false) {
+                    if let Err(error) = misc::auto_launch(&serde_json::json!({ "enabled": true, "minimized": prefs["startMinimized"].as_bool().unwrap_or(false) })) {
+                        eprintln!("[autostart] refreshing the entry failed: {error}");
+                    }
+                }
+            }
             app.manage(store);
             app.manage(ipc::AppSession(uuid::Uuid::new_v4().to_string()));
             app.manage(launch::LauncherStatuses::default());
