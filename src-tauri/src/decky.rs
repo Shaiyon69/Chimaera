@@ -43,14 +43,46 @@ pub async fn info(app: &AppHandle) -> Result<Value, String> {
     Ok(info_of(&plugin, expected))
 }
 
+/// Fails if `dir` exists, so a folder planted in the shared temp dir is never used.
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(dir)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(dir)
+}
+
+/// Replaces `target` with a copy of `source`.
+fn replace_plugin(source: &Path, plugins: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(plugins)?;
+    if target.exists() {
+        fs::remove_dir_all(target)?;
+    }
+    crate::electron_import::copy_dir(source, target)
+}
+
+/// Decky Loader runs as root and often owns ~/homebrew/plugins, so retry the copy through
+/// pkexec, which asks for the password. Paths go in as arguments, never into the script.
+#[cfg(target_os = "linux")]
+fn replace_plugin_as_root(source: &Path, plugins: &Path, target: &Path) -> Result<(), String> {
+    let status = std::process::Command::new("pkexec")
+        .args(["sh", "-c", r#"mkdir -p "$1" && rm -rf "$2" && cp -r "$3" "$2""#, "sh"])
+        .args([plugins, target, source])
+        .status()
+        .map_err(|e| format!("pkexec: {e}"))?;
+    if status.success() { Ok(()) } else { Err("Permission denied, and the administrator prompt was cancelled or failed".into()) }
+}
+
 /// Downloads the release zip and replaces the plugin folder with its `Hydra` folder.
-// shortcut: no sudo prompt; a root-owned ~/homebrew/plugins fails with the OS error. Add pkexec if Deck users hit it.
 async fn update(app: &AppHandle, download_url: &str) -> Result<(), String> {
     let bytes = reqwest::get(download_url).await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.bytes().await.map_err(|e| e.to_string())?;
     let plugins = plugins_dir(app)?;
-    let temp = std::env::temp_dir().join("hydra-decky-plugin");
+    // A fresh private folder: its contents may be copied as root, so no other user may own it.
+    let temp = std::env::temp_dir().join(format!("hydra-decky-plugin-{}", uuid::Uuid::new_v4()));
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let _ = fs::remove_dir_all(&temp);
+        create_private_dir(&temp).map_err(|e| e.to_string())?;
         // extract() refuses entries whose paths escape `temp`.
         let result = zip::ZipArchive::new(std::io::Cursor::new(bytes)).and_then(|mut z| z.extract(&temp)).map_err(|e| e.to_string()).and_then(|_| {
             let source = temp.join("Hydra");
@@ -58,11 +90,12 @@ async fn update(app: &AppHandle, download_url: &str) -> Result<(), String> {
                 return Err("Failed to extract plugin".into());
             }
             let target = plugins.join("Hydra");
-            fs::create_dir_all(&plugins).map_err(|e| e.to_string())?;
-            if target.exists() {
-                fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+            match replace_plugin(&source, &plugins, &target) {
+                #[cfg(target_os = "linux")]
+                // A root-owned file deep in the tree can fail the delete as either kind, half done.
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::DirectoryNotEmpty) => replace_plugin_as_root(&source, &plugins, &target),
+                result => result.map_err(|e| e.to_string()),
             }
-            crate::electron_import::copy_dir(&source, &target).map_err(|e| e.to_string())
         });
         let _ = fs::remove_dir_all(&temp);
         result
