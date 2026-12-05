@@ -70,6 +70,7 @@ import { levelDBService } from "./services/leveldb.service";
 import { useMessappUserId } from "./pages/friends/messapp/use-messapp";
 import { usePresenceBroadcast } from "./pages/friends/messapp/presence";
 import { useLibrarySync } from "./pages/friends/messapp/library-sync";
+import { useRichPresence } from "./rich-presence";
 
 export interface AppProps {
   children: React.ReactNode;
@@ -109,7 +110,8 @@ export function App() {
 
   const dispatch = useAppDispatch();
   const messappUserId = useMessappUserId();
-  usePresenceBroadcast(messappUserId);
+  const presenceLines = useRichPresence();
+  usePresenceBroadcast(messappUserId, presenceLines);
   useLibrarySync(messappUserId);
 
   const clearDownload = useCallback(

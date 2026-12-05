@@ -7,6 +7,9 @@ export interface PlayingNow {
   startedAt?: number | null;
   /** "#rrggbb" from the cover, which friends cannot always read themselves (CORS, local files). */
   accent?: string | null;
+  /** Rich Presence lines from the user's templates; friends show `state` under the title. */
+  details?: string | null;
+  state?: string | null;
 }
 
 export interface PresencePayload {

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useAppSelector } from "@renderer/hooks";
+import { useSessionStart, type PresenceLines } from "@renderer/rich-presence";
 import { cachedImage } from "@shared";
 
 import { messapp } from "./client";
@@ -78,7 +79,10 @@ function useCoverAccent(url: string | null) {
 }
 
 /** Tracks this user's online state and current game; mount once, app-wide. */
-export function usePresenceBroadcast(userId: string | null) {
+export function usePresenceBroadcast(
+  userId: string | null,
+  lines: PresenceLines | null
+) {
   const gameRunning = useAppSelector((state) => state.gameRunning.gameRunning);
   const [share, setShare] = useState(getSharePlaying);
 
@@ -88,14 +92,7 @@ export function usePresenceBroadcast(userId: string | null) {
     return () => window.removeEventListener(SHARE_EVENT, sync);
   }, []);
 
-  // sessionDurationInMillis grows every tick, so the start is fixed once per game.
-  const started = useRef<{ id: string; at: number } | null>(null);
-  if (!gameRunning) started.current = null;
-  else if (started.current?.id !== gameRunning.id)
-    started.current = {
-      id: gameRunning.id,
-      at: Date.now() - (gameRunning.sessionDurationInMillis || 0),
-    };
+  const startedAt = useSessionStart(gameRunning);
 
   // Read through the image cache, which allows canvas reads; local files stay without one.
   const coverUrl = gameRunning?.coverImageUrl || gameRunning?.iconUrl || null;
@@ -106,8 +103,11 @@ export function usePresenceBroadcast(userId: string | null) {
     objectId: gameRunning.objectId,
     shop: gameRunning.shop,
     iconUrl: gameRunning.iconUrl,
-    startedAt: started.current?.at ?? null,
+    startedAt,
     accent,
+    // The Rich Presence lines, so friends see the same status as on Discord.
+    details: lines?.details ?? null,
+    state: lines?.state ?? null,
   };
   // A stable primitive, so the effect re-tracks only when the game actually changes.
   const playingKey = playing ? JSON.stringify(playing) : "";
