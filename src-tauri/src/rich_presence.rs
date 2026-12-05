@@ -11,7 +11,7 @@ use serde_json::Value;
 
 /// The shared "Chimaera" Discord app (not a secret); a user may set their own id in Settings.
 const DEFAULT_APP_ID: &str = "1578614871237591152";
-/// Discord may start after Chimaera: retry a failed connect this often.
+/// Discord may start after Chimaera, or restart: resend the activity (reconnecting if needed) this often.
 const RETRY: Duration = Duration::from_secs(15);
 /// Discord's limit for details, state and image texts.
 const MAX_TEXT: usize = 128;
@@ -123,7 +123,9 @@ fn worker(rx: Receiver<Option<Wanted>>) {
                 }
                 wanted = next;
             }
-            Err(RecvTimeoutError::Timeout) if applied => continue,
+            // A restarted Discord forgets the activity and a dead socket only errors on write,
+            // so a set activity is resent on every tick; nothing set needs no tick.
+            Err(RecvTimeoutError::Timeout) if applied && wanted.is_none() => continue,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
