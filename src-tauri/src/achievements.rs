@@ -59,7 +59,7 @@ pub async fn catalogue(app: &AppHandle, shop: &str, object_id: &str, fresh: bool
     let chosen = (shop == "custom").then(|| chosen_steam_app_id(&store.get("games", &key).unwrap_or(Value::Null))).flatten();
     if shop == "custom" && chosen.is_none() {
         // Hydra has no list for custom games; a store sync (GOG) may have cached one.
-        // shortcut: bundled games (Bloodborne trophies) get their own list in the Bloodborne slice.
+        // Bundled games (Bloodborne's trophies) store theirs at startup in bundled_games::seed.
         return store.get(CATALOGUE, &key).ok().and_then(|c| c["achievements"].as_array().cloned()).unwrap_or_default();
     }
     let (shop, object_id) = match &chosen {
@@ -124,6 +124,12 @@ fn missing_catalogues(store: &Store) -> Vec<(String, String)> {
         .filter(|(key, g)| g["shop"] != "custom" && store.get(CATALOGUE, key).map_or(true, |c| c.is_null()))
         .filter_map(|(_, g)| Some((g["shop"].as_str()?.to_string(), g["objectId"].as_str()?.to_string())))
         .collect()
+}
+
+/// A game just joined the library: fetch its catalogue now, not at the next start.
+pub fn backfill_in_background(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { backfill_catalogues(&app).await });
 }
 
 /// Fetches each missing catalogue once, one at a time, and stores the game's counts.
@@ -433,6 +439,15 @@ pub fn spawn(app: AppHandle) {
                 // Unlocks earned while Chimaera was closed pop up one by one too.
                 if let Err(error) = merge(&app, &shop, &id, &other_unlocks, !first, true).await {
                     eprintln!("[achievements] merge {shop}:{id} failed: {error}");
+                }
+            }
+            // Bloodborne's engine appends to trophies.log as trophies unlock; merge drops the known ones.
+            let trophy_app = app.clone();
+            if let Some(unlocks) = tauri::async_runtime::spawn_blocking(move || crate::bundled_games::trophy_unlocks(&trophy_app)).await.ok().flatten() {
+                // The first read of an existing log is a baseline: no burst of old pop-ups.
+                let baseline = first && unlocked(&app.state::<Store>(), &game_key("custom", "bloodborne")).is_empty();
+                if let Err(error) = merge(&app, "custom", "bloodborne", &unlocks, !first, !baseline).await {
+                    eprintln!("[achievements] merge Bloodborne trophies failed: {error}");
                 }
             }
             first = false;

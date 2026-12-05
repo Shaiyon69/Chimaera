@@ -178,6 +178,7 @@ fn tick(app: &AppHandle, running: &HashSet<String>, pids: &HashSet<u32>, was_idl
     let mut credited = credited_keys(&games, running);
     // Classics games have no exe of their own: their emulator's PID stands in.
     credited.extend(app.state::<crate::classics_launch::EmulatorPids>().alive(pids));
+    credited.extend(crate::bundled_games::running_key(app, running));
     for (key, game) in games {
         if game["isDeleted"].as_bool().unwrap_or(false) {
             continue;

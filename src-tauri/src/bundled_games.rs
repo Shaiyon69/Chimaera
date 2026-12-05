@@ -227,6 +227,11 @@ pub fn seed(store: &crate::store::Store, resources: &Path) -> Result<(), String>
         let mut art = assets(resources, game);
         art["updatedAt"] = json!(crate::library::now_ms());
         store.put("gameShopAssets", &key, &art)?;
+        if game.object_id == BLOODBORNE.object_id {
+            // Rewritten each start: the icon path moves with each AppImage mount.
+            let catalogue = json!({ "language": "en", "achievements": trophy_catalogue(&art["iconUrl"]), "updatedAt": crate::library::now_ms() });
+            store.put(crate::achievements::CATALOGUE, &key, &catalogue)?;
+        }
         if !seeded.contains(&json!(game.object_id)) {
             crate::games::add_to_library(store, "custom", game.object_id, game.title, None)?;
             seeded.push(json!(game.object_id));
@@ -327,8 +332,147 @@ fn play_program(game: &BundledGame, dir: &Path) -> PathBuf {
     if game.object_id == "bloodborne" && configured && direct.exists() { direct } else { dir.join(game.launcher_exe) }
 }
 
+/// Bloodborne's library key while its game runs: the engine (bb-probe, which run.sh execs on
+/// Linux and bb-start.exe starts on Windows) or Windows' Bloodborne.exe, which waits for it.
+/// Not the launcher, and not bb-start on Linux, which is a bash script.
+pub fn running_key(app: &AppHandle, running: &std::collections::HashSet<String>) -> Option<String> {
+    let dir = install_dir(app, &BLOODBORNE).ok()?;
+    // sysinfo reports resolved paths on Linux; Windows canonicalize would add a \\?\ prefix.
+    let dir = if cfg!(windows) { dir } else { std::fs::canonicalize(&dir).unwrap_or(dir) };
+    game_binaries(&dir).iter().any(|exe| running.contains(&crate::watcher::path_key(&exe.to_string_lossy()))).then(|| crate::games::game_key("custom", BLOODBORNE.object_id))
+}
+
+fn game_binaries(dir: &Path) -> Vec<PathBuf> {
+    let engine = if dir.join("engine").join("out").exists() { dir.join("engine") } else { dir.to_path_buf() };
+    let mut list = vec![engine.join("out").join(format!("bb-probe{}", std::env::consts::EXE_SUFFIX))];
+    if cfg!(windows) {
+        list.push(dir.join("Bloodborne.exe"));
+    }
+    list
+}
+
+// ---- trophies (Electron's bloodborne.ts syncTrophies) -----------------------------
+
+/// Lantern's trophy ids index this list: (name, description, hidden).
+const TROPHIES: &[(&str, &str, bool)] = &[
+    ("Bloodborne", "All trophies acquired. Hats off!", false),
+    ("Yharnam Sunrise", "You lived through the hunt, and saw another day.", true),
+    ("Honouring Wishes", "Captivated by the moon presence, you pledge to watch over the hunter's dream.", true),
+    ("Childhood's Beginning", "You became an infant Great One, lifting humanity into its next childhood.", true),
+    ("Yharnam, Pthumerian Queen", "Defeat Yharnam, Blood Queen of the Old Labyrinth.", false),
+    ("Hunter's Essence", "Acquire all hunter weapons.", false),
+    ("Hunter's Craft", "Acquire all special hunter tools.", false),
+    ("Weapon Master", "Acquire a weapon of the highest level.", false),
+    ("Blood Gem Master", "Acquire an extremely precious blood gem.", false),
+    ("Rune Master", "Acquire an extremely precious Caryll Rune.", false),
+    ("Cainhurst", "Gain entry to Cainhurst, the lost and ruined castle.", false),
+    ("The Choir", "Gain entry to the realm of the Choir, the high stratum of the Healing Church.", false),
+    ("The Source of the Dream", "Discover the abandoned old workshop, the source of the hunter's dream.", false),
+    ("Nightmare Lecture Building", "Gain entry into the Byrgenwerth lecture building, that drifts within the realm of nightmare.", false),
+    ("Father Gascoigne", "Defeat Father Gascoigne.", false),
+    ("Vicar Amelia", "Defeat Vicar Amelia.", false),
+    ("Shadow of Yharnam", "Defeat the Shadows of Yharnam.", false),
+    ("Rom, the Vacuous Spider", "Defeat Rom, the Vacuous Spider.", false),
+    ("The One Reborn", "Defeat The One Reborn.", false),
+    ("Micolash, Host of the Nightmare", "Defeat Micolash, Host of the Nightmare.", false),
+    ("Mergo's Wet Nurse", "Defeat Mergo's Wet Nurse.", false),
+    ("Cleric Beast", "Defeat the Cleric Beast.", false),
+    ("Blood-starved Beast", "Defeat the Blood-starved Beast.", false),
+    ("The Witch of Hemwick", "Defeat the Witch of Hemwick.", false),
+    ("Darkbeast Paarl", "Defeat Darkbeast Paarl.", false),
+    ("Amygdala", "Defeat Great One: Amygdala.", false),
+    ("Martyr Logarius", "Defeat Martyr Logarius.", false),
+    ("Celestial Emissary", "Defeat the Celestial Emissary.", false),
+    ("Ebrietas, Daughter of the Cosmos", "Defeat Ebrietas, Daughter of the Cosmos.", false),
+    ("Blood Gem Contact", "Acquire a blood gem that imbues hunter weapons with special strength.", false),
+    ("Rune Contact", "Acquire a Caryll Rune that endows hunters with special strength.", false),
+    ("Chalice of Pthumeru", "Acquire the Chalice of Pthumeru that seals the catacombs that form a web deep below Yharnam.", false),
+    ("Chalice of Ailing Loran", "Acquire the Chalice of Ailing Loran that seals the tragic land lost to the sands.", false),
+    ("Chalice of Isz", "Acquire the Great Chalice of Isz that seals the home of the cosmic kin.", false),
+    ("Old Hunter's Essence", "Acquire all old hunter weapons.", false),
+    ("Orphan of Kos", "Defeat Great One: Orphan of Kos.", false),
+    ("Ludwig, the Holy Blade", "Defeat the beast that was once Ludwig, the Holy Blade.", false),
+    ("Lady Maria of the Astral Clocktower", "Defeat Lady Maria of the Astral Clocktower.", false),
+    ("Living Failures", "Defeat the failed attempts to become Great Ones.", false),
+    ("Laurence, the First Vicar", "Defeat the beast that was once Laurence, the First Vicar.", false),
+];
+
+/// trophyAchievementName: "Yharnam Sunrise" is YHARNAM_SUNRISE; each run of other characters is one `_`.
+fn trophy_name(display: &str) -> String {
+    let mut name = String::new();
+    for c in display.to_uppercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            name.push(c);
+        } else if !name.ends_with('_') {
+            name.push('_');
+        }
+    }
+    name
+}
+
+/// The achievement catalogue, in Hydra's shape, with Bloodborne's icon for every trophy.
+fn trophy_catalogue(icon: &Value) -> Value {
+    Value::Array(
+        TROPHIES
+            .iter()
+            .map(|(display, description, hidden)| json!({ "name": trophy_name(display), "displayName": display, "description": description, "icon": icon, "icongray": icon, "hidden": hidden }))
+            .collect(),
+    )
+}
+
+/// trophies.log lines are "<trophy id> <unix seconds>"; unknown ids are skipped.
+fn parse_trophy_log(text: &str) -> Vec<crate::achievement_files::Unlock> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let (id, secs) = (parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<i64>().ok()?);
+            parts.next().is_none().then_some(())?;
+            Some(crate::achievement_files::Unlock { name: trophy_name(TROPHIES.get(id)?.0), unlock_time: secs * 1000 })
+        })
+        .collect()
+}
+
+/// `%NAME%` expanded from the environment, as Lantern's launcher does.
+fn expand(value: &str) -> String {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(start) = rest.find('%') {
+        let Some(len) = rest[start + 1..].find('%') else { break };
+        let name = &rest[start + 1..start + 1 + len];
+        out.push_str(&rest[..start]);
+        match std::env::var(name) {
+            Ok(v) if !name.is_empty() => out.push_str(&v),
+            _ => out.push_str(&rest[start..start + len + 2]),
+        }
+        rest = &rest[start + len + 2..];
+    }
+    out + rest
+}
+
+/// savesDir: where the engine writes saves and trophies.log, per Lantern's settings.json
+/// (`user_dir`, else the package's user folder; a `player_profile` other than main has its own).
+fn saves_dir(package: &Path, settings: &Value) -> PathBuf {
+    let root = settings["user_dir"].as_str().filter(|d| !d.is_empty()).map_or_else(|| package.join("user"), |d| PathBuf::from(expand(d)));
+    let profile: String = settings["player_profile"].as_str().unwrap_or_default().chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-')).collect();
+    let profile = profile.trim();
+    if profile.is_empty() || profile.eq_ignore_ascii_case("main") { root } else { root.join("profiles").join(profile) }
+}
+
+/// The unlocks in Bloodborne's trophies.log, while Bloodborne is in the library.
+pub fn trophy_unlocks(app: &AppHandle) -> Option<Vec<crate::achievement_files::Unlock>> {
+    let game = app.state::<crate::store::Store>().get("games", &crate::games::game_key("custom", BLOODBORNE.object_id)).ok()?;
+    if game.is_null() || game["isDeleted"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    // Lantern's launcher keeps settings.json in the roaming AppData folder (~/.config on Linux).
+    let settings_file = app.path().config_dir().ok()?.join("Lantern Engine").join("settings.json");
+    let settings = std::fs::read_to_string(settings_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let log = saves_dir(&install_dir(app, &BLOODBORNE).ok()?, &settings).join("trophies.log");
+    let unlocks = parse_trophy_log(&std::fs::read_to_string(log).ok()?);
+    (!unlocks.is_empty()).then_some(unlocks)
+}
+
 /// `openGame` for a bundled game.
-// shortcut: no playtime or trophy tracking yet (Electron watched Bloodborne.exe and trophies.log); port with achievements.
 pub fn play(app: &AppHandle, object_id: &str) -> Result<Value, String> {
     let game = known(object_id)?;
     let dir = install_dir(app, game)?;
@@ -462,6 +606,46 @@ fn swap_in(game: &BundledGame, extract_dir: &Path, target: &Path) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trophy_names_match_electron() {
+        assert_eq!(trophy_name("Yharnam Sunrise"), "YHARNAM_SUNRISE");
+        assert_eq!(trophy_name("Ludwig, the Holy Blade"), "LUDWIG_THE_HOLY_BLADE");
+        assert_eq!(trophy_name("Childhood's Beginning"), "CHILDHOOD_S_BEGINNING");
+        assert_eq!(TROPHIES.len(), 40);
+    }
+
+    #[test]
+    fn parses_trophy_log_lines() {
+        let unlocks = parse_trophy_log("1 1700000000\r\nbad line\n99 1700000001\n 0 5 \n2 3 4\n");
+        let got: Vec<(String, i64)> = unlocks.into_iter().map(|u| (u.name, u.unlock_time)).collect();
+        assert_eq!(got, [("YHARNAM_SUNRISE".to_string(), 1_700_000_000_000), ("BLOODBORNE".to_string(), 5000)]);
+    }
+
+    #[test]
+    fn saves_dir_follows_lantern_settings() {
+        let package = Path::new("/p");
+        assert_eq!(saves_dir(package, &Value::Null), package.join("user"));
+        assert_eq!(saves_dir(package, &json!({ "player_profile": "Main" })), package.join("user"));
+        assert_eq!(saves_dir(package, &json!({ "user_dir": "/u", "player_profile": "Hunter 2/.." })), Path::new("/u").join("profiles").join("Hunter 2"));
+    }
+
+    #[test]
+    fn expands_percent_variables() {
+        std::env::set_var("CHIMAERA_TEST_DIR", "/x");
+        assert_eq!(expand("%CHIMAERA_TEST_DIR%/saves"), "/x/saves");
+        assert_eq!(expand("%NOPE_NOT_SET%/a%"), "%NOPE_NOT_SET%/a%");
+    }
+
+    #[test]
+    fn bloodborne_binaries_are_the_engine() {
+        let dir = std::env::temp_dir().join(format!("chimaera-bb-bin-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("engine").join("out")).unwrap();
+        let probe = format!("bb-probe{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(game_binaries(&dir)[0], dir.join("engine").join("out").join(&probe));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(game_binaries(&dir)[0], dir.join("out").join(&probe));
+    }
 
     #[test]
     fn pages_list_only_art_that_exists() {
