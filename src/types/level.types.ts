@@ -207,6 +207,19 @@ export interface DownloadDirectoryPreference {
   source: "manual" | "auto";
 }
 
+/** What Chimaera asks Discord to show; Rust checks every field. */
+export interface RichPresenceActivity {
+  appId: string;
+  details?: string | null;
+  state?: string | null;
+  largeImage?: string | null;
+  largeText?: string | null;
+  smallImage?: string | null;
+  smallText?: string | null;
+  /** Epoch ms; Discord shows the time elapsed since. */
+  startedAt?: number | null;
+}
+
 export interface UserPreferences {
   downloadsPath?: string | null;
   defaultWinePrefixPath?: string | null;
@@ -254,6 +267,15 @@ export interface UserPreferences {
   achievementScreenshotsPath?: string;
   autoplayGameTrailers?: boolean;
   hideToTrayOnGameStart?: boolean;
+  /** Discord Rich Presence; on unless set to false. */
+  discordRichPresence?: boolean;
+  /** Own Discord app id; empty uses Chimaera's shared app. */
+  discordAppId?: string | null;
+  /** Presence line templates; null uses the defaults. */
+  richPresenceDetails?: string | null;
+  richPresenceState?: string | null;
+  /** "Browsing the library" while no game runs; on unless set to false. */
+  richPresenceIdle?: boolean;
   enableNewDownloadOptionsBadges?: boolean;
   createStartMenuShortcut?: boolean;
   bigPictureSoundsEnabled?: boolean;

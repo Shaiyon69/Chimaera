@@ -9,6 +9,7 @@ import type {
   LauncherId,
   DownloadProgress,
   UserPreferences,
+  RichPresenceActivity,
   AppUpdaterEvent,
   StartGameDownloadPayload,
   GameRunning,
@@ -599,6 +600,10 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);
   },
+
+  /* Discord Rich Presence */
+  updateRichPresence: (activity: RichPresenceActivity | null) =>
+    ipcRenderer.invoke("updateRichPresence", activity),
 
   /* User preferences */
   getUserPreferences: () => ipcRenderer.invoke("getUserPreferences"),

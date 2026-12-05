@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { SettingsDebrid } from "./settings-debrid";
+import { SettingsDiscord } from "./settings-discord";
 import { SettingsEpic } from "./settings-epic";
 import { SettingsGog } from "./settings-gog";
 import { SettingsNexus } from "./settings-nexus";
@@ -14,6 +15,13 @@ export function SettingsContextIntegrations() {
         <SettingsSteam />
         <SettingsGog />
         <SettingsEpic />
+      </div>
+
+      <hr className="settings-context-panel__divider" />
+
+      <div className="settings-context-panel__group">
+        <h3>{t("discord_rich_presence")}</h3>
+        <SettingsDiscord />
       </div>
 
       <hr className="settings-context-panel__divider" />

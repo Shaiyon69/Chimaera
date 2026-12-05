@@ -670,6 +670,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             let on = args.get(2).and_then(Value::as_bool).unwrap_or(false);
             games::set_field(&app.state::<Store>(), shop(args), object_id(args), "automaticCloudSync", json!(on)).map(|_| Value::Null)
         }
+        "updateRichPresence" => app.state::<crate::rich_presence::RichPresence>().set(args.first().unwrap_or(&Value::Null)).map(|_| Value::Null),
         "getUserPreferences" => app.state::<Store>().get("", "userPreferences"),
         "updateUserPreferences" => {
             let store = app.state::<Store>();

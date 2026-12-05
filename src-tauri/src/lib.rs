@@ -63,6 +63,7 @@ mod umu_monitor;
 mod umu_updater;
 mod retro_achievements;
 mod retroarch;
+mod rich_presence;
 mod rom_scan;
 mod rpcs3_root;
 mod shop_details;
@@ -206,6 +207,7 @@ pub fn run() {
                 }
             }
             app.manage(store);
+            app.manage(rich_presence::RichPresence::spawn());
             app.manage(ipc::AppSession(uuid::Uuid::new_v4().to_string()));
             app.manage(launch::LauncherStatuses::default());
             app.manage(watcher::Sessions::default());

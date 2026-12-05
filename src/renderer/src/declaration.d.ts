@@ -18,6 +18,7 @@ import type {
   DownloadProgress,
   SeedingStatus,
   UserPreferences,
+  RichPresenceActivity,
   StartGameDownloadPayload,
   RealDebridUser,
   PremiumizeUser,
@@ -859,6 +860,9 @@ declare global {
     authenticatePremiumize: (apiToken: string) => Promise<PremiumizeUser>;
     authenticateAllDebrid: (apiToken: string) => Promise<AllDebridUser>;
     authenticateTorBox: (apiToken: string) => Promise<TorBoxUser>;
+    updateRichPresence: (
+      activity: RichPresenceActivity | null
+    ) => Promise<void>;
     getUserPreferences: () => Promise<UserPreferences | null>;
     updateUserPreferences: (
       preferences: Partial<UserPreferences>
