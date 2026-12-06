@@ -16,9 +16,16 @@ type Listener = (event: unknown, ...args: any[]) => void;
 const unlisteners = new Map<Listener, Map<string, Promise<UnlistenFn>>>();
 
 const on = (channel: string, listener: Listener) => {
-  const pending = listen<unknown[]>(channel, (event) =>
-    listener({ sender: null }, ...(event.payload ?? []))
-  );
+  const pending = listen<unknown>(channel, (event) => {
+    const { payload } = event;
+    // Some ported channels emit one bare value (object, string, bool); spreading it would throw or split a string.
+    const args = Array.isArray(payload)
+      ? payload
+      : payload == null
+        ? []
+        : [payload];
+    listener({ sender: null }, ...args);
+  });
   const byChannel = unlisteners.get(listener) ?? new Map();
   byChannel.set(channel, pending);
   unlisteners.set(listener, byChannel);
