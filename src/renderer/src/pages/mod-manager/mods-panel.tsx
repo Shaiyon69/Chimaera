@@ -192,6 +192,8 @@ export function ModsPanel({
     };
   }, [shop, objectId]);
   const [busy, setBusy] = useState<string | null>(null);
+  // Installs run side by side, so they are tracked apart from `busy` and do not lock the panel.
+  const [installing, setInstalling] = useState<string[]>([]);
   const [newProfile, setNewProfile] = useState<string | null>(null);
   const [view, setView] = useState<"installed" | "browse" | "health">(
     "installed"
@@ -470,8 +472,17 @@ export function ModsPanel({
     );
   };
 
-  const install = (id: string) =>
-    run("install", () => window.electron.installMod(shop, objectId, id));
+  const install = async (id: string) => {
+    setInstalling((ids) => [...ids, id]);
+    try {
+      setOverview(await window.electron.installMod(shop, objectId, id));
+    } catch (error) {
+      logger.error("Mod action failed", "install", error);
+      showErrorToast(t("action_failed"), String(error));
+    } finally {
+      setInstalling((ids) => ids.filter((other) => other !== id));
+    }
+  };
   const remove = (id: string) =>
     run("remove", () => window.electron.removeMod(shop, objectId, id));
 
@@ -719,10 +730,13 @@ export function ModsPanel({
             </Button>
           ) : (
             <Button
-              disabled={disabled}
+              disabled={disabled || installing.includes(details.fullName)}
               onClick={() => install(details.fullName)}
             >
-              <DownloadIcon /> {t("install")}
+              <DownloadIcon />{" "}
+              {installing.includes(details.fullName)
+                ? t("installing")
+                : t("install")}
             </Button>
           )}
           {details.url && (
@@ -781,7 +795,13 @@ export function ModsPanel({
           )}
           <span>{statusText}</span>
         </div>
+        {installing.length > 0 && !nexusTask && !busy && (
+          <p className="mods-panel__loading-label" aria-live="polite">
+            {t("installing_count", { count: installing.length })}
+          </p>
+        )}
         {(nexusTask ||
+          installing.length > 0 ||
           (busy &&
             ["install", "update", "gale", "nexus_app"].includes(busy))) && (
           // Downloads show a bar centred in the title card; the text is for screen readers only.
@@ -794,7 +814,9 @@ export function ModsPanel({
                     name: nexusTask.name,
                     percent: Math.round(nexusTask.progress * 100),
                   })
-                : t(`busy_${busy}`)
+                : busy
+                  ? t(`busy_${busy}`)
+                  : t("installing_count", { count: installing.length })
             }
             {...(nexusTask?.stage === "download" && {
               "aria-valuemin": 0,
@@ -1170,10 +1192,15 @@ export function ModsPanel({
                       ) : (
                         <Button
                           theme="outline"
-                          disabled={disabled}
+                          disabled={
+                            disabled || installing.includes(result.fullName)
+                          }
                           onClick={() => install(result.fullName)}
                         >
-                          <DownloadIcon /> {t("install")}
+                          <DownloadIcon />{" "}
+                          {installing.includes(result.fullName)
+                            ? t("installing")
+                            : t("install")}
                         </Button>
                       )}
                     </div>

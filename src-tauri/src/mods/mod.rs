@@ -397,6 +397,17 @@ pub async fn moddable(app: &AppHandle, games: &[Value]) -> Result<Value, String>
 
 /// Makes sure the package version is downloaded and extracted in the store.
 async fn fetch(ctx: &Ctx, id: &str, version: &str) -> Result<(), String> {
+    // Installs run at once and can share a dependency: one download and extract per package.
+    static FETCHING: LazyLock<std::sync::Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+    let key = format!("{id}-{version}").to_lowercase();
+    let slot = FETCHING.lock().unwrap().entry(key.clone()).or_default().clone();
+    let _fetching = slot.lock().await;
+    let result = fetch_one(ctx, id, version).await;
+    FETCHING.lock().unwrap().remove(&key);
+    result
+}
+
+async fn fetch_one(ctx: &Ctx, id: &str, version: &str) -> Result<(), String> {
     let dest = ctx.store().join(format!("{id}-{version}"));
     if dest.join(".complete").exists() {
         return Ok(());
@@ -535,11 +546,10 @@ pub async fn install(app: &AppHandle, shop: &str, object_id: &str, id: &str) -> 
         nexus::open_browser(app, &format!("https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files"))?;
         return nexus_overview(app, shop, object_id, &game);
     }
-    let _guard = LOCK.lock().await;
+    // Downloads run outside LOCK so several installs go at once; only the profile change waits.
     let ctx = ctx(app, shop, object_id).await?;
     let packages = thunderstore::index(&ctx.index_cache(), &ctx.game, false).await?;
-    let mut mods = deploy::read_profile(&ctx.profile_dir());
-    let installed: HashSet<String> = mods.iter().map(|m| m.id.to_lowercase()).collect();
+    let installed: HashSet<String> = deploy::read_profile(&ctx.profile_dir()).iter().map(|m| m.id.to_lowercase()).collect();
     let (plan, missing) = thunderstore::plan_install(&packages, id, &installed, &ctx.game.loaders);
     if !missing.is_empty() {
         eprintln!("[mods] {id}: dependencies not on Thunderstore: {missing:?}");
@@ -547,7 +557,14 @@ pub async fn install(app: &AppHandle, shop: &str, object_id: &str, id: &str) -> 
     for (dep, version) in &plan {
         fetch(&ctx, dep, version).await?;
     }
+    let _guard = LOCK.lock().await;
+    // Re-read: another install or a profile switch may have finished meanwhile.
+    let ctx = self::ctx(app, shop, object_id).await?;
+    let mut mods = deploy::read_profile(&ctx.profile_dir());
     for (dep, version) in plan {
+        if mods.iter().any(|m| m.id.eq_ignore_ascii_case(&dep)) {
+            continue;
+        }
         // The loader goes first so its files sit under everything else.
         let entry = Entry { id: dep, version, enabled: true };
         if ctx.game.loader_root(&entry.id).is_some() { mods.insert(0, entry) } else { mods.push(entry) }
