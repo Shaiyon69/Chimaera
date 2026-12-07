@@ -540,7 +540,7 @@ pub async fn install(app: &AppHandle, shop: &str, object_id: &str, id: &str) -> 
     let packages = thunderstore::index(&ctx.index_cache(), &ctx.game, false).await?;
     let mut mods = deploy::read_profile(&ctx.profile_dir());
     let installed: HashSet<String> = mods.iter().map(|m| m.id.to_lowercase()).collect();
-    let (plan, missing) = thunderstore::plan_install(&packages, id, &installed);
+    let (plan, missing) = thunderstore::plan_install(&packages, id, &installed, &ctx.game.loaders);
     if !missing.is_empty() {
         eprintln!("[mods] {id}: dependencies not on Thunderstore: {missing:?}");
     }

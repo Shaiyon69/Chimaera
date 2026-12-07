@@ -404,7 +404,9 @@ pub fn markdown_to_safe_html(markdown: &str) -> String {
 
 /// What to install for `wanted`, dependencies first: (`owner-name`, version) pairs not already installed.
 /// A dependency takes the newest listed version; a missing one is reported, not fatal.
-pub fn plan_install(packages: &[Value], wanted: &str, installed: &HashSet<String>) -> (Vec<(String, String)>, Vec<String>) {
+/// `loaders` are the game's mod loader packages: when none is installed, the one this community
+/// has goes first, since some mods leave it out of their dependencies.
+pub fn plan_install(packages: &[Value], wanted: &str, installed: &HashSet<String>, loaders: &[(String, String)]) -> (Vec<(String, String)>, Vec<String>) {
     let by_id: HashMap<String, &Value> = packages.iter().filter_map(|p| Some((p["fullName"].as_str()?.to_lowercase(), p))).collect();
     let (mut order, mut missing, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
     fn visit(id: &str, by_id: &HashMap<String, &Value>, installed: &HashSet<String>, seen: &mut HashSet<String>, order: &mut Vec<(String, String)>, missing: &mut Vec<String>) {
@@ -421,6 +423,11 @@ pub fn plan_install(packages: &[Value], wanted: &str, installed: &HashSet<String
             visit(dep_id, by_id, installed, seen, order, missing);
         }
         order.push((package["fullName"].as_str().unwrap_or(id).to_string(), package["version"].as_str().unwrap_or_default().to_string()));
+    }
+    if !loaders.iter().any(|(id, _)| installed.contains(&id.to_lowercase())) {
+        if let Some((loader, _)) = loaders.iter().find(|(id, _)| by_id.contains_key(&id.to_lowercase())) {
+            visit(loader, &by_id, installed, &mut seen, &mut order, &mut missing);
+        }
     }
     visit(wanted, &by_id, installed, &mut seen, &mut order, &mut missing);
     (order, missing)
@@ -497,14 +504,26 @@ mod tests {
             pkg("ValheimModding-Jotunn", "2.1.0", &["denikson-BepInExPack_Valheim-5.4.0"], 1, ""),
             pkg("a-Mod", "1.0.0", &["ValheimModding-Jotunn-2.0.0", "denikson-BepInExPack_Valheim-5.4.0", "gone-Missing-1.0.0"], 1, ""),
         ];
-        let (order, missing) = plan_install(&packages, "a-Mod", &HashSet::new());
+        let (order, missing) = plan_install(&packages, "a-Mod", &HashSet::new(), &[]);
         let ids: Vec<&str> = order.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["denikson-BepInExPack_Valheim", "ValheimModding-Jotunn", "a-Mod"]);
         assert_eq!(order[1].1, "2.1.0", "dependencies take the newest version");
         assert_eq!(missing, ["gone-Missing"]);
         let installed: HashSet<String> = ["denikson-bepinexpack_valheim".to_string()].into();
-        let (order, _) = plan_install(&packages, "a-Mod", &installed);
+        let (order, _) = plan_install(&packages, "a-Mod", &installed, &[]);
         assert_eq!(order.len(), 2);
+    }
+
+    #[test]
+    fn adds_the_loader_a_mod_leaves_out() {
+        let packages = vec![pkg("denikson-BepInExPack_Valheim", "5.4.2", &[], 1, ""), pkg("a-NoDeps", "1.0.0", &[], 1, "")];
+        let loaders = [("BepInEx-BepInExPack".to_string(), "BepInExPack".to_string()), ("denikson-BepInExPack_Valheim".to_string(), "BepInExPack_Valheim".to_string())];
+        let (order, missing) = plan_install(&packages, "a-NoDeps", &HashSet::new(), &loaders);
+        let ids: Vec<&str> = order.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["denikson-BepInExPack_Valheim", "a-NoDeps"]);
+        assert!(missing.is_empty(), "loaders from other communities are not reported missing");
+        let installed: HashSet<String> = ["denikson-bepinexpack_valheim".to_string()].into();
+        assert_eq!(plan_install(&packages, "a-NoDeps", &installed, &loaders).0.len(), 1);
     }
 
     fn q(text: &str, sort: &str) -> Query {
