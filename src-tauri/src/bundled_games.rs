@@ -227,6 +227,19 @@ pub fn seed(store: &crate::store::Store, resources: &Path) -> Result<(), String>
         let mut art = assets(resources, game);
         art["updatedAt"] = json!(crate::library::now_ms());
         store.put("gameShopAssets", &key, &art)?;
+        // The library record copied the art paths once; a gone `local:` path is an old mount, so
+        // point it at this one. The player's own art still exists on disk and stays.
+        crate::games::update(store, &key, |record| {
+            for field in ["iconUrl", "libraryHeroImageUrl", "logoImageUrl"] {
+                let stale = match record.get(field).and_then(Value::as_str) {
+                    Some(url) => url.strip_prefix("local:").is_some_and(|path| !Path::new(path).exists()),
+                    None => true,
+                };
+                if stale {
+                    record.insert(field.into(), art[field].clone());
+                }
+            }
+        })?;
         if game.object_id == BLOODBORNE.object_id {
             // Rewritten each start: the icon path moves with each AppImage mount.
             let catalogue = json!({ "language": "en", "achievements": trophy_catalogue(&art["iconUrl"]), "updatedAt": crate::library::now_ms() });
@@ -722,6 +735,19 @@ mod tests {
         assert_eq!(store.get("games", "custom:bloodborne").unwrap()["title"], "Bloodborne");
         assert_eq!(store.get("games", "custom:horizon").unwrap()["isDeleted"], false);
         assert!(store.get("gameShopAssets", "custom:bloodborne").unwrap()["coverImageUrl"].as_str().unwrap().starts_with("local:"));
+        // An old AppImage mount's hero path is replaced; the player's own logo stays.
+        std::fs::write(resources.join("bloodborne").join("hero.jpg"), b"").unwrap();
+        let own_logo = resources.join("own-logo.png");
+        std::fs::write(&own_logo, b"").unwrap();
+        crate::games::update(&store, "custom:bloodborne", |g| {
+            g.insert("libraryHeroImageUrl".into(), json!("local:/tmp/.mount_gone/bloodborne/hero.jpg"));
+            g.insert("logoImageUrl".into(), json!(format!("local:{}", own_logo.to_string_lossy())));
+        })
+        .unwrap();
+        seed(&store, &resources).unwrap();
+        let record = store.get("games", "custom:bloodborne").unwrap();
+        assert_eq!(record["libraryHeroImageUrl"], json!(format!("local:{}", resources.join("bloodborne").join("hero.jpg").to_string_lossy())));
+        assert_eq!(record["logoImageUrl"], json!(format!("local:{}", own_logo.to_string_lossy())));
         // Removed by the player: a later start leaves it removed.
         crate::games::remove_from_library(&store, "custom", "horizon").unwrap();
         seed(&store, &resources).unwrap();
