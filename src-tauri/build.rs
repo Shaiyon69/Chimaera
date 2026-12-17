@@ -70,7 +70,10 @@ fn link_torrent_bridge() {
     let profile = out.ancestors().nth(3).unwrap();
     for dir in [profile.to_path_buf(), profile.join("deps")] {
         let _ = std::fs::create_dir_all(&dir);
-        if let Err(e) = std::fs::copy(&shared, dir.join(shared.file_name().unwrap())) {
+        // Swap it in by rename: writing over the file corrupts it inside a running app, which then crashes.
+        let target = dir.join(shared.file_name().unwrap());
+        let fresh = target.with_extension("new");
+        if let Err(e) = std::fs::copy(&shared, &fresh).and_then(|_| std::fs::rename(&fresh, &target)) {
             println!("cargo:warning=Could not copy {}: {e}", shared.display());
         }
     }
