@@ -870,7 +870,7 @@ export default function Catalogue() {
         {selectedFiltersCount > 0 && (
           <div className="catalogue__pills-row">
             <span className="catalogue__active-filters-label">
-              {t("active_filters")}
+              {t("filtering_by")}
             </span>
 
             <div className="catalogue__filters-wrapper">
@@ -917,9 +917,7 @@ export default function Catalogue() {
               className="catalogue__clear-all-button"
               onClick={() => dispatch(setFilters(clearAllCategoryFilters))}
             >
-              {t("clear_filters", {
-                filterCount: formatNumber(selectedFiltersCount),
-              })}
+              {t("clear_all")}
             </Button>
           </div>
         )}

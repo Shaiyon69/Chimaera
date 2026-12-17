@@ -6,9 +6,13 @@ import { Provider } from "react-redux";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { HashRouter, Route, Routes } from "react-router-dom";
 
-import "@fontsource/noto-sans/400.css";
-import "@fontsource/noto-sans/500.css";
-import "@fontsource/noto-sans/700.css";
+import "@fontsource/figtree/400.css";
+import "@fontsource/figtree/500.css";
+import "@fontsource/figtree/600.css";
+import "@fontsource/figtree/700.css";
+import "@fontsource/outfit/400.css";
+import "@fontsource/outfit/500.css";
+import "@fontsource/outfit/600.css";
 
 import "react-loading-skeleton/dist/skeleton.css";
 import "react-tooltip/dist/react-tooltip.css";
@@ -26,21 +30,24 @@ import { localeBackend, localeInitOptions } from "@locales";
 import { logger } from "./logger";
 import { addCookieInterceptor } from "./cookies";
 import { clearStateFromPreviousSession } from "./session-state";
-import * as Sentry from "@sentry/react";
 import { ErrorBoundary } from "./components/error-boundary/error-boundary";
 import { levelDBService } from "./services/leveldb.service";
-import GameDetails from "./pages/game-details/game-details";
-import Settings from "./pages/settings/settings";
-import Friends from "./pages/friends/friends";
-import ModManager from "./pages/mod-manager/mod-manager";
-import SignIn from "./pages/friends/sign-in";
-import Profile from "./pages/profile/profile";
-import Achievements from "./pages/achievements/achievements";
+const GameDetails = lazy(() => import("./pages/game-details/game-details"));
+const Settings = lazy(() => import("./pages/settings/settings"));
+const Friends = lazy(() => import("./pages/friends/friends"));
+const ModManager = lazy(() => import("./pages/mod-manager/mod-manager"));
+const SignIn = lazy(() => import("./pages/friends/sign-in"));
+const Profile = lazy(() => import("./pages/profile/profile"));
+const Achievements = lazy(() => import("./pages/achievements/achievements"));
 const ThemeEditor = lazy(() => import("./pages/theme-editor/theme-editor"));
-import Notifications from "./pages/notifications/notifications";
-import { AchievementNotification } from "./pages/achievements/notification/achievement-notification";
+const Notifications = lazy(() => import("./pages/notifications/notifications"));
+const AchievementNotification = lazy(() =>
+  import("./pages/achievements/notification/achievement-notification").then(
+    (m) => ({ default: m.AchievementNotification })
+  )
+);
 import { AchievementNotificationOverlay } from "./components/achievements/notification/achievement-notification-overlay";
-import GameLauncher from "./pages/game-launcher/game-launcher";
+const GameLauncher = lazy(() => import("./pages/game-launcher/game-launcher"));
 const RetroAchievementsConnectionWindow = lazy(
   () =>
     import(
@@ -78,15 +85,6 @@ const BigPictureProfile = lazy(
 );
 
 console.log = logger.log;
-
-Sentry.init({
-  dsn: import.meta.env.RENDERER_VITE_SENTRY_DSN,
-  integrations: [Sentry.browserTracingIntegration()],
-  tracesSampleRate: 0.5,
-  replaysSessionSampleRate: 0,
-  replaysOnErrorSampleRate: 0,
-  release: "chimaera@" + (await globalThis.electron.getVersion()),
-});
 
 globalThis.addEventListener("unhandledrejection", (event) => {
   logger.error("Unhandled promise rejection", event.reason);

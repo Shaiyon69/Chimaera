@@ -5,7 +5,6 @@ import {
   PackageIcon,
   SyncIcon,
   TrophyIcon,
-  ClockIcon,
 } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -73,7 +72,10 @@ export function LocalNotificationItem({
       })}
       onClick={handleClick}
     >
-      <div className="notification-item__picture">
+      <span className="notification-item__dot" aria-hidden="true" />
+      <div
+        className={`notification-item__picture notification-item__picture--${notification.type.toLowerCase()}`}
+      >
         {notification.pictureUrl ? (
           <img src={notification.pictureUrl} alt="" />
         ) : (
@@ -82,13 +84,14 @@ export function LocalNotificationItem({
       </div>
 
       <div className="notification-item__content">
-        <span className="notification-item__title">{notification.title}</span>
+        <span className="notification-item__heading">
+          <span className="notification-item__title">{notification.title}</span>
+          <span className="notification-item__time">
+            {formatDistance(new Date(notification.createdAt), new Date())}
+          </span>
+        </span>
         <span className="notification-item__description">
           {notification.description}
-        </span>
-        <span className="notification-item__time">
-          <ClockIcon size={12} />
-          {formatDistance(new Date(notification.createdAt), new Date())}
         </span>
       </div>
 

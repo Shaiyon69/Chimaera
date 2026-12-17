@@ -13,12 +13,12 @@
   }
 
   &__checkbox {
-    width: 20px;
-    height: 20px;
-    min-width: 20px;
-    min-height: 20px;
-    border-radius: 5px;
-    background-color: var(--bg-2);
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    min-height: 22px;
+    border-radius: 7px;
+    background-color: transparent;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -27,11 +27,11 @@
       border-color 0.2s ease,
       background-color 0.2s ease,
       color 0.2s ease;
-    border: solid 1px globals.$border-color;
+    border: solid 2px var(--muted);
     color: globals.$body-color;
 
     &:hover:not(:has(input:disabled)) {
-      border-color: var(--muted);
+      border-color: var(--text);
     }
 
     &.checked {
@@ -80,7 +80,7 @@
   &__label {
     cursor: pointer;
     min-width: 0;
-    line-height: 20px;
+    line-height: 22px;
     overflow-wrap: anywhere;
 
     &:has(+ input:disabled) {

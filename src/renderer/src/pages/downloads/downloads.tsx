@@ -22,9 +22,13 @@ import {
 } from "../../../../types";
 import { orderBy } from "lodash-es";
 import { ArrowDownIcon } from "@primer/octicons-react";
+import cn from "classnames";
+
+type DownloadsFilter = "all" | "active" | "queued" | "done";
 
 export default function Downloads() {
   const { downloadLibrary: library, updateLibrary } = useLibrary();
+  const [filter, setFilter] = useState<DownloadsFilter>("all");
   const { layoutState } = useDownloadLayout();
   const extraction = useAppSelector((state) => state.download.extraction);
 
@@ -189,23 +193,41 @@ export default function Downloads() {
     [libraryGroup.queued]
   );
 
-  const downloadGroups = [
-    {
-      title: t("download_in_progress"),
-      library: libraryGroup.downloading,
-      queuedGameIds: [] as string[],
-    },
-    {
-      title: t("queued_downloads"),
-      library: libraryGroup.queued,
-      queuedGameIds,
-    },
-    {
-      title: t("downloads_completed"),
-      library: libraryGroup.complete,
-      queuedGameIds: [] as string[],
-    },
-  ];
+  const show = (group: DownloadsFilter) => filter === "all" || filter === group;
+
+  const filterChips: { key: DownloadsFilter; label: string; count: number }[] =
+    [
+      {
+        key: "all",
+        label: t("filter_all"),
+        count:
+          libraryGroup.downloading.length +
+          libraryGroup.queued.length +
+          libraryGroup.complete.length,
+      },
+      {
+        key: "active",
+        label: t("filter_active"),
+        count: libraryGroup.downloading.length,
+      },
+      {
+        key: "queued",
+        label: t("queued"),
+        count: libraryGroup.queued.length,
+      },
+      {
+        key: "done",
+        label: t("filter_done"),
+        count: libraryGroup.complete.length,
+      },
+    ];
+
+  const groupProps = {
+    openDeleteGameModal: handleOpenDeleteGameModal,
+    openGameInstaller: handleOpenGameInstaller,
+    seedingStatus,
+    runningGameIds,
+  };
 
   const hasItemsInLibrary = useMemo(() => {
     return Object.values(libraryGroup).some((group) => group.length > 0);
@@ -234,19 +256,64 @@ export default function Downloads() {
 
       {hasItemsInLibrary ? (
         <section className="downloads__container">
-          <div className="downloads__groups">
-            {downloadGroups.map((group) => (
-              <DownloadGroup
-                key={group.title}
-                title={group.title}
-                library={group.library}
-                openDeleteGameModal={handleOpenDeleteGameModal}
-                openGameInstaller={handleOpenGameInstaller}
-                seedingStatus={seedingStatus}
-                runningGameIds={runningGameIds}
-                queuedGameIds={group.queuedGameIds}
-              />
+          <div
+            className="downloads__toolbar"
+            role="toolbar"
+            aria-label={t("filter_label")}
+          >
+            {filterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                aria-pressed={filter === chip.key}
+                className={cn("downloads__chip", {
+                  "downloads__chip--on": filter === chip.key,
+                })}
+                onClick={() => setFilter(chip.key)}
+              >
+                {chip.label}
+                <span className="downloads__chip-count">{chip.count}</span>
+              </button>
             ))}
+          </div>
+
+          <div
+            className={cn("downloads__groups", {
+              "downloads__groups--split":
+                show("done") && (show("active") || show("queued")),
+            })}
+          >
+            {(show("active") || show("queued")) && (
+              <div className="downloads__main">
+                {show("active") && (
+                  <DownloadGroup
+                    title={t("download_in_progress")}
+                    kind="downloading"
+                    library={libraryGroup.downloading}
+                    {...groupProps}
+                  />
+                )}
+                {show("queued") && (
+                  <DownloadGroup
+                    title={t("up_next")}
+                    kind="queued"
+                    library={libraryGroup.queued}
+                    queuedGameIds={queuedGameIds}
+                    {...groupProps}
+                  />
+                )}
+              </div>
+            )}
+            {show("done") && (
+              <div className="downloads__side">
+                <DownloadGroup
+                  title={t("done_and_seeding")}
+                  kind="completed"
+                  library={libraryGroup.complete}
+                  {...groupProps}
+                />
+              </div>
+            )}
           </div>
         </section>
       ) : (

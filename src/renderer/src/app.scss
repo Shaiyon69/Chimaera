@@ -12,17 +12,19 @@ main {
   height: 100%;
 }
 
+h1,
+h2,
+h3 {
+  font-family: "Outfit", "Figtree", sans-serif;
+  font-weight: 500;
+}
+
 body {
   overflow: hidden;
   user-select: none;
   background: var(--backdrop);
-  font-family:
-    "SF Pro Text",
-    -apple-system,
-    "Segoe UI Variable Text",
-    "Segoe UI",
-    Noto Sans,
-    sans-serif;
+  // Orion redesign: Figtree for text, Outfit for headings (both bundled).
+  font-family: "Figtree", sans-serif;
   font-size: globals.$body-font-size;
   color: globals.$body-color;
   margin: 0;
@@ -44,6 +46,37 @@ button {
   background-color: transparent;
   border: none;
   font-family: inherit;
+}
+
+// Orion button press (from the boards). :where keeps it at zero specificity so
+// component transitions and transforms still win.
+:where(button:not(:disabled)) {
+  transition: transform 0.2s var(--spring);
+
+  &:hover {
+    filter: brightness(1.12);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button) {
+    transition: none;
+
+    &:active {
+      transform: none;
+    }
+  }
+}
+
+@keyframes stagger-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
 }
 
 h1,
@@ -96,6 +129,7 @@ progress[value] {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  position: relative;
   display: flex;
   flex-direction: column;
   container-name: globals.$app-container;
@@ -109,8 +143,8 @@ progress[value] {
     position: relative;
     height: 100%;
     background: transparent;
-    // Content fades under the header instead of hard-clipping.
-    mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+    // Room for the floating header (4px top + 44px pill); pages add their own top padding.
+    padding-top: 52px;
   }
 }
 

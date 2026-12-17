@@ -2,7 +2,7 @@
 
 .settings {
   &__container {
-    padding: 24px;
+    padding: 0 24px 0 28px;
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -13,17 +13,15 @@
     width: 100%;
     height: 100%;
     display: flex;
-    gap: 20px;
+    gap: 12px;
     overflow: hidden;
   }
 
   &__sidebar {
-    width: max-content;
-    min-width: 220px;
-    max-width: 320px;
+    width: 260px;
     display: flex;
     flex-direction: column;
-    gap: globals.$spacing-unit;
+    gap: 2px;
     padding: 0;
     background: transparent;
     overflow-y: auto;
@@ -34,14 +32,15 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: globals.$spacing-unit;
+    gap: 12px;
+    height: 44px;
+    flex-shrink: 0;
     border: 0;
     background: transparent;
-    color: globals.$muted-color;
+    color: var(--text);
     text-align: left;
-    padding: calc(globals.$spacing-unit * 1.25)
-      calc(globals.$spacing-unit * 1.5);
-    border-radius: 10px;
+    padding: 0 16px;
+    border-radius: 999px;
     cursor: pointer;
     font-size: globals.$body-font-size;
     line-height: 1.2;
@@ -55,8 +54,12 @@
     }
 
     &--active {
-      background: color-mix(in srgb, var(--accent) 22%, transparent);
+      background: var(--accent-container);
       color: var(--accent-text);
+
+      &:hover {
+        background: var(--accent-container);
+      }
     }
 
     &-icon {
@@ -96,14 +99,14 @@
     text-transform: uppercase;
     color: var(--faint);
     letter-spacing: 0.8px;
-    padding: 0 calc(globals.$spacing-unit * 1.5);
+    padding: 0 16px;
   }
 
   &__panel {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: calc(globals.$spacing-unit * 2.5);
+    gap: 12px;
     min-width: 0;
     padding: 0 4px 24px 0;
     overflow: auto;
@@ -148,5 +151,128 @@
   // Groups are separate panels now, so the rule between them is redundant.
   &__divider {
     display: none;
+  }
+}
+
+// Orion: large title, cards in two flowing columns, switch rows.
+.settings {
+  &__sidebar-button {
+    height: 46px;
+    font-size: 16px;
+
+    &--active {
+      background: #2c3f63;
+      color: #e0e0e0;
+
+      &:hover {
+        background: #2c3f63;
+      }
+    }
+  }
+
+  &__sidebar-glyph {
+    color: var(--muted);
+  }
+
+  &__sidebar-button--active &__sidebar-glyph {
+    color: #adc6ff;
+  }
+
+  &__panel > h2 {
+    margin: 0 0 8px;
+    font-family: "Outfit", sans-serif;
+    font-size: 36px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  &__panel .checkbox-field {
+    box-sizing: border-box;
+    width: 100%;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 0;
+
+    + .checkbox-field {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  &__panel .checkbox-field__label {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+
+  &__panel .checkbox-field__checkbox {
+    width: 52px;
+    min-width: 52px;
+    height: 32px;
+    border-radius: 999px;
+    border-color: #6a6b70;
+    justify-content: flex-start;
+    padding: 0 4px;
+    box-sizing: border-box;
+
+    &.checked {
+      justify-content: flex-end;
+      background-color: #adc6ff;
+      border-color: #adc6ff;
+    }
+  }
+
+  &__panel .checkbox-field__icon {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #8a8b90;
+    opacity: 1;
+    transform: none;
+
+    svg {
+      display: none;
+    }
+
+    &.checked {
+      width: 24px;
+      height: 24px;
+      background: #121212;
+      color: #adc6ff;
+
+      svg {
+        display: block;
+        width: 14px;
+        height: 14px;
+      }
+    }
+  }
+}
+
+.settings-context-panel {
+  display: block;
+  columns: 2 420px;
+  column-gap: 20px;
+
+  &__group {
+    // inline-flex + full width: block margins in CSS columns push the 2nd column down.
+    display: inline-flex;
+    width: 100%;
+    box-sizing: border-box;
+    break-inside: avoid;
+    margin: 0 0 20px;
+    padding: 22px 24px;
+    border: 0;
+    border-radius: 24px;
+    background: #1b1c1f;
+    box-shadow: none;
+    gap: 10px;
+
+    h3 {
+      color: #adc6ff;
+      font-family: "Outfit", sans-serif;
+      font-size: 20px;
+      font-weight: 500;
+    }
   }
 }

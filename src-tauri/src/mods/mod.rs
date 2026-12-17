@@ -378,8 +378,11 @@ pub async fn support(app: &AppHandle, shop: &str, object_id: &str) -> Value {
 /// Either source failing to load only hides its games.
 pub async fn moddable(app: &AppHandle, games: &[Value]) -> Result<Value, String> {
     let root = root(app)?;
-    let schema = thunderstore::schema(&root.join("thunderstore")).await.map_err(|e| eprintln!("[mods] Thunderstore schema: {e}")).ok();
-    let nexus_games = nexus::games(&root.join("nexus")).await.map_err(|e| eprintln!("[mods] Nexus games: {e}")).unwrap_or_default();
+    let (ts_dir, nexus_dir) = (root.join("thunderstore"), root.join("nexus"));
+    let (schema, nexus_games) = tokio::join!(thunderstore::schema(&ts_dir), nexus::games(&nexus_dir));
+    let schema = schema.map_err(|e| eprintln!("[mods] Thunderstore schema: {e}")).ok();
+    let nexus_games = nexus_games.map_err(|e| eprintln!("[mods] Nexus games: {e}")).unwrap_or_default();
+    let nexus_index = nexus::name_index(&nexus_games);
     let list: Vec<Value> = games
         .iter()
         .filter_map(|game| {
@@ -388,7 +391,7 @@ pub async fn moddable(app: &AppHandle, games: &[Value]) -> Result<Value, String>
             if let Some(g) = steam_id.zip(schema.as_deref()).and_then(|(id, schema)| thunderstore::find_game(schema, id)) {
                 return Some(json!({"shop": shop, "objectId": object_id, "source": "thunderstore", "community": g.community, "name": g.name}));
             }
-            let n = nexus::match_game(&nexus_games, title)?;
+            let n = nexus::match_indexed(&nexus_index, title)?;
             Some(json!({"shop": shop, "objectId": object_id, "source": "nexus", "nexus": {"gameId": n["id"], "domainName": n["domainName"], "name": n["name"], "modCount": n["modCount"]}}))
         })
         .collect();
@@ -488,8 +491,9 @@ pub async fn search(app: &AppHandle, shop: &str, object_id: &str, options: &Valu
     let installed: HashSet<String> = deploy::read_profile(&ctx.profile_dir()).into_iter().map(|m| m.id.to_lowercase()).collect();
     let query = thunderstore::Query::from_value(options);
     // The loader is installed with the first mod; it is not something to pick.
-    let without_loaders: Vec<Value> = packages.iter().filter(|p| p["fullName"].as_str().is_some_and(|id| ctx.game.loader_root(id).is_none())).cloned().collect();
-    let found = thunderstore::search(&without_loaders, &query);
+    // By reference: the index can be ~20 MB of JSON, too much to copy per keystroke.
+    let without_loaders = packages.iter().filter(|p| p["fullName"].as_str().is_some_and(|id| ctx.game.loader_root(id).is_none()));
+    let found = thunderstore::search(without_loaders, &query);
     let hits: Vec<Value> = found
         .hits
         .into_iter()
@@ -769,9 +773,10 @@ pub async fn import_nexus_app(app: &AppHandle, shop: &str, object_id: &str) -> R
         .await
         .map_err(|e| e.to_string())??;
     let nexus_games = nexus::games(&ctx.root.join("nexus")).await.unwrap_or_default();
+    let nexus_index = nexus::name_index(&nexus_games);
     let ours: Vec<nexus_app::Loadout> = loadouts
         .into_iter()
-        .filter(|l| nexus::normalize(&l.game_name) == nexus::normalize(&ctx.name) || nexus::match_game(&nexus_games, &l.game_name).is_some_and(|g| g["domainName"] == ctx.domain.as_str()))
+        .filter(|l| nexus::normalize(&l.game_name) == nexus::normalize(&ctx.name) || nexus::match_indexed(&nexus_index, &l.game_name).is_some_and(|g| g["domainName"] == ctx.domain.as_str()))
         .collect();
     if ours.is_empty() {
         return Err(format!("The Nexus Mods app has no loadout for {}", ctx.name));
@@ -1075,11 +1080,12 @@ async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
     let root = root(app)?;
     let nexus_games = nexus::games(&root.join("nexus")).await?;
     let records = app.state::<Store>().entries("games")?;
+    let nexus_index = nexus::name_index(&nexus_games);
     let (shop, object_id, game) = records
         .iter()
         .filter(|(_, r)| !r["isDeleted"].as_bool().unwrap_or(false))
         .find_map(|(_, r)| {
-            let game = nexus::match_game(&nexus_games, r["title"].as_str()?)?;
+            let game = nexus::match_indexed(&nexus_index, r["title"].as_str()?)?;
             (game["domainName"] == domain.as_str()).then(|| (r["shop"].as_str().unwrap_or_default().to_string(), r["objectId"].as_str().unwrap_or_default().to_string(), game.clone()))
         })
         .ok_or_else(|| format!("No game in your library matches Nexus game \"{domain}\""))?;
@@ -1236,7 +1242,7 @@ mod tests {
         let started = std::time::Instant::now();
         let packages = thunderstore::index(&root.join("thunderstore"), &game, false).await.unwrap();
         println!("index: {} packages in {:?}", packages.len(), started.elapsed());
-        let found = thunderstore::search(&packages, &thunderstore::Query { text: "plant everything".into(), limit: 3, ..Default::default() });
+        let found = thunderstore::search(packages.iter(), &thunderstore::Query { text: "plant everything".into(), limit: 3, ..Default::default() });
         println!("search: {:?}, categories: {:?}", found.hits.iter().map(|p| p["fullName"].as_str()).collect::<Vec<_>>(), &found.categories[..found.categories.len().min(5)]);
         assert!(!found.hits.is_empty());
         let readme = thunderstore::readme(&root.join("thunderstore"), "shudnal-Seasons", "1.6.6").await.unwrap();

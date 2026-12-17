@@ -2,7 +2,12 @@ import { useDate } from "@renderer/hooks";
 import type { UserAchievement } from "@types";
 import { useTranslation } from "react-i18next";
 import "./achievements.scss";
-import { EyeClosedIcon, SearchIcon } from "@primer/octicons-react";
+import {
+  CheckIcon,
+  EyeClosedIcon,
+  LockIcon,
+  SearchIcon,
+} from "@primer/octicons-react";
 import HydraIcon from "@renderer/assets/icons/hydra.svg?react";
 import { SHOW_ACHIEVEMENT_POINTS } from "@shared";
 import { useState } from "react";
@@ -16,7 +21,7 @@ export function AchievementList({
   achievements,
 }: Readonly<AchievementListProps>) {
   const { t } = useTranslation("achievement");
-  const { formatDateTime } = useDate();
+  const { formatDate, formatDateTime } = useDate();
 
   const [souvenir, setSouvenir] = useState<{
     src: string;
@@ -57,6 +62,30 @@ export function AchievementList({
               )}
             </h4>
             <p>{achievement.description}</p>
+            {achievement.unlocked ? (
+              <span
+                className="achievements__item-status achievements__item-status--unlocked"
+                title={
+                  achievement.unlockTime != null
+                    ? t("unlocked_at", {
+                        date: formatDateTime(achievement.unlockTime),
+                      })
+                    : undefined
+                }
+              >
+                <CheckIcon size={12} />
+                {achievement.unlockTime != null
+                  ? t("unlocked_on", {
+                      date: formatDate(achievement.unlockTime),
+                    })
+                  : t("filter_unlocked")}
+              </span>
+            ) : (
+              <span className="achievements__item-status">
+                <LockIcon size={12} />
+                {t("locked")}
+              </span>
+            )}
           </div>
 
           <div className="achievements__item-meta">
@@ -112,16 +141,6 @@ export function AchievementList({
                     <p className="achievements__item-points-value">???</p>
                   </div>
                 ))}
-              {achievement.unlockTime != null && (
-                <div
-                  className="achievements__item-unlock-time"
-                  title={t("unlocked_at", {
-                    date: formatDateTime(achievement.unlockTime),
-                  })}
-                >
-                  <small>{formatDateTime(achievement.unlockTime)}</small>
-                </div>
-              )}
             </div>
           </div>
         </li>

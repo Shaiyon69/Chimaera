@@ -8,14 +8,13 @@ import {
   useState,
 } from "react";
 import { PencilIcon } from "@primer/octicons-react";
+import { GameHeroCard } from "./hero/game-hero-card";
 import { useTranslation } from "react-i18next";
 import { pickAccent } from "./hero-accent";
 
 import { HeroPanel } from "./hero";
-import { DescriptionHeader } from "./description-header/description-header";
 import { GallerySlider } from "./gallery-slider/gallery-slider";
 import { Sidebar } from "./sidebar/sidebar";
-import { GameLogo } from "./game-logo";
 import { SimilarGames } from "./similar-games/similar-games";
 
 import { gameDetailsContext } from "@renderer/context";
@@ -233,16 +232,6 @@ export function GameDetailsContent() {
     };
   }, [resolvedHeroImage]);
 
-  const shortDescription = useMemo(() => {
-    const raw = shopDetails?.short_description;
-    if (!raw) return "";
-    // Steam returns HTML entities; decode as text, never inject markup.
-    return (
-      new DOMParser().parseFromString(raw, "text/html").documentElement
-        .textContent ?? ""
-    );
-  }, [shopDetails?.short_description]);
-
   const launchboxPlatform = isLaunchboxGame
     ? (game?.platform ?? shopDetails?.platform ?? null)
     : null;
@@ -277,16 +266,6 @@ export function GameDetailsContent() {
       </div>
     ) : null;
 
-  const heroImageContent = resolvedHeroImage ? (
-    <img
-      src={resolvedHeroImage}
-      className="game-details__hero-image"
-      alt={game?.title}
-    />
-  ) : (
-    <div className="game-details__hero-image game-details__hero-image--placeholder" />
-  );
-
   const heroButtons = (
     <div className="game-details__hero-buttons game-details__hero-buttons--right">
       {game && (
@@ -302,6 +281,57 @@ export function GameDetailsContent() {
     </div>
   );
 
+  const bookmark = isLaunchboxGame && !hideClassicsBookmark && (
+    <div className="game-details__hero-bookmark" aria-hidden="true">
+      <div className="game-details__hero-classics-rainbow">
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--orange">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--red">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--yellow">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--green">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--blue">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
+        </span>
+
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--red">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--rtl game-details__hero-classics-stripe-band--delay-1">
+            <video src={tvEffectVideo} autoPlay muted loop playsInline />
+          </span>
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--orange">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--ltr game-details__hero-classics-stripe-band--delay-2">
+            <video src={tvEffectVideo} autoPlay muted loop playsInline />
+          </span>
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--yellow">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--rtl game-details__hero-classics-stripe-band--delay-3">
+            <video src={tvEffectVideo} autoPlay muted loop playsInline />
+          </span>
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--green">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--ltr game-details__hero-classics-stripe-band--delay-4">
+            <video src={tvEffectVideo} autoPlay muted loop playsInline />
+          </span>
+        </span>
+        <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--blue">
+          <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--rtl game-details__hero-classics-stripe-band--delay-5">
+            <video src={tvEffectVideo} autoPlay muted loop playsInline />
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+
+  const iconUrl =
+    game?.customIconUrl || game?.iconUrl || shopDetails?.assets?.iconUrl || "";
+
   return (
     <div
       className={`game-details__wrapper ${hasNSFWContentBlocked ? "game-details__wrapper--blurred" : ""}`}
@@ -311,19 +341,9 @@ export function GameDetailsContent() {
           : undefined
       }
     >
-      {!renderClassicsHero && resolvedHeroImage && (
-        <img
-          src={resolvedHeroImage}
-          alt=""
-          aria-hidden="true"
-          className="game-details__ambient"
-        />
-      )}
       <section className="game-details__container">
-        <div
-          className={`game-details__hero${renderClassicsHero ? " game-details__hero--classics-wrapper" : ""}`}
-        >
-          {renderClassicsHero ? (
+        {renderClassicsHero && (
+          <div className="game-details__hero game-details__hero--classics-wrapper">
             <>
               <div className="game-details__hero--classics">
                 <div className="game-details__hero-classics-backdrop">
@@ -345,175 +365,81 @@ export function GameDetailsContent() {
                 </div>
               </div>
             </>
-          ) : (
-            heroImageContent
-          )}
 
-          {isLaunchboxGame && !hideClassicsBookmark && (
-            <div className="game-details__hero-bookmark" aria-hidden="true">
-              <div className="game-details__hero-classics-rainbow">
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--orange">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--red">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--yellow">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--green">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--shadow game-details__hero-classics-stripe--blue">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--shadow" />
-                </span>
+            {bookmark}
 
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--red">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--rtl game-details__hero-classics-stripe-band--delay-1">
-                    <video
-                      src={tvEffectVideo}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
-                  </span>
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--orange">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--ltr game-details__hero-classics-stripe-band--delay-2">
-                    <video
-                      src={tvEffectVideo}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
-                  </span>
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--yellow">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--rtl game-details__hero-classics-stripe-band--delay-3">
-                    <video
-                      src={tvEffectVideo}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
-                  </span>
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--green">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--ltr game-details__hero-classics-stripe-band--delay-4">
-                    <video
-                      src={tvEffectVideo}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
-                  </span>
-                </span>
-                <span className="game-details__hero-classics-stripe game-details__hero-classics-stripe--blue">
-                  <span className="game-details__hero-classics-stripe-band game-details__hero-classics-stripe-band--rtl game-details__hero-classics-stripe-band--delay-5">
-                    <video
-                      src={tvEffectVideo}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
-                  </span>
-                </span>
+            <div
+              className="game-details__hero-logo-backdrop"
+              style={{ opacity: backdropOpacity }}
+            >
+              <div className="game-details__hero-content">{heroButtons}</div>
+
+              <div className="game-details__hero-panel">
+                <HeroPanel />
               </div>
             </div>
-          )}
-
-          <div
-            className="game-details__hero-logo-backdrop"
-            style={{ opacity: backdropOpacity }}
-          >
-            {renderClassicsHero ? (
-              <>
-                <div className="game-details__hero-content">{heroButtons}</div>
-
-                <div className="game-details__hero-panel">
-                  <HeroPanel />
-                </div>
-              </>
-            ) : (
-              <div className="game-details__hero-inner">
-                {coverImage && (
-                  <img
-                    src={coverImage}
-                    alt=""
-                    className="game-details__cover"
-                  />
-                )}
-
-                <div className="game-details__hero-text">
-                  <div className="game-details__hero-standard-meta">
-                    <GameLogo game={game} shopDetails={shopDetails} />
-                    {classicsChips}
-                  </div>
-
-                  <DescriptionHeader />
-
-                  {shortDescription && (
-                    <p className="game-details__hero-summary">
-                      {shortDescription}
-                    </p>
-                  )}
-
-                  {heroButtons}
-
-                  <div className="game-details__hero-panel">
-                    <HeroPanel />
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
-        </div>
+        )}
 
         <div className="game-details__description-container">
           <div className="game-details__description-content">
+            {!renderClassicsHero && (
+              <GameHeroCard
+                iconUrl={iconUrl}
+                heroImage={heroImage}
+                coverImage={coverImage}
+                onEdit={handleEditGameClick}
+                extras={
+                  <>
+                    {classicsChips}
+                    {bookmark}
+                  </>
+                }
+              />
+            )}
+
             <section className="game-details__section">
               <h2 className="game-details__description-title">{t("media")}</h2>
               <GallerySlider />
             </section>
 
-            {shopDetails?.about_the_game && (
-              <h2 className="game-details__description-title">
-                {t("about_this_game")}
-              </h2>
-            )}
+            <section className="game-details__section">
+              {shopDetails?.about_the_game && (
+                <h2 className="game-details__description-title">
+                  {t("about_this_game")}
+                </h2>
+              )}
 
-            {shopDetails?.about_the_game && leadText && (
-              <p className="game-details__description-lead">{leadText}</p>
-            )}
+              {shopDetails?.about_the_game && leadText && (
+                <p className="game-details__description-lead">{leadText}</p>
+              )}
 
-            <div
-              ref={descriptionRef}
-              dangerouslySetInnerHTML={{
-                __html: aboutTheGame,
-              }}
-              className={`game-details__description ${
-                isDescriptionExpanded
-                  ? "game-details__description--expanded"
-                  : isDescriptionOverflowing
-                    ? "game-details__description--collapsed"
-                    : ""
-              }`}
-            />
+              <div
+                ref={descriptionRef}
+                dangerouslySetInnerHTML={{
+                  __html: aboutTheGame,
+                }}
+                className={`game-details__description ${
+                  isDescriptionExpanded
+                    ? "game-details__description--expanded"
+                    : isDescriptionOverflowing
+                      ? "game-details__description--collapsed"
+                      : ""
+                }`}
+              />
 
-            {aboutTheGame && isDescriptionOverflowing && (
-              <button
-                type="button"
-                className="game-details__description-toggle"
-                onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
-              >
-                {isDescriptionExpanded ? t("show_less") : t("show_more")}
-              </button>
-            )}
+              {aboutTheGame && isDescriptionOverflowing && (
+                <button
+                  type="button"
+                  className="game-details__description-toggle"
+                  onClick={() =>
+                    setIsDescriptionExpanded(!isDescriptionExpanded)
+                  }
+                >
+                  {isDescriptionExpanded ? t("show_less") : t("show_more")}
+                </button>
+              )}
+            </section>
 
             {shop && objectId && (
               <SimilarGames objectId={objectId} shop={shop} />

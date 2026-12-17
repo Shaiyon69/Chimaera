@@ -21,6 +21,7 @@
   }
 
   &__content-link {
+    position: relative;
     display: block;
     width: 100%;
     color: inherit;
@@ -111,7 +112,21 @@
     justify-content: flex-end;
   }
 
+  // Faded, blurred copy of the art behind the whole card.
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.22;
+    filter: blur(14px);
+    transform: scale(1.2);
+    pointer-events: none;
+  }
+
   &__details {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: flex-start;

@@ -11,9 +11,14 @@ import { useNavigate } from "react-router-dom";
 import {
   ImageIcon,
   KebabHorizontalIcon,
+  PencilIcon,
   PersonIcon,
+  ReplyIcon,
   XIcon,
+  LockIcon,
+  PaperAirplaneIcon,
 } from "@primer/octicons-react";
+import { tintFor } from "../library/library-game-row";
 
 import {
   Avatar,
@@ -22,13 +27,18 @@ import {
   TextField,
 } from "@renderer/components";
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
+import { logger } from "@renderer/logger";
 import {
   MESSAGE_PAGE_SIZE,
+  deleteMessage,
+  fetchMessageById,
   fetchMessages,
   openDm,
   removeFriendship,
   sendMessage,
+  setReaction,
   subscribeToRoom,
+  updateMessage,
   type DmMessage,
   type MessappProfile,
 } from "./messapp/api";
@@ -49,11 +59,23 @@ import {
   fetchAttachments,
   loadAttachmentImage,
   prepareImage,
+  removeAttachmentFiles,
   sendImageMessage,
   type MessageAttachment,
   type PreparedImage,
 } from "./messapp/attachments";
+import { hideMessage, readHidden } from "./messapp/hidden-messages";
+import {
+  groupReactions,
+  nextReaction,
+  withReaction,
+  type MessageReaction,
+} from "./messapp/reactions-core";
+import { MessageToolbar } from "./message-toolbar";
 import { SpoilerImage } from "./spoiler-image";
+
+// MESSAPP's undo window: the message is gone from view at once and deleted when this runs out.
+const UNSEND_UNDO_MS = 5000;
 
 // The attachment row is inserted just after its message, so a message that arrives over realtime may need a second look.
 const ATTACHMENT_RETRY_MS = 1500;
@@ -81,8 +103,17 @@ interface ChatLine {
   text: string | null;
   createdAt: string;
   attachments: MessageAttachment[];
+  replyToId: string | null;
+  edited: boolean;
+  reactions: MessageReaction[];
   /** Set only on text sent from here that the server hasn't confirmed. */
   status?: "sending" | "failed";
+}
+
+/** What the composer is attached to, if anything. */
+interface Composing {
+  mode: "reply" | "edit";
+  line: ChatLine;
 }
 
 interface PendingImage {
@@ -172,6 +203,19 @@ export function ChatPanel({
   const [peerTyping, setPeerTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [composing, setComposing] = useState<Composing | null>(null);
+  const [confirming, setConfirming] = useState<{
+    action: "hide" | "unsend";
+    line: ChatLine;
+  } | null>(null);
+  const [hidden, setHidden] = useState(() => readHidden(userId));
+  const [unsending, setUnsending] = useState<string[]>([]);
+  const unsendTimersRef = useRef(
+    new Map<string, ReturnType<typeof setTimeout>>()
+  );
+  // The unsent draft an edit replaced, put back when the edit ends.
+  const draftBeforeEditRef = useRef("");
+  const lineIdsRef = useRef(new Set<string>());
   const navigate = useNavigate();
   const typingTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sendTypingRef = useRef<(userId: string) => void>(() => {});
@@ -179,6 +223,8 @@ export function ChatPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUrlRef = useRef<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const linesRef = useRef<HTMLDivElement>(null);
+  const scrollTopRef = useRef(0);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const pinnedRef = useRef(true);
   // Height before older messages were prepended, so the view can hold its place.
@@ -206,6 +252,9 @@ export function ChatPanel({
           : null,
         createdAt: message.created_at,
         attachments,
+        replyToId: message.reply_to_message_id,
+        edited: Boolean(message.is_edited),
+        reactions: message.message_reactions ?? [],
       };
     },
     [keyring, peerKey, userId]
@@ -243,6 +292,19 @@ export function ChatPanel({
         next[index] = line;
         return next;
       }),
+    []
+  );
+
+  const patchLine = useCallback(
+    (id: string, patch: Partial<ChatLine>) =>
+      setLines((current) =>
+        current.map((l) => (l.id === id ? { ...l, ...patch } : l))
+      ),
+    []
+  );
+
+  const dropLine = useCallback(
+    (id: string) => setLines((current) => current.filter((l) => l.id !== id)),
     []
   );
 
@@ -327,6 +389,34 @@ export function ChatPanel({
               () => setPeerTyping(false),
               TYPING_SHOW_MS
             );
+          },
+          async (id, deleted) => {
+            // Also fires for rows from Messapp, which this chat doesn't list.
+            if (cancelled || !lineIdsRef.current.has(id)) return;
+
+            if (deleted) {
+              dropLine(id);
+              onActivity?.();
+              return;
+            }
+            try {
+              const message = await fetchMessageById(id);
+              const line = message && (await toLine(message));
+              if (cancelled) return;
+
+              if (line) {
+                patchLine(id, {
+                  text: line.text,
+                  edited: line.edited,
+                  reactions: line.reactions,
+                });
+              } else {
+                dropLine(id);
+              }
+              onActivity?.();
+            } catch (err) {
+              logger.error("Failed to refresh a changed message", err);
+            }
           }
         );
         sendTypingRef.current = channel.sendTyping;
@@ -346,9 +436,29 @@ export function ChatPanel({
       setPeerTyping(false);
       unsubscribe();
     };
-  }, [keyring, peer.id, toLine, toLines, appendLine, onActivity, t, reloadKey]);
+  }, [
+    keyring,
+    peer.id,
+    toLine,
+    toLines,
+    appendLine,
+    patchLine,
+    dropLine,
+    onActivity,
+    t,
+    reloadKey,
+  ]);
 
-  const items = useMemo(() => groupLines(lines), [lines]);
+  const visibleLines = useMemo(
+    () =>
+      lines.filter((l) => !hidden.includes(l.id) && !unsending.includes(l.id)),
+    [lines, hidden, unsending]
+  );
+  const items = useMemo(() => groupLines(visibleLines), [visibleLines]);
+
+  useEffect(() => {
+    lineIdsRef.current = new Set(lines.map((l) => l.id));
+  }, [lines]);
 
   useLayoutEffect(() => {
     const el = messagesRef.current;
@@ -361,6 +471,21 @@ export function ChatPanel({
       el.scrollTop = el.scrollHeight;
     }
   }, [lines]);
+
+  // Images finish loading, and bars open above the composer, after the jump to the
+  // newest message, so follow every size change until the user scrolls up.
+  const unlocked = keyring !== null;
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (!el || !linesRef.current) return;
+
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    observer.observe(linesRef.current);
+    return () => observer.disconnect();
+  }, [unlocked]);
 
   // Grow the composer with its content; CSS max-height caps it and scrolls beyond.
   useLayoutEffect(() => {
@@ -416,6 +541,7 @@ export function ChatPanel({
 
   // One path for the picker, paste and drop; prepareImage rejects anything unsupported.
   const attachFile = async (file: File) => {
+    if (composing?.mode === "edit") return;
     setError(null);
     try {
       const image = await prepareImage(file);
@@ -443,12 +569,141 @@ export function ChatPanel({
     if (file) void attachFile(file);
   };
 
-  const sendText = async (room: string, tempId: string, text: string) => {
+  const startReply = (line: ChatLine) => {
+    if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
+    setComposing({ mode: "reply", line });
+    draftRef.current?.focus();
+  };
+
+  const startEdit = (line: ChatLine) => {
+    if (composing?.mode !== "edit") draftBeforeEditRef.current = draft;
+    setComposing({ mode: "edit", line });
+    setDraft(line.text ?? "");
+    draftRef.current?.focus();
+  };
+
+  const stopComposing = () => {
+    if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
+    setComposing(null);
+  };
+
+  const saveEdit = async (line: ChatLine, text: string) => {
+    // Only a caption may be emptied; an empty message is an unsend.
+    if (!text && !line.attachments.length) return;
+    if (text === line.text) {
+      stopComposing();
+      return;
+    }
+
+    setSending(true);
+    setError(null);
+    try {
+      await updateMessage(line.id, await encryptDm(keyring, peerKey, text));
+      patchLine(line.id, { text, edited: true });
+      stopComposing();
+      onActivity?.();
+    } catch (err) {
+      logger.error("Failed to edit message", err);
+      setError(t("edit_failed"));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const react = async (line: ChatLine, emoji: string) => {
+    const next = nextReaction(line.reactions, userId, emoji);
+    setError(null);
+    try {
+      await setReaction(userId, line.id, next);
+      setLines((current) =>
+        current.map((l) =>
+          l.id === line.id
+            ? { ...l, reactions: withReaction(l.reactions, userId, next) }
+            : l
+        )
+      );
+    } catch (err) {
+      logger.error("Failed to save reaction", err);
+      setError(t("reaction_failed"));
+    }
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      logger.error("Failed to copy message", err);
+      setError(t("copy_failed"));
+    }
+  };
+
+  const endUnsend = (id: string) => {
+    clearTimeout(unsendTimersRef.current.get(id));
+    unsendTimersRef.current.delete(id);
+    setUnsending((current) => current.filter((other) => other !== id));
+  };
+
+  const unsend = (line: ChatLine) => {
+    setError(null);
+    setUnsending((current) => [...current, line.id]);
+    // Left running when the chat closes, so switching friends doesn't cancel it.
+    // shortcut: quitting inside the undo window cancels the unsend, as in MESSAPP; delete on quit if that matters.
+    unsendTimersRef.current.set(
+      line.id,
+      setTimeout(async () => {
+        try {
+          await deleteMessage(line.id);
+          dropLine(line.id);
+          onActivity?.();
+          // The message is already gone; a leftover encrypted file is not the user's problem.
+          removeAttachmentFiles(line.attachments).catch((err) =>
+            logger.error("Failed to remove unsent image", err)
+          );
+        } catch (err) {
+          logger.error("Failed to unsend message", err);
+          setError(t("unsend_failed"));
+        } finally {
+          endUnsend(line.id);
+        }
+      }, UNSEND_UNDO_MS)
+    );
+  };
+
+  const confirmAction = () => {
+    if (!confirming) return;
+    const { action, line } = confirming;
+    setConfirming(null);
+    if (composing?.line.id === line.id) stopComposing();
+
+    if (action === "unsend") {
+      unsend(line);
+    } else {
+      setHidden(hideMessage(userId, line.id));
+      onActivity?.();
+    }
+  };
+
+  const showMessage = (id: string) =>
+    document
+      .getElementById(`message-${id}`)
+      ?.scrollIntoView({ block: "center" });
+
+  const snippet = (line: ChatLine) =>
+    line.text ?? t(line.attachments.length ? "preview_image" : "unreadable");
+
+  const sendText = async (
+    room: string,
+    tempId: string,
+    text: string,
+    replyToId: string | null
+  ) => {
     try {
       const row = await sendMessage(
         userId,
         room,
-        await encryptDm(keyring, peerKey, text)
+        await encryptDm(keyring, peerKey, text),
+        false,
+        replyToId
       );
       const line = await toLine(row);
 
@@ -469,7 +724,13 @@ export function ChatPanel({
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if ((!text && !pending) || !roomId || sending) return;
+    if (!roomId || sending) return;
+    if (composing?.mode === "edit") {
+      await saveEdit(composing.line, text);
+      return;
+    }
+    if (!text && !pending) return;
+    const replyToId = composing?.line.id ?? null;
 
     // Text appears at once and settles when the server confirms; images wait because the upload can fail.
     if (!pending) {
@@ -483,12 +744,16 @@ export function ChatPanel({
           text,
           createdAt: new Date().toISOString(),
           attachments: [],
+          replyToId,
+          edited: false,
+          reactions: [],
           status: "sending",
         },
       ]);
       setDraft("");
+      setComposing(null);
       setError(null);
-      void sendText(roomId, tempId, text);
+      void sendText(roomId, tempId, text, replyToId);
       return;
     }
 
@@ -503,11 +768,13 @@ export function ChatPanel({
         peerKey,
         image: pending.image,
         caption: text,
+        replyToId,
       });
       appendLine(await toLine(message, [attachment]));
       onActivity?.();
       clearPending();
       setDraft("");
+      setComposing(null);
     } catch {
       // The draft and image stay so the user can retry.
       setError(t("send_failed"));
@@ -522,11 +789,8 @@ export function ChatPanel({
     setLines((current) =>
       current.map((l) => (l.id === line.id ? { ...l, status: "sending" } : l))
     );
-    void sendText(roomId, line.id, line.text);
+    void sendText(roomId, line.id, line.text, line.replyToId);
   };
-
-  const discardLine = (id: string) =>
-    setLines((current) => current.filter((l) => l.id !== id));
 
   const dayLabel = (iso: string) => {
     const diff = dayDiff(iso);
@@ -567,7 +831,19 @@ export function ChatPanel({
     >
       <header className="friends__header">
         <span className="friends__avatar">
-          <Avatar size={36} src={peer.avatar_url} alt="" />
+          {peer.avatar_url ? (
+            <Avatar size={52} src={peer.avatar_url} alt="" />
+          ) : (
+            <span
+              className="friends__letter friends__letter--large"
+              style={{
+                background: tintFor(shownName(peer))[0],
+                color: tintFor(shownName(peer))[1],
+              }}
+            >
+              {shownName(peer).trim().charAt(0).toUpperCase()}
+            </span>
+          )}
           {presence.online && (
             <span className="friends__online" title={t("online")} />
           )}
@@ -603,6 +879,11 @@ export function ChatPanel({
           )}
         </div>
 
+        <span className="friends__e2ee">
+          <LockIcon size={12} />
+          {t("e2ee_badge")}
+        </span>
+
         <DropdownMenu
           align="end"
           items={[
@@ -633,9 +914,16 @@ export function ChatPanel({
         ref={messagesRef}
         onScroll={(event) => {
           const el = event.currentTarget;
-          pinnedRef.current =
+          const atBottom =
             el.scrollHeight - el.scrollTop - el.clientHeight <
             STICK_TO_BOTTOM_PX;
+          // Content that grew since the last jump also reads as "not at the bottom";
+          // only moving up means the user left it.
+          if (atBottom) pinnedRef.current = true;
+          else if (el.scrollTop < scrollTopRef.current) {
+            pinnedRef.current = false;
+          }
+          scrollTopRef.current = el.scrollTop;
         }}
         className="friends__messages"
         role="log"
@@ -644,100 +932,166 @@ export function ChatPanel({
         aria-busy={loading || loadingOlder}
         aria-label={t("conversation_with", { name: peer.username })}
       >
-        {hasOlder && !loading && (
-          <Button
-            theme="outline"
-            className="friends__older"
-            disabled={loadingOlder}
-            onClick={loadOlder}
-          >
-            {t(loadingOlder ? "loading_messages" : "load_older")}
-          </Button>
-        )}
-        {loading && <p className="friends__empty">{t("loading_messages")}</p>}
-        {!loading && !error && lines.length === 0 && (
-          <p className="friends__empty">
-            {t("no_messages", { name: peer.username })}
-          </p>
-        )}
-        {items.map((item) => {
-          if (item.kind === "day") {
-            return (
-              <div key={item.key} className="friends__day">
-                {dayLabel(item.createdAt)}
-              </div>
-            );
-          }
-
-          const { line, startsGroup, endsGroup } = item;
-
-          return (
-            <div
-              key={line.id}
-              className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""}`}
+        <div ref={linesRef} className="friends__lines">
+          {hasOlder && !loading && (
+            <Button
+              theme="outline"
+              className="friends__older"
+              disabled={loadingOlder}
+              onClick={loadOlder}
             >
-              {line.attachments.map((attachment) => (
-                <SpoilerImage
-                  key={attachment.id}
-                  attachment={attachment}
-                  mine={line.mine}
-                  sender={line.mine ? t("you") : shownName(peer)}
-                  load={loadImage}
-                />
-              ))}
-              {(line.text !== "" || !line.attachments.length) && (
-                <div
-                  className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${endsGroup ? "friends__bubble--end" : ""}`}
-                >
-                  <span className="friends__sr-only">
-                    {line.mine ? t("you") : peer.username}:{" "}
-                  </span>
-                  {line.text ?? (
-                    <span className="friends__bubble-unreadable">
-                      {t("unreadable")}
+              {t(loadingOlder ? "loading_messages" : "load_older")}
+            </Button>
+          )}
+          {loading && <p className="friends__empty">{t("loading_messages")}</p>}
+          {!loading && !error && visibleLines.length === 0 && (
+            <p className="friends__empty">
+              {t("no_messages", { name: peer.username })}
+            </p>
+          )}
+          {items.map((item) => {
+            if (item.kind === "day") {
+              return (
+                <div key={item.key} className="friends__day">
+                  {dayLabel(item.createdAt)}
+                </div>
+              );
+            }
+
+            const { line, startsGroup, endsGroup } = item;
+            // As in Messapp, the quote shows only while the original is loaded.
+            const replied = visibleLines.find((l) => l.id === line.replyToId);
+            const images = line.attachments.map((attachment) => (
+              <SpoilerImage
+                key={attachment.id}
+                attachment={attachment}
+                mine={line.mine}
+                sender={line.mine ? t("you") : shownName(peer)}
+                load={loadImage}
+              />
+            ));
+            // The toolbar sits beside the bubble, or beside the image when there is no caption.
+            const hasBubble = line.text !== "" || !images.length;
+
+            return (
+              <div
+                key={line.id}
+                id={`message-${line.id}`}
+                className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""}`}
+              >
+                {replied && (
+                  <button
+                    type="button"
+                    className="friends__quote"
+                    onClick={() => showMessage(replied.id)}
+                  >
+                    <ReplyIcon size={12} />
+                    <span className="friends__quote-name">
+                      {replied.mine ? t("you") : shownName(peer)}
                     </span>
+                    <span className="friends__name">{snippet(replied)}</span>
+                  </button>
+                )}
+                {hasBubble && images}
+                <div className="friends__row">
+                  {hasBubble ? (
+                    <div
+                      className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${endsGroup ? "friends__bubble--end" : ""}`}
+                    >
+                      <span className="friends__sr-only">
+                        {line.mine ? t("you") : peer.username}:{" "}
+                      </span>
+                      {line.text ?? (
+                        <span className="friends__bubble-unreadable">
+                          {t("unreadable")}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    images
+                  )}
+                  {!line.status && (
+                    <MessageToolbar
+                      mine={line.mine}
+                      hasText={Boolean(line.text)}
+                      hasImage={line.attachments.length > 0}
+                      unreadable={line.text === null}
+                      myReaction={
+                        line.reactions.find((r) => r.profile_id === userId)
+                          ?.emoji
+                      }
+                      onReply={() => startReply(line)}
+                      onReact={(emoji) => void react(line, emoji)}
+                      onCopy={() => void copyText(line.text ?? "")}
+                      onEdit={() => startEdit(line)}
+                      onHide={() => setConfirming({ action: "hide", line })}
+                      onUnsend={() => setConfirming({ action: "unsend", line })}
+                    />
                   )}
                 </div>
-              )}
-              {line.status === "failed" ? (
-                <span className="friends__send-state" role="alert">
-                  <span className="friends__send-failed">
-                    {t("send_failed")}
+                {line.reactions.length > 0 && (
+                  <div className="friends__reactions">
+                    {groupReactions(line.reactions, userId).map((chip) => (
+                      <button
+                        key={chip.emoji}
+                        type="button"
+                        className="friends__reaction"
+                        aria-pressed={chip.mine}
+                        aria-label={t("reaction_count", {
+                          emoji: chip.emoji,
+                          total: chip.count,
+                        })}
+                        onClick={() => void react(line, chip.emoji)}
+                      >
+                        {chip.emoji}
+                        {chip.count > 1 && <span>{chip.count}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {line.edited && (
+                  <span className="friends__time">{t("edited")}</span>
+                )}
+                {line.status === "failed" ? (
+                  <span className="friends__send-state" role="alert">
+                    <span className="friends__send-failed">
+                      {t("send_failed")}
+                    </span>
+                    <button
+                      type="button"
+                      className="friends__link"
+                      onClick={() => retrySend(line)}
+                    >
+                      {t("retry")}
+                    </button>
+                    <button
+                      type="button"
+                      className="friends__link"
+                      onClick={() => dropLine(line.id)}
+                    >
+                      {t("discard")}
+                    </button>
                   </span>
-                  <button
-                    type="button"
-                    className="friends__link"
-                    onClick={() => retrySend(line)}
-                  >
-                    {t("retry")}
-                  </button>
-                  <button
-                    type="button"
-                    className="friends__link"
-                    onClick={() => discardLine(line.id)}
-                  >
-                    {t("discard")}
-                  </button>
-                </span>
-              ) : line.status === "sending" ? (
-                <span className="friends__time">{t("sending")}</span>
-              ) : (
-                endsGroup && (
-                  <time
-                    className="friends__time"
-                    dateTime={line.createdAt}
-                    title={new Date(line.createdAt).toLocaleString()}
-                  >
-                    {new Date(line.createdAt).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </time>
-                )
-              )}
-            </div>
-          );
-        })}
+                ) : line.status === "sending" ? (
+                  <span className="friends__time">{t("sending")}</span>
+                ) : (
+                  endsGroup && (
+                    <time
+                      className="friends__time"
+                      dateTime={line.createdAt}
+                      title={new Date(line.createdAt).toLocaleString()}
+                    >
+                      {new Date(line.createdAt).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </time>
+                  )
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Always rendered so the line appearing never shifts the composer. */}
@@ -762,6 +1116,45 @@ export function ChatPanel({
               {t("retry")}
             </Button>
           )}
+        </div>
+      )}
+
+      {unsending.length > 0 && (
+        <div className="friends__pending" role="status">
+          <span className="friends__name">{t("unsent")}</span>
+          <button
+            type="button"
+            className="friends__link"
+            onClick={() => endUnsend(unsending[unsending.length - 1])}
+          >
+            {t("undo")}
+          </button>
+        </div>
+      )}
+
+      {composing && (
+        <div className="friends__composing">
+          {composing.mode === "edit" ? (
+            <PencilIcon size={14} />
+          ) : (
+            <ReplyIcon size={14} />
+          )}
+          <span className="friends__quote-name">
+            {composing.mode === "edit"
+              ? t("editing")
+              : t("replying_to", {
+                  name: composing.line.mine ? t("you") : shownName(peer),
+                })}
+          </span>
+          <span className="friends__name">{snippet(composing.line)}</span>
+          <button
+            type="button"
+            className="friends__tool"
+            aria-label={t("cancel")}
+            onClick={stopComposing}
+          >
+            <XIcon size={14} />
+          </button>
         </div>
       )}
 
@@ -797,7 +1190,7 @@ export function ChatPanel({
         <Button
           theme="outline"
           aria-label={t("attach_image")}
-          disabled={sending || !roomId}
+          disabled={sending || !roomId || composing?.mode === "edit"}
           onClick={() => fileInputRef.current?.click()}
         >
           <ImageIcon size={16} />
@@ -811,6 +1204,7 @@ export function ChatPanel({
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
+            if (composing?.mode === "edit") return;
             if (event.target.value.trim() && allowTypingRef.current()) {
               sendTypingRef.current(userId);
             }
@@ -823,6 +1217,20 @@ export function ChatPanel({
             }
           }}
           onKeyDown={(event) => {
+            if (event.key === "Escape" && composing) {
+              event.preventDefault();
+              stopComposing();
+              return;
+            }
+            // Up in an empty composer edits your last text message.
+            if (event.key === "ArrowUp" && !draft && !composing) {
+              const last = visibleLines.findLast((l) => l.mine && !l.status);
+              if (last?.text && !last.attachments.length) {
+                event.preventDefault();
+                startEdit(last);
+              }
+              return;
+            }
             // Enter sends, Shift+Enter breaks the line; skip while an IME is composing.
             if (
               event.key === "Enter" &&
@@ -836,12 +1244,44 @@ export function ChatPanel({
         />
         <Button
           type="submit"
-          disabled={(!draft.trim() && !pending) || !roomId || sending}
+          className={
+            composing?.mode === "edit" ? undefined : "friends__send-button"
+          }
+          aria-label={t(composing?.mode === "edit" ? "save" : "send")}
+          disabled={
+            !roomId ||
+            sending ||
+            (!draft.trim() &&
+              (composing?.mode === "edit"
+                ? !composing.line.attachments.length
+                : !pending))
+          }
         >
-          {t("send")}
+          {composing?.mode === "edit" ? (
+            t("save")
+          ) : (
+            <PaperAirplaneIcon size={18} />
+          )}
         </Button>
       </form>
 
+      <ConfirmationModal
+        visible={confirming !== null}
+        title={t(confirming?.action === "unsend" ? "unsend" : "hide_message")}
+        descriptionText={t(
+          confirming?.action === "unsend" ? "unsend_confirm" : "hide_confirm",
+          { name: shownName(peer) }
+        )}
+        onClose={() => setConfirming(null)}
+        onConfirm={confirmAction}
+        cancelButtonLabel={t("cancel")}
+        confirmButtonLabel={t(
+          confirming?.action === "unsend" ? "unsend" : "hide_message"
+        )}
+        confirmButtonTheme={
+          confirming?.action === "unsend" ? "danger" : "primary"
+        }
+      />
       <ConfirmationModal
         visible={confirmingRemove}
         title={t("remove_friend_title")}

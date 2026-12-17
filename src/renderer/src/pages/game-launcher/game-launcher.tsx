@@ -2,11 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
-  ImageIcon,
+  AlertIcon,
   ClockIcon,
   TrophyIcon,
   ToolsIcon,
+  TriangleRightIcon,
+  XIcon,
 } from "@primer/octicons-react";
+import cn from "classnames";
+import { tintFor } from "@renderer/pages/library/library-game-row";
 import chimaeraIcon from "@renderer/assets/icons/chimaera.png";
 import { MAX_MINUTES_TO_SHOW_IN_PLAYTIME } from "@renderer/constants";
 import { darkenColor } from "@renderer/helpers";
@@ -405,133 +409,137 @@ export default function GameLauncher() {
 
   const backgroundStyle = accentColor
     ? {
-        background: `linear-gradient(135deg, ${darkenColor(accentColor, 0.7)} 0%, ${darkenColor(accentColor, 0.8, 0.9)} 50%, ${darkenColor(accentColor, 0.85, 0.8)} 100%)`,
+        background: `linear-gradient(120deg, ${darkenColor(accentColor, 0.55)} 0%, #1b1c1f 75%)`,
       }
     : undefined;
 
-  const glowStyle = accentColor
-    ? {
-        background: `radial-gradient(ellipse at top right, ${darkenColor(accentColor, 0.3, 0.15)} 0%, transparent 50%)`,
-      }
-    : undefined;
+  const statusMessage = getStatusMessage();
+  const [tintBg, tintText] = tintFor(gameTitle || "?");
+  const showCover = Boolean(coverImage) && !imageError;
 
   return (
     <div className="game-launcher" style={backgroundStyle}>
-      {coverImage && (
-        <div
-          className="game-launcher__background"
-          style={{ backgroundImage: `url("${encodeURI(coverImage)}")` }}
-        />
-      )}
-      <div className="game-launcher__overlay" />
-      <div className="game-launcher__glow" style={glowStyle} />
+      <img className="game-launcher__brand" src={chimaeraIcon} alt="" />
 
-      <div className="game-launcher__logo-badge">
-        <img src={chimaeraIcon} alt="" />
-      </div>
-
-      <div className="game-launcher__content">
-        {imageError || !coverImage ? (
-          <div className="game-launcher__cover-placeholder">
-            <ImageIcon size={32} />
-          </div>
-        ) : (
-          <>
-            {!isReady && (
-              <div className="game-launcher__cover-placeholder">
-                <ImageIcon size={32} />
-              </div>
-            )}
+      <div className="game-launcher__head">
+        <span
+          className="game-launcher__badge"
+          style={{ background: tintBg, color: tintText }}
+          aria-hidden="true"
+        >
+          {showCover ? (
             <img
               src={coverImage}
-              alt={gameTitle}
-              className="game-launcher__cover"
-              style={{ display: isReady ? "block" : "none" }}
+              alt=""
               onLoad={() => setImageLoaded(true)}
               onError={() => setImageError(true)}
             />
-          </>
-        )}
-
-        <div className="game-launcher__info">
-          <div className="game-launcher__center">
-            <h1 className="game-launcher__title">{gameTitle}</h1>
-
-            <p
-              className={`game-launcher__status${
-                isCompatibilityLayerFailed
-                  ? " game-launcher__status--error"
-                  : ""
-              }`}
-            >
-              <span>
-                {getStatusMessage()}
-                {!isCompatibilityLayerFailed && (
-                  <span className="game-launcher__dots" />
-                )}
-              </span>
-            </p>
-
-            {isCompatibilityLayerFailed && compatibilityLayerDetail && (
-              <p
-                className="game-launcher__status-detail"
-                title={compatibilityLayerDetail}
-              >
-                {compatibilityLayerDetail}
-              </p>
-            )}
-
-            {(launcherActions.showOpenHydra || launcherActions.showClose) && (
-              <div className="game-launcher__actions">
-                {launcherActions.showOpenHydra && (
-                  <button
-                    type="button"
-                    className="game-launcher__button"
-                    onClick={handleOpenHydra}
-                  >
-                    {t("open_hydra")}
-                  </button>
-                )}
-
-                {launcherActions.showClose && (
-                  <button
-                    type="button"
-                    className="game-launcher__button game-launcher__button--secondary"
-                    onClick={handleClose}
-                  >
-                    {t("close")}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {(playTime > 0 || achievementCount > 0) && (
-            <div className="game-launcher__stats">
-              {playTime > 0 && (
-                <span className="game-launcher__stat">
-                  <ClockIcon size={14} />
-                  {formatPlayTime(playTime)}
-                </span>
-              )}
-
-              {achievementCount > 0 && (
-                <span className="game-launcher__stat">
-                  <TrophyIcon size={14} />
-                  {unlockedAchievements}/{achievementCount}
-                </span>
-              )}
-
-              {protonVersion && (
-                <span className="game-launcher__stat">
-                  <ToolsIcon size={14} />
-                  {protonVersion}
-                </span>
-              )}
-            </div>
+          ) : (
+            gameTitle.charAt(0).toUpperCase()
           )}
+        </span>
+
+        <div className="game-launcher__heading">
+          <h1 className="game-launcher__title">{gameTitle}</h1>
+          <p
+            className={cn("game-launcher__state", {
+              "game-launcher__state--error": isCompatibilityLayerFailed,
+            })}
+          >
+            {isCompatibilityLayerFailed ? (
+              <AlertIcon size={14} />
+            ) : (
+              <TriangleRightIcon size={16} />
+            )}
+            {isCompatibilityLayerFailed
+              ? t("launch_failed")
+              : t(gameStarted ? "game_running" : "launching_base")}
+          </p>
         </div>
       </div>
+
+      <div className="game-launcher__body">
+        {statusMessage !== t("launching_base") && (
+          <p
+            className={cn("game-launcher__step", {
+              "game-launcher__step--error": isCompatibilityLayerFailed,
+            })}
+          >
+            <span className="game-launcher__step-dot" aria-hidden="true" />
+            <span>
+              {statusMessage}
+              {!isCompatibilityLayerFailed && (
+                <span className="game-launcher__dots" />
+              )}
+            </span>
+          </p>
+        )}
+
+        {isCompatibilityLayerFailed && compatibilityLayerDetail && (
+          <p
+            className="game-launcher__status-detail"
+            title={compatibilityLayerDetail}
+          >
+            {compatibilityLayerDetail}
+          </p>
+        )}
+
+        {!isCompatibilityLayerFailed && (
+          <div className="game-launcher__progress" aria-hidden="true">
+            <span className="game-launcher__wave" />
+          </div>
+        )}
+
+        {(playTime > 0 || achievementCount > 0 || protonVersion) && (
+          <div className="game-launcher__stats">
+            {playTime > 0 && (
+              <span className="game-launcher__stat">
+                <ClockIcon size={14} />
+                {formatPlayTime(playTime)}
+              </span>
+            )}
+
+            {achievementCount > 0 && (
+              <span className="game-launcher__stat">
+                <TrophyIcon size={14} />
+                {unlockedAchievements}/{achievementCount}
+              </span>
+            )}
+
+            {protonVersion && (
+              <span className="game-launcher__stat">
+                <ToolsIcon size={14} />
+                {protonVersion}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {(launcherActions.showOpenHydra || launcherActions.showClose) && (
+        <div className="game-launcher__actions">
+          {launcherActions.showOpenHydra && (
+            <button
+              type="button"
+              className="game-launcher__link"
+              onClick={handleOpenHydra}
+            >
+              {t("open_hydra")}
+            </button>
+          )}
+
+          {launcherActions.showClose && (
+            <button
+              type="button"
+              className="game-launcher__button"
+              onClick={handleClose}
+            >
+              <XIcon size={16} />
+              {t("close")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

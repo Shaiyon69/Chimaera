@@ -2,7 +2,6 @@ import { useCallback, useMemo } from "react";
 import {
   XIcon,
   PersonIcon,
-  ClockIcon,
   StarFillIcon,
   HeartFillIcon,
   CommentDiscussionIcon,
@@ -265,6 +264,7 @@ export function NotificationItem({
       })}
       onClick={handleClick}
     >
+      <span className="notification-item__dot" aria-hidden="true" />
       <div
         className={cn("notification-item__picture", {
           "notification-item__badge-picture": isBadge,
@@ -276,13 +276,14 @@ export function NotificationItem({
       </div>
 
       <div className="notification-item__content">
-        <span className="notification-item__title">{content.title}</span>
+        <span className="notification-item__heading">
+          <span className="notification-item__title">{content.title}</span>
+          <span className="notification-item__time">
+            {formatDistance(new Date(notification.createdAt), new Date())}
+          </span>
+        </span>
         <span className="notification-item__description">
           {content.description}
-        </span>
-        <span className="notification-item__time">
-          <ClockIcon size={12} />
-          {formatDistance(new Date(notification.createdAt), new Date())}
         </span>
       </div>
 

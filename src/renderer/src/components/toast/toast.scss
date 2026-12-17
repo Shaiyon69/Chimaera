@@ -1,8 +1,8 @@
 @use "../../scss/globals.scss";
 
 .toast {
-  animation-duration: 0.2s;
-  animation-timing-function: ease-in-out;
+  animation-duration: 0.4s;
+  animation-timing-function: var(--spring-soft);
   position: absolute;
   @include globals.glass(var(--glass-3), 14px);
   right: calc(globals.$spacing-unit * 2);
@@ -19,6 +19,8 @@
 
   &--closing {
     animation-name: exit;
+    animation-duration: 0.2s;
+    animation-timing-function: var(--ease);
     transform: translateY(100%);
   }
 

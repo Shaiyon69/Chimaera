@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useId, type CSSProperties, type ReactNode } from "react";
 import cn from "classnames";
 import "./filter-popover.scss";
@@ -28,13 +29,16 @@ export function FilterPopover({
     <>
       <button
         type="button"
-        className={cn("filter-facet", className)}
+        className={cn("filter-facet", className, {
+          "filter-facet--on": count > 0,
+        })}
         style={style}
         {...{ popovertarget: id }}
       >
         <i className="filter-facet__orb" />
         {title}
         {count > 0 && <span className="filter-facet__count">{count}</span>}
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
 
       <div

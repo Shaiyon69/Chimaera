@@ -117,6 +117,14 @@ export function GameItem({ game }: GameItemProps) {
 
   return (
     <article className="game-item">
+      {game.libraryImageUrl && (
+        <img
+          className="game-item__backdrop"
+          src={game.libraryImageUrl}
+          alt=""
+          loading="lazy"
+        />
+      )}
       <Link
         to={buildGameDetailsPath(game)}
         className="game-item__content-link"

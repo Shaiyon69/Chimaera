@@ -3,7 +3,8 @@ import { userProfileContext } from "@renderer/context";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import { Avatar, FullscreenMediaModal, Link } from "@renderer/components";
 import { useTranslation } from "react-i18next";
-import { useAppSelector, useDate } from "@renderer/hooks";
+import { useAppSelector, useDate, useFormat, useToast } from "@renderer/hooks";
+import { CopyIcon, Gamepad2Icon, PencilIcon } from "lucide-react";
 import { addSeconds } from "date-fns";
 
 import { GameVisibilityBadge } from "@renderer/components/game-visibility-badge/game-visibility-badge";
@@ -17,8 +18,10 @@ export function ProfileHero() {
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showFullscreenAvatar, setShowFullscreenAvatar] = useState(false);
 
-  const { isMe, userProfile, heroBackground, backgroundImage } =
+  const { isMe, userProfile, userStats, heroBackground, backgroundImage } =
     useContext(userProfileContext);
+  const { showSuccessToast } = useToast();
+  const { numberFormatter } = useFormat();
 
   const { gameRunning } = useAppSelector((state) => state.gameRunning);
 
@@ -34,6 +37,31 @@ export function ProfileHero() {
       setShowFullscreenAvatar(true);
     }
   }, [isMe, userProfile?.profileImageUrl]);
+
+  const handleCopyFriendCode = useCallback(() => {
+    if (!userProfile) return;
+    void navigator.clipboard.writeText(userProfile.id);
+    showSuccessToast(t("friend_code_copied"));
+  }, [userProfile, showSuccessToast, t]);
+
+  const stats: [string, string][] = userStats
+    ? [
+        [t("games"), numberFormatter.format(userStats.libraryCount)],
+        [
+          t("stat_played"),
+          t("amount_hours_short", {
+            amount: numberFormatter.format(
+              Math.round(userStats.totalPlayTimeInSeconds.value / 3600)
+            ),
+          }),
+        ],
+        [
+          t("stat_trophies"),
+          numberFormatter.format(userStats.unlockedAchievementSum ?? 0),
+        ],
+        [t("friends"), numberFormatter.format(userStats.friendsCount)],
+      ]
+    : [];
 
   const currentGame = useMemo(() => {
     if (isMe) {
@@ -86,13 +114,7 @@ export function ProfileHero() {
           />
         )}
 
-        <div
-          className={`profile-hero__background-overlay ${
-            !backgroundImage
-              ? "profile-hero__background-overlay--transparent"
-              : ""
-          }`}
-        >
+        <div className="profile-hero__background-overlay">
           <div className="profile-hero__user-information">
             <button
               type="button"
@@ -100,7 +122,7 @@ export function ProfileHero() {
               onClick={handleAvatarClick}
             >
               <Avatar
-                size={96}
+                size={104}
                 alt={userProfile?.displayName}
                 src={userProfile?.profileImageUrl}
               />
@@ -108,36 +130,26 @@ export function ProfileHero() {
 
             <div className="profile-hero__information">
               {userProfile ? (
-                <div className="profile-hero__display-name-container">
-                  <h2 className="profile-hero__display-name">
-                    {userProfile?.displayName}
-                  </h2>
-                </div>
+                <h2 className="profile-hero__display-name">
+                  {userProfile.displayName}
+                </h2>
               ) : (
-                <Skeleton width={150} height={28} />
+                <Skeleton width={150} height={36} />
+              )}
+
+              {userProfile?.bio && (
+                <p className="profile-hero__bio">{userProfile.bio}</p>
               )}
 
               {currentGame && (
-                <div className="profile-hero__current-game-wrapper">
-                  <div className="profile-hero__current-game-details">
-                    <Link
-                      to={buildGameDetailsPath({
-                        ...currentGame,
-                        objectId: currentGame.objectId,
-                      })}
-                    >
-                      {currentGame.title}
-                    </Link>
-                    <GameVisibilityBadge
-                      isHiddenFromOthers={
-                        "isHiddenFromOthers" in currentGame &&
-                        currentGame.isHiddenFromOthers === true
-                      }
-                    />
-                  </div>
-
-                  <small>
-                    {t("playing_for", {
+                <div className="profile-hero__chips">
+                  <Link
+                    className="profile-hero__playing"
+                    to={buildGameDetailsPath({
+                      ...currentGame,
+                      objectId: currentGame.objectId,
+                    })}
+                    title={t("playing_for", {
                       amount: formatDistance(
                         addSeconds(
                           new Date(),
@@ -146,11 +158,55 @@ export function ProfileHero() {
                         new Date()
                       ),
                     })}
-                  </small>
+                  >
+                    <Gamepad2Icon size={14} />
+                    {t("playing", { game: currentGame.title })}
+                  </Link>
+                  <GameVisibilityBadge
+                    isHiddenFromOthers={
+                      "isHiddenFromOthers" in currentGame &&
+                      currentGame.isHiddenFromOthers === true
+                    }
+                  />
                 </div>
               )}
             </div>
+
+            <div className="profile-hero__actions">
+              {isMe && (
+                <button
+                  type="button"
+                  className="profile-hero__edit"
+                  onClick={() => setShowEditProfileModal(true)}
+                >
+                  <PencilIcon size={16} />
+                  {t("edit_profile")}
+                </button>
+              )}
+              {userProfile && (
+                <button
+                  type="button"
+                  className="profile-hero__icon-button"
+                  onClick={handleCopyFriendCode}
+                  aria-label={t("copy_friend_code")}
+                  title={t("copy_friend_code")}
+                >
+                  <CopyIcon size={18} />
+                </button>
+              )}
+            </div>
           </div>
+
+          {userStats && (
+            <dl className="profile-hero__stats">
+              {stats.map(([label, value]) => (
+                <div key={label} className="profile-hero__stat">
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
       </section>
     </>

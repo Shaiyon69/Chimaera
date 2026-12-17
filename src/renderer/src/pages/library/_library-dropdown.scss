@@ -4,21 +4,24 @@
   display: inline-flex;
   align-items: center;
   gap: globals.$spacing-unit;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid globals.$border-color;
-  background-color: globals.$background-color;
-  color: var(--text);
+  height: 34px;
+  padding: 0 12px 0 14px;
+  // Orion: same shape as the library filter chips.
+  border-radius: 10px;
+  border: 0;
+  background-color: var(--fill);
+  color: var(--muted);
   cursor: pointer;
-  font-size: globals.$body-font-size;
+  font-size: 14px;
+  font-weight: 500;
 
   #{$selector}:hover {
-    border-color: rgba(255, 255, 255, 0.5);
+    background-color: var(--fill-hover);
   }
 
   #{$selector}[data-state="open"] {
-    border-color: var(--text);
+    background-color: var(--accent-container);
+    color: var(--accent-text);
   }
 }
 
@@ -32,9 +35,9 @@
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
   background-color: globals.$dark-background-color;
-  border: 1px solid globals.$border-color;
-  border-radius: 6px;
-  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 6px;
   z-index: globals.$backdrop-z-index;
   animation: library-dropdown-fade-in 0.15s ease-out;
 }
@@ -47,7 +50,7 @@
   align-items: center;
   gap: 8px;
   height: 34px;
-  border-radius: 4px;
+  border-radius: 12px;
   padding: 6px 12px;
   cursor: pointer;
   transition:

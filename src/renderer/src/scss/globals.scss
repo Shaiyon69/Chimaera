@@ -114,38 +114,44 @@ $app-container: app-container;
 }
 
 // Track for a group of tabs; pair with `segment` on each button.
+// Redesign chip row: separate pills, the chosen one a solid blue tab.
 @mixin segmented {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 11px;
-  background: var(--bg-2);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 @mixin segment {
-  padding: 5px 14px;
+  height: 44px;
+  padding: 0 18px;
   border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
+  border-radius: 22px;
+  background: var(--bg-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   transition:
     background-color 0.18s var(--ease),
+    border-radius 0.18s var(--ease),
     color 0.18s var(--ease);
 
   &:hover {
-    color: var(--text);
+    background: var(--fill);
   }
 }
 
 @mixin segment-active {
-  background: rgb(255 255 255 / 0.18);
-  color: var(--text);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.12),
-    0 2px 6px rgb(0 0 0 / 0.3);
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--on-accent, #121212);
+
+  &:hover {
+    background: var(--accent);
+  }
 }
 
 @mixin progress-track {
@@ -173,5 +179,26 @@ $app-container: app-container;
 
   & + & {
     border-top: 1px solid var(--line);
+  }
+}
+
+// Orion entrance: children rise in one after another. Use on a grid or list parent.
+@mixin stagger-in($step: 35ms, $max: 12) {
+  > * {
+    animation: stagger-rise 0.42s var(--spring-soft) backwards;
+
+    @for $i from 2 through $max {
+      &:nth-child(#{$i}) {
+        animation-delay: ($i - 1) * $step;
+      }
+    }
+
+    &:nth-child(n + #{$max + 1}) {
+      animation-delay: $max * $step;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
   }
 }

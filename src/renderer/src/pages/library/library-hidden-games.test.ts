@@ -170,7 +170,6 @@ async function renderLibrary(
       removeDiacritics: (value: string) => value,
     },
     "@renderer/components": {
-      Button: () => null,
       CreateCollectionModal: () => null,
       GameContextMenu: () => null,
     },
@@ -190,10 +189,14 @@ async function renderLibrary(
     "./import-launcher-games-modal": { ImportLauncherGamesModal: () => null },
     "./library-game-card": { LibraryGameCard: gameCard },
     "./library-game-card-large": { LibraryGameCardLarge: gameCard },
-    "./view-options": { ViewOptions: () => null },
+    "./library-game-row": { LibraryGameRow: gameCard },
+    "./library-continue-card": { LibraryContinueCard: () => null },
+    "./library-recent-games": { LibraryRecentGames: () => null },
+    "@renderer/components/sidebar/sidebar-adding-custom-game-modal": {
+      SidebarAddingCustomGameModal: () => null,
+    },
+    "./view-options": { ViewOptions: () => null, VIEW_MODES: ["list"] },
     "./filter-options": { FilterOptions: () => null },
-    "./category-filter": { CategoryFilter: () => null },
-    "./installed-filter": { InstalledFilter: () => null },
     "./platform-filter": { PlatformFilter: () => null },
     "./genre-filter": { GenreFilter: () => null },
     "./source-filter": { SourceFilter: () => null },
@@ -262,7 +265,9 @@ async function renderLibrary(
       });
     },
     retry: async () => {
-      const button = dom.window.document.querySelector("button");
+      const button = Array.from(
+        dom.window.document.querySelectorAll("button")
+      ).find((element) => element.textContent === "retry_hidden_games");
       assert.ok(button, "the local hidden-library error offers a retry");
       await act(async () => button.click());
     },

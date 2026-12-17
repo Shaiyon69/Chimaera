@@ -26,6 +26,10 @@
   --accent: #0a84ff;
   --accent-text: #5eb0ff;
   --on-accent: #fff;
+  // Tonal fill behind the selected item (dock, chips); presets may set their own.
+  --accent-container: color-mix(in srgb, var(--accent) 28%, #121212);
+  // The one thing that should pop: main call to action, live state. Text on it is #121212.
+  --gold: #e8c77d;
   --color-primary: var(--accent);
   --danger: #ff6961;
   --good: #30d158;
@@ -38,6 +42,9 @@
 
   --radius: 16px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  // Orion motion: springy overshoot for things that move or pop in.
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --spring-soft: cubic-bezier(0.34, 1.25, 0.64, 1);
 }
 
 @media (prefers-reduced-transparency: reduce) {

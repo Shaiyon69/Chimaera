@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppSelector, useLibrary } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
-import { GameCover } from "@renderer/pages/library/game-cover";
+import { tintFor } from "@renderer/pages/library/library-game-row";
 import { ModsPanel } from "./mods-panel";
 import "./mod-manager.scss";
 
 const LAST_GAME_KEY = "modManager.lastGame";
+
+// Last answer kept for the session, so reopening the page shows the list at once while it re-checks.
+let moddableCache: Map<string, Moddable> | null = null;
 
 interface Moddable {
   source: "thunderstore" | "nexus";
@@ -24,7 +27,9 @@ export default function ModManager() {
   const { t } = useTranslation("mods");
   const { library } = useLibrary();
   // Keyed by `${shop}:${objectId}`, so games from every store fit in one map.
-  const [moddable, setModdable] = useState<Map<string, Moddable> | null>(null);
+  const [moddable, setModdable] = useState<Map<string, Moddable> | null>(
+    moddableCache
+  );
   const [selected, setSelected] = useState<string | null>(readLastGame);
 
   const libraryGames = useMemo(
@@ -43,12 +48,14 @@ export default function ModManager() {
     window.electron
       .getModdableGames(JSON.parse(gamesKey))
       .then((list) => {
-        if (!cancelled)
-          setModdable(new Map(list.map((g) => [`${g.shop}:${g.objectId}`, g])));
+        moddableCache = new Map(
+          list.map((g) => [`${g.shop}:${g.objectId}`, g])
+        );
+        if (!cancelled) setModdable(moddableCache);
       })
       .catch((error) => {
         logger.error("Moddable games check failed", error);
-        if (!cancelled) setModdable(new Map());
+        if (!cancelled) setModdable((known) => known ?? new Map());
       });
     return () => {
       cancelled = true;
@@ -76,21 +83,6 @@ export default function ModManager() {
     null;
   const currentSource = current ? moddable?.get(keyOf(current)) : undefined;
 
-  // A vertical wheel scrolls the strip sideways. Native listener: React's onWheel is passive.
-  const stripRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-    const onWheel = (event: WheelEvent) => {
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      if (strip.scrollWidth <= strip.clientWidth) return;
-      event.preventDefault();
-      strip.scrollLeft += event.deltaY;
-    };
-    strip.addEventListener("wheel", onWheel, { passive: false });
-    return () => strip.removeEventListener("wheel", onWheel);
-  }, []);
-
   const pick = (key: string) => {
     setSelected(key);
     try {
@@ -102,11 +94,8 @@ export default function ModManager() {
 
   return (
     <section className="mod-manager">
-      <nav
-        ref={stripRef}
-        className="mod-manager__strip"
-        aria-label={t("games")}
-      >
+      <nav className="mod-manager__strip" aria-label={t("games")}>
+        <h2 className="mod-manager__strip-title">{t("games_with_mods")}</h2>
         {moddable === null && (
           <p className="mod-manager__hint">{t("loading")}</p>
         )}
@@ -119,19 +108,51 @@ export default function ModManager() {
         {games.map((game) => {
           const active = current?.id === game.id;
           const source = moddable?.get(keyOf(game))?.source;
+          const art = game.customHeroImageUrl ?? game.libraryHeroImageUrl;
           return (
             <button
               key={game.id}
               type="button"
-              className={`mod-manager__cover ${active ? "mod-manager__cover--active" : ""}`}
+              className={`mod-manager__cover ${active ? "mod-manager__cover--active" : ""} ${art ? "mod-manager__cover--art" : ""}`}
               aria-current={active}
-              title={`${game.title} (${t(source === "nexus" ? "source_nexus" : "source_thunderstore")})`}
+              ref={
+                active
+                  ? (el) => el?.scrollIntoView({ block: "nearest" })
+                  : undefined
+              }
               onClick={() => pick(keyOf(game))}
             >
-              <GameCover
-                game={game}
-                fallbackClassName="mod-manager__cover-title"
-              />
+              {art && (
+                <img
+                  className="mod-manager__cover-art"
+                  src={art}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              )}
+              <span
+                className="mod-manager__badge"
+                style={{
+                  background: tintFor(game.title)[0],
+                  color: tintFor(game.title)[1],
+                }}
+                aria-hidden="true"
+              >
+                {game.customIconUrl || game.iconUrl ? (
+                  <img src={game.customIconUrl || game.iconUrl!} alt="" />
+                ) : (
+                  game.title.trim().charAt(0).toUpperCase()
+                )}
+              </span>
+              <span className="mod-manager__game">
+                <span className="mod-manager__game-title">{game.title}</span>
+                <span className="mod-manager__game-source">
+                  {t(
+                    source === "nexus" ? "source_nexus" : "source_thunderstore"
+                  )}
+                </span>
+              </span>
             </button>
           );
         })}

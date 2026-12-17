@@ -10,10 +10,11 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
+  BellIcon,
   PlusIcon,
-  SearchIcon,
   SyncIcon,
   XIcon,
+  GearIcon,
 } from "@primer/octicons-react";
 import { Tooltip } from "react-tooltip";
 import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
@@ -35,6 +36,8 @@ import { buildGameDetailsPath } from "@renderer/helpers";
 import type { GameShop } from "@types";
 import type { SuggestionShop } from "@renderer/hooks/use-search-suggestions";
 import { debounce } from "lodash-es";
+import { SidebarProfile } from "@renderer/components/sidebar/sidebar-profile";
+import { useNotificationCount } from "@renderer/components/nav-dock/use-notification-count";
 
 const pathTitle: Record<string, string> = {
   "/": "home",
@@ -117,6 +120,8 @@ export function Header() {
   const [scanRequestId, setScanRequestId] = useState<string | null>(null);
 
   const { t } = useTranslation("header");
+  const { t: tSidebar } = useTranslation("sidebar");
+  const notificationCount = useNotificationCount();
 
   const [suggestionShop, setSuggestionShop] = useState<SuggestionShop>("steam");
 
@@ -168,11 +173,6 @@ export function Header() {
         y: rect.bottom,
       });
     }
-  };
-
-  const focusInput = () => {
-    setIsFocused(true);
-    inputRef.current?.focus();
   };
 
   const handleFocus = () => {
@@ -368,6 +368,18 @@ export function Header() {
     return () => window.removeEventListener("resize", handleResize);
   }, [isDropdownVisible]);
 
+  // Ctrl+K (Cmd+K on macOS) jumps to search from anywhere, as the hint in the pill says.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   useEffect(() => {
     if (searchParams.get("openScanModal") === "true") {
       setShowScanModal(true);
@@ -384,101 +396,129 @@ export function Header() {
           "header--is-windows": window.electron.platform === "win32",
         })}
       >
-        <section className="header__section header__section--left">
+        {location.key !== "default" && (
           <button
             type="button"
-            className={cn("header__back-button", {
-              "header__back-button--enabled": location.key !== "default",
-            })}
+            className="header__back-button"
             onClick={handleBackButtonClick}
-            disabled={location.key === "default"}
+            aria-label={t("back", { ns: "game_details", defaultValue: "Back" })}
           >
             <ArrowLeftIcon />
           </button>
+        )}
 
-          <h3
-            className={cn("header__title", {
-              "header__title--has-back-button": location.key !== "default",
-            })}
-          >
-            {title}
-          </h3>
-        </section>
+        <div
+          ref={searchContainerRef}
+          className={cn("header__search", {
+            "header__search--focused": isFocused,
+          })}
+        >
+          <input
+            ref={inputRef}
+            type="text"
+            name="search"
+            placeholder={searchesLibrary ? t("search_library") : t("search")}
+            value={localSearchValue}
+            className="header__search-input"
+            onChange={(event) => handleInputChange(event.target.value)}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
 
-        <section className="header__section">
-          {isOnLibraryPage && (
+          {localSearchValue ? (
             <button
               type="button"
-              className="header__action-button header__action-button--outlined"
-              onClick={() => setShowAddGameModal(true)}
-              data-tooltip-id={addCustomGameTooltipId}
-              data-tooltip-content={t("add_custom_game_tooltip", {
-                ns: "sidebar",
-              })}
-              data-tooltip-place="bottom"
-            >
-              <PlusIcon size={16} />
-            </button>
-          )}
-
-          {isOnLibraryPage && isLibraryScanSupported && (
-            <button
-              type="button"
-              className={cn(
-                "header__action-button",
-                "header__action-button--outlined",
-                {
-                  "header__action-button--scanning": isScanning,
-                }
-              )}
-              onClick={() => setShowScanModal(true)}
-              data-tooltip-id={scanButtonTooltipId}
-              data-tooltip-content={t("scan_games_tooltip")}
-              data-tooltip-place="bottom"
-            >
-              <SyncIcon size={16} />
-            </button>
-          )}
-
-          <div
-            ref={searchContainerRef}
-            className={cn("header__search", {
-              "header__search--focused": isFocused,
-            })}
-          >
-            <button
-              type="button"
+              onMouseDown={handleClearSearchMouseDown}
+              onClick={handleClearSearch}
               className="header__action-button"
-              onClick={focusInput}
             >
-              <SearchIcon />
+              <XIcon />
             </button>
+          ) : (
+            <kbd className="header__kbd">
+              {window.electron.platform === "darwin" ? "⌘ K" : "Ctrl K"}
+            </kbd>
+          )}
+        </div>
 
-            <input
-              ref={inputRef}
-              type="text"
-              name="search"
-              placeholder={searchesLibrary ? t("search_library") : t("search")}
-              value={localSearchValue}
-              className="header__search-input"
-              onChange={(event) => handleInputChange(event.target.value)}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
+        {/* The redesign shows no page title; the dock marks the page. Kept for screen readers. */}
+        <h1 className="header__title">{title}</h1>
 
-            {localSearchValue && (
-              <button
-                type="button"
-                onMouseDown={handleClearSearchMouseDown}
-                onClick={handleClearSearch}
-                className="header__action-button"
-              >
-                <XIcon />
-              </button>
+        {isOnLibraryPage && (
+          <button
+            type="button"
+            className="header__action-button header__action-button--outlined"
+            onClick={() => setShowAddGameModal(true)}
+            data-tooltip-id={addCustomGameTooltipId}
+            data-tooltip-content={t("add_custom_game_tooltip", {
+              ns: "sidebar",
+            })}
+            data-tooltip-place="bottom"
+          >
+            <PlusIcon size={16} />
+          </button>
+        )}
+
+        {isOnLibraryPage && isLibraryScanSupported && (
+          <button
+            type="button"
+            className={cn(
+              "header__action-button",
+              "header__action-button--outlined",
+              {
+                "header__action-button--scanning": isScanning,
+              }
             )}
-          </div>
-        </section>
+            onClick={() => setShowScanModal(true)}
+            data-tooltip-id={scanButtonTooltipId}
+            data-tooltip-content={t("scan_games_tooltip")}
+            data-tooltip-place="bottom"
+          >
+            <SyncIcon size={16} />
+          </button>
+        )}
+
+        <span className="header__spacer" />
+
+        <button
+          type="button"
+          className={cn(
+            "header__action-button header__action-button--outlined",
+            {
+              "header__action-button--active":
+                location.pathname.startsWith("/notifications"),
+            }
+          )}
+          onClick={() => navigate("/notifications")}
+          aria-label={
+            notificationCount > 0
+              ? `${tSidebar("notifications")}, ${notificationCount}`
+              : tSidebar("notifications")
+          }
+        >
+          <BellIcon size={18} />
+          {notificationCount > 0 && (
+            <span className="header__dot" aria-hidden="true" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={cn(
+            "header__action-button header__action-button--outlined",
+            {
+              "header__action-button--active":
+                location.pathname.startsWith("/settings"),
+            }
+          )}
+          onClick={() => navigate("/settings")}
+          aria-label={tSidebar("settings")}
+        >
+          <GearIcon size={18} />
+        </button>
+
+        <SidebarProfile />
       </header>
 
       {isOnLibraryPage && (

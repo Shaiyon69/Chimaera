@@ -1,130 +1,590 @@
 @use "../../scss/globals.scss";
 
+// Orion Store: chip toolbar, a featured hero beside a ranked "This week" list, then a card row.
 .home {
-  &__content {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: calc(globals.$spacing-unit * 2);
-    padding: 0;
-    flex: 1;
-    overflow-y: auto;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  padding: 8px 12px 24px;
 
-  &__header {
+  &__toolbar {
     display: flex;
-    gap: globals.$spacing-unit;
-    justify-content: flex-end;
     align-items: center;
-    padding: calc(globals.$spacing-unit * 3);
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
-  &__card-skeleton {
-    width: 100%;
-    aspect-ratio: 460 / 215;
-    box-shadow: 0px 0px 15px 0px #000000;
-    overflow: hidden;
-    border-radius: 4px;
-    transition: all ease 0.2s;
-    z-index: 1;
-
-    &:active {
-      opacity: globals.$active-opacity;
-    }
+  &__separator {
+    width: 1px;
+    height: 28px;
+    background: var(--line);
   }
 
-  &__no-results {
-    height: 100%;
-    display: flex;
+  &__grow {
+    flex: 1;
+  }
+
+  &__round {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--text);
+    display: inline-flex;
     align-items: center;
     justify-content: center;
+    cursor: pointer;
+    transition:
+      background-color 0.18s var(--ease),
+      transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+
+    &:hover:not(:disabled) {
+      background: var(--fill-hover);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.94);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &--tonal {
+      width: 40px;
+      height: 40px;
+      background: var(--accent-container);
+      color: color-mix(in srgb, var(--accent) 50%, #fff);
+
+      &:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--accent-container) 80%, #fff);
+      }
+    }
+  }
+
+  &__chip {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: var(--fill);
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background-color 0.18s var(--ease);
+
+    &:hover {
+      background: var(--fill-hover);
+      color: var(--text);
+    }
+
+    &--on,
+    &--on:hover {
+      background: var(--accent);
+      color: var(--on-accent);
+      font-weight: 600;
+    }
+  }
+
+  &__link {
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 19px;
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill);
+    }
+  }
+
+  &__badges {
+    display: flex;
+    gap: 8px;
+  }
+
+  &__hero-blurb {
+    margin: 0;
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  &__secondary {
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 20px;
+    background: var(--fill-hover);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.18s var(--ease);
+
+    &:hover {
+      filter: brightness(1.2);
+    }
+  }
+
+  &__top {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+  }
+
+  &__hero-column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
     flex-direction: column;
-    gap: 16px;
-    grid-column: 1 / -1;
+    gap: 12px;
   }
 
-  &__title-icon {
+  &__hero {
+    position: relative;
+    height: 340px;
+    border-radius: 20px;
+    overflow: hidden;
+    padding: 24px;
+    display: flex;
+    gap: 32px;
+    background: linear-gradient(120deg, #3f3420, var(--bg-2) 75%);
+
+    &--skeleton {
+      display: block;
+      padding: 0;
+      line-height: 1;
+    }
+  }
+
+  // The game's own wide art, dimmed, stands in for the board's warm gradient.
+  &__hero-backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.28;
+    filter: blur(2px);
+    mask-image: linear-gradient(100deg, #000 20%, transparent 85%);
+    pointer-events: none;
+    animation: home-hero-backdrop 0.9s var(--ease) backwards;
+  }
+
+  // Sized to the 616x353 capsule's own shape so the art is not cropped.
+  &__key-art {
+    position: relative;
+    height: 100%;
+    aspect-ratio: 616 / 353;
     flex-shrink: 0;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #2b2a24;
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+    animation: home-hero-art 0.6s var(--ease) backwards;
+
+    &:hover {
+      transform: scale(1.02);
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
-  &__title {
+  &__hero-body {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 12px;
+    max-width: 620px;
+    padding: 8px 0;
+
+    // Each line rises in just after the art, one beat apart.
+    > * {
+      animation: home-hero-line 0.5s var(--ease) backwards;
+
+      @for $i from 1 through 4 {
+        &:nth-child(#{$i}) {
+          animation-delay: 80ms + $i * 50ms;
+        }
+      }
+    }
+  }
+
+  &__badge {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 13px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    background: var(--fill-hover);
+    color: var(--muted);
+
+    &--gold {
+      background: var(--gold);
+      color: #121212;
+    }
+  }
+
+  &__hero-title {
+    margin: 0;
+    font-size: 36px;
+    line-height: 42px;
+    font-weight: 500;
+    color: #f0d49c;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  &__hero-actions {
+    margin-top: 8px;
     display: flex;
     align-items: center;
-    gap: globals.$spacing-unit;
-    padding: 0 calc(globals.$spacing-unit * 3);
+    gap: 10px;
 
-    h2 {
-      @include globals.section-title;
+    .home__meta {
+      margin-left: 6px;
     }
   }
 
-  &__row {
+  // Gold: the page's one main call to action.
+  &__cta {
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 20px;
+    background: var(--gold);
+    color: #121212;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition:
+      filter 0.18s var(--ease),
+      transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+
+    &:hover {
+      filter: brightness(1.08);
+    }
+
+    &:active {
+      transform: scale(0.97);
+    }
+  }
+
+  &__meta {
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--muted);
+  }
+
+  &__dots {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 14px;
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  &__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--fill-hover);
+    cursor: pointer;
+    transition:
+      width 0.25s var(--ease),
+      background-color 0.25s var(--ease);
+
+    &--on {
+      width: 24px;
+      position: relative;
+      overflow: hidden;
+
+      // Fills over the slide's lifetime, so the next swap is expected.
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--accent);
+        transform-origin: left;
+        animation: home-dot-fill var(--hero-interval, 8s) linear both;
+      }
+    }
+  }
+
+  &__ranked {
+    width: 400px;
+    flex-shrink: 0;
+    height: 340px;
+    padding: 20px 24px;
+    border-radius: 20px;
+    background: var(--bg-2);
     display: flex;
     flex-direction: column;
-    gap: globals.$spacing-unit;
-    padding-bottom: calc(globals.$spacing-unit * 3);
+    gap: 4px;
   }
 
-  &__marquee {
-    overflow: hidden;
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 3%,
-      #000 97%,
-      transparent
-    );
+  &__ranked-skeleton {
+    height: 52px;
+    margin: 4px 0;
+    border-radius: 14px;
   }
 
-  &__marquee-track {
+  &__ranked-row {
     display: flex;
-    width: max-content;
-    animation: home-marquee var(--duration) linear infinite;
-    will-change: transform;
+    align-items: center;
+    gap: 16px;
+    padding: 6px 0;
+  }
 
-    &:hover,
-    &:focus-within {
-      animation-play-state: paused;
+  &__rank {
+    width: 18px;
+    font-family: "Outfit", "Figtree", sans-serif;
+    font-size: 18px;
+    color: var(--faint);
+  }
+
+  &__ranked-game {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover .home__ranked-title {
+      color: var(--accent-text);
     }
   }
 
-  &__marquee-group {
-    display: flex;
-    gap: 20px;
-    // Trailing gap keeps spacing equal at the loop seam.
-    padding-right: 20px;
-  }
-
-  &__marquee-item {
-    width: 320px;
+  &__ranked-icon {
+    width: 48px;
+    height: 48px;
     flex-shrink: 0;
+    border-radius: 30%;
+    overflow: hidden;
+    background: var(--fill-hover);
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
-  &__skeleton-row {
+  &__ranked-text {
+    min-width: 0;
     display: flex;
-    gap: 20px;
+    flex-direction: column;
+  }
+
+  &__ranked-title {
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
     overflow: hidden;
-    padding: 0 calc(globals.$spacing-unit * 3);
+    text-overflow: ellipsis;
+    transition: color 0.18s var(--ease);
+  }
+
+  &__section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__section-title {
+    margin: 0;
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 400;
+    color: var(--text);
+  }
+
+  &__cards {
+    display: grid;
+    @include globals.stagger-in;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  // Wide game art on top, name and sources in a tinted strip below.
+  // Two rows that fit under the hero on one screen.
+  &__card {
+    height: clamp(150px, calc((100vh - 640px) / 2), 236px);
+    padding: 0;
+    border-radius: 18px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      filter 0.18s var(--ease),
+      transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+
+    &:hover {
+      filter: brightness(1.12);
+    }
+
+    &:hover .home__card-media img {
+      transform: scale(1.04);
+    }
+
+    &:active {
+      transform: scale(0.98);
+    }
+
+    &--skeleton {
+      display: block;
+      line-height: 1;
+    }
+  }
+
+  &__card-media {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: rgb(0 0 0 / 0.25);
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.3s var(--ease);
+    }
+  }
+
+  &__card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 16px 14px;
+  }
+
+  &__card-title {
+    max-width: 100%;
+    font-family: "Outfit", "Figtree", sans-serif;
+    font-size: 17px;
+    line-height: 22px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__card-meta {
+    font-size: 13px;
+    line-height: 18px;
+    opacity: 0.85;
+  }
+
+  @media (max-width: 1500px) {
+    &__key-art {
+      width: 360px;
+      height: auto;
+      align-self: center;
+    }
+  }
+
+  @media (max-width: 1100px) {
+    &__top {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    &__ranked {
+      width: auto;
+      height: auto;
+    }
+
+    &__cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    // Keep two rows in the narrower grid.
+    &__card:nth-child(n + 7) {
+      display: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    &__marquee {
-      overflow-x: auto;
-    }
-
-    &__marquee-track {
-      animation: none;
-    }
-
-    &__marquee-group:nth-child(2) {
-      display: none;
+    &__round,
+    &__key-art,
+    &__cta,
+    &__card,
+    &__dot {
+      transition: none;
     }
   }
 }
 
-@keyframes home-marquee {
-  to {
-    transform: translateX(-50%);
+@keyframes home-hero-backdrop {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes home-hero-art {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.97);
+  }
+}
+
+@keyframes home-hero-line {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes home-dot-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home__hero-backdrop,
+  .home__key-art,
+  .home__hero-body > *,
+  .home__dot--on::after {
+    animation: none;
   }
 }

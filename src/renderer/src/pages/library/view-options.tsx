@@ -1,15 +1,23 @@
-import { AppsIcon, RowsIcon, SquareIcon } from "@primer/octicons-react";
-import { Grid3x3 } from "lucide-react";
+import { Check, LayoutDashboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import "./view-options.scss";
+import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 
-export type ViewMode = "mini" | "grid" | "compact" | "large";
+export type ViewMode = "list" | "mini" | "grid" | "compact" | "large";
+
+export const VIEW_MODES: ViewMode[] = [
+  "list",
+  "mini",
+  "compact",
+  "grid",
+  "large",
+];
 
 interface ViewOptionsProps {
   viewMode: ViewMode;
   onViewModeChange: (viewMode: ViewMode) => void;
 }
 
+// Orion toolbar: one round button that opens the layout choices.
 export function ViewOptions({
   viewMode,
   onViewModeChange,
@@ -17,37 +25,23 @@ export function ViewOptions({
   const { t } = useTranslation("library");
 
   return (
-    <div className="library-view-options__container">
-      <div className="library-view-options__options">
-        <button
-          className={`library-view-options__option ${viewMode === "mini" ? "active" : ""}`}
-          onClick={() => onViewModeChange("mini")}
-          title={t("mini_view")}
-        >
-          <Grid3x3 size={16} />
-        </button>
-        <button
-          className={`library-view-options__option ${viewMode === "compact" ? "active" : ""}`}
-          onClick={() => onViewModeChange("compact")}
-          title={t("compact_view")}
-        >
-          <SquareIcon size={16} />
-        </button>
-        <button
-          className={`library-view-options__option ${viewMode === "grid" ? "active" : ""}`}
-          onClick={() => onViewModeChange("grid")}
-          title={t("grid_view")}
-        >
-          <AppsIcon size={16} />
-        </button>
-        <button
-          className={`library-view-options__option ${viewMode === "large" ? "active" : ""}`}
-          onClick={() => onViewModeChange("large")}
-          title={t("large_view")}
-        >
-          <RowsIcon size={16} />
-        </button>
-      </div>
-    </div>
+    <DropdownMenu
+      title={t("change_view")}
+      align="start"
+      items={VIEW_MODES.map((mode) => ({
+        label: t(`${mode}_view`),
+        icon: mode === viewMode ? <Check size={16} /> : <span />,
+        onClick: () => onViewModeChange(mode),
+      }))}
+    >
+      <button
+        type="button"
+        className="library__round"
+        aria-label={t("change_view")}
+        title={t("change_view")}
+      >
+        <LayoutDashboard size={20} aria-hidden="true" />
+      </button>
+    </DropdownMenu>
   );
 }

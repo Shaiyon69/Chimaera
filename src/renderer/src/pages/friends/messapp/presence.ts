@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAppSelector } from "@renderer/hooks";
 import { useSessionStart, type PresenceLines } from "@renderer/rich-presence";
 import { cachedImage } from "@shared";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { messapp } from "./client";
 import {
@@ -21,6 +22,54 @@ const SHARE_EVENT = "messapp:share-playing-changed";
 // shortcut: channels are public, so any signed-in user can join one by name; fine for
 // "playing" data, move to private channels with RLS on realtime.messages if that changes.
 const channelName = (userId: string) => `chimaera-presence-${userId}`;
+
+type SharedChannel = {
+  channel: RealtimeChannel;
+  refs: number;
+  subscribed: boolean;
+  onSync: Set<() => void>;
+  onSubscribed: Set<() => void>;
+};
+
+// One channel per topic, shared by every hook that needs it. messapp.channel() returns the
+// existing channel for a topic, and removeChannel() is async, so a second hook (Home and the
+// Friends page, your own broadcast, a StrictMode remount) would add presence callbacks to a
+// channel that is already subscribed, which throws.
+const shared = new Map<string, SharedChannel>();
+
+const joinPresence = (userId: string) => {
+  let entry = shared.get(userId);
+  if (!entry) {
+    const created: SharedChannel = {
+      channel: messapp.channel(channelName(userId)),
+      refs: 0,
+      subscribed: false,
+      onSync: new Set(),
+      onSubscribed: new Set(),
+    };
+    created.channel
+      .on("presence", { event: "sync" }, () =>
+        created.onSync.forEach((listener) => listener())
+      )
+      .subscribe((status) => {
+        created.subscribed = status === "SUBSCRIBED";
+        if (created.subscribed) {
+          created.onSubscribed.forEach((listener) => listener());
+        }
+      });
+    shared.set(userId, created);
+    entry = created;
+  }
+  entry.refs += 1;
+  return entry;
+};
+
+const leavePresence = (userId: string, entry: SharedChannel) => {
+  entry.refs -= 1;
+  if (entry.refs > 0) return;
+  shared.delete(userId);
+  void messapp.removeChannel(entry.channel);
+};
 
 export const getSharePlaying = () => {
   try {
@@ -119,14 +168,14 @@ export function usePresenceBroadcast(
       playingKey ? (JSON.parse(playingKey) as PlayingNow) : null,
       share
     );
-    const channel = messapp.channel(channelName(userId));
-
-    channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") void channel.track(payload);
-    });
+    const entry = joinPresence(userId);
+    const track = () => void entry.channel.track(payload);
+    entry.onSubscribed.add(track);
+    if (entry.subscribed) track();
 
     return () => {
-      void messapp.removeChannel(channel);
+      entry.onSubscribed.delete(track);
+      leavePresence(userId, entry);
     };
   }, [userId, playingKey, share]);
 }
@@ -141,26 +190,28 @@ export function usePresence(friendIds: string[]) {
   useEffect(() => {
     if (!idsKey) return;
 
-    const channels = idsKey.split(",").map((id) => {
-      const channel = messapp.channel(channelName(id));
-
-      channel
-        .on("presence", { event: "sync" }, () => {
-          const entries = Object.values(channel.presenceState()).flat();
-          setPresence((prev) =>
-            new Map(prev).set(
-              id,
-              toFriendPresence(entries as Partial<PresencePayload>[])
-            )
-          );
-        })
-        .subscribe();
-
-      return channel;
+    const joined = idsKey.split(",").map((id) => {
+      const entry = joinPresence(id);
+      const sync = () => {
+        const entries = Object.values(entry.channel.presenceState()).flat();
+        setPresence((prev) =>
+          new Map(prev).set(
+            id,
+            toFriendPresence(entries as Partial<PresencePayload>[])
+          )
+        );
+      };
+      entry.onSync.add(sync);
+      // A channel another hook already joined won't sync again until something changes.
+      if (entry.subscribed) sync();
+      return { id, entry, sync };
     });
 
     return () => {
-      channels.forEach((channel) => void messapp.removeChannel(channel));
+      joined.forEach(({ id, entry, sync }) => {
+        entry.onSync.delete(sync);
+        leavePresence(id, entry);
+      });
       setPresence(new Map());
     };
   }, [idsKey]);

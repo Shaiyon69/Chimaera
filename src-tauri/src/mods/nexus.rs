@@ -101,24 +101,39 @@ pub async fn graphql(query: &str, variables: Value) -> Result<Value, String> {
     Ok(body["data"].clone())
 }
 
-/// Every Nexus game `{id, domainName, name, modCount}`, cached for a day; a stale copy is used offline.
+static GAMES: std::sync::Mutex<Option<Vec<Value>>> = std::sync::Mutex::new(None);
+static GAMES_REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Nexus games with mods, refreshed daily. A stale copy answers at once and is refreshed in the
+/// background: the full list is ~75 pages, too slow to wait on when opening the Mods page.
 pub async fn games(cache_dir: &Path) -> Result<Vec<Value>, String> {
     let file = cache_dir.join("games.json");
-    let cached = || std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok());
+    let memory = GAMES.lock().unwrap().clone();
+    let cached = memory.or_else(|| {
+        let list: Vec<Value> = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+        *GAMES.lock().unwrap() = Some(list.clone());
+        Some(list)
+    });
+    let Some(list) = cached else { return refresh_games(cache_dir).await };
     let fresh = std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age < GAMES_TTL));
-    if fresh {
-        if let Some(list) = cached() {
-            return Ok(list);
-        }
+    if !fresh && !GAMES_REFRESHING.swap(true, Ordering::SeqCst) {
+        let dir = cache_dir.to_path_buf();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = refresh_games(&dir).await {
+                eprintln!("[mods] Nexus games refresh failed, using the cached copy: {error}");
+            }
+            GAMES_REFRESHING.store(false, Ordering::SeqCst);
+        });
     }
-    match fetch_games().await {
-        Ok(list) => {
-            let _ = std::fs::create_dir_all(cache_dir);
-            let _ = std::fs::write(&file, serde_json::to_string(&list).unwrap_or_default());
-            Ok(list)
-        }
-        Err(error) => cached().ok_or(error),
-    }
+    Ok(list)
+}
+
+async fn refresh_games(cache_dir: &Path) -> Result<Vec<Value>, String> {
+    let list = fetch_games().await?;
+    let _ = std::fs::create_dir_all(cache_dir);
+    let _ = std::fs::write(cache_dir.join("games.json"), serde_json::to_string(&list).unwrap_or_default());
+    *GAMES.lock().unwrap() = Some(list.clone());
+    Ok(list)
 }
 
 const GAMES_QUERY: &str = "query($count:Int,$offset:Int){ games(count:$count, offset:$offset){ totalCount nodes{ id domainName name modCount } } }";
@@ -321,7 +336,24 @@ fn without_edition(title: &str) -> Option<&str> {
 /// each as is, then without an edition suffix. The part before a colon is never tried: that
 /// would make `Half-Life 2: Deathmatch` match Half-Life 2.
 pub fn match_game<'a>(games: &'a [Value], title: &str) -> Option<&'a Value> {
-    let by_name = |n: &str| games.iter().find(|g| g["name"].as_str().is_some_and(|name| normalize(name) == n));
+    match_indexed(&name_index(games), title)
+}
+
+/// Normalized name to game; the first of a name wins, as in a linear scan. Build it once when
+/// matching many titles: normalizing ~6000 names per lookup made the Mods page take ~1 s.
+pub fn name_index(games: &[Value]) -> HashMap<String, &Value> {
+    let mut index = HashMap::with_capacity(games.len());
+    for game in games {
+        if let Some(name) = game["name"].as_str() {
+            index.entry(normalize(name)).or_insert(game);
+        }
+    }
+    index
+}
+
+/// `match_game` against a prebuilt `name_index`.
+pub fn match_indexed<'a>(index: &HashMap<String, &'a Value>, title: &str) -> Option<&'a Value> {
+    let by_name = |n: &str| index.get(n).copied();
     let candidates = [Some(title), without_edition(title), title.split_once(':').map(|(_, sub)| sub)];
     candidates.into_iter().flatten().map(normalize).filter(|n| !n.is_empty()).find_map(|n| {
         by_name(&n).or_else(|| SUFFIXES.iter().find_map(|s| n.strip_suffix(s).filter(|t| !t.is_empty()).and_then(by_name)))

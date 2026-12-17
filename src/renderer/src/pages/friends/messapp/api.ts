@@ -7,7 +7,8 @@ import { unwrapPrivateKey } from "./crypto";
 import { createKeyring, type DmKeyring } from "./dm-crypto";
 import type { DmMember } from "./recency";
 import { pairRooms } from "./dm-rooms-core";
-import { parseMessageInsert } from "./realtime-core";
+import { parseMessageChange, parseMessageInsert } from "./realtime-core";
+import type { MessageReaction } from "./reactions-core";
 
 export interface MessappProfile {
   id: string;
@@ -41,12 +42,17 @@ export interface DmMessage {
   created_at: string;
   is_spoiler: boolean;
   origin: string;
+  is_edited: boolean | null;
+  reply_to_message_id: string | null;
+  /** Absent on a row that was just inserted: nobody can have reacted yet. */
+  message_reactions?: MessageReaction[];
 }
 
 /** Chimaera's own slice of a DM; MESSAPP tags what it sends as 'messapp'. */
 export const ORIGIN = "chimaera";
 const MESSAGE_COLUMNS =
-  "id, profile_id, content, created_at, is_spoiler, origin";
+  "id, profile_id, content, created_at, is_spoiler, origin, is_edited, reply_to_message_id";
+const MESSAGE_WITH_REACTIONS = `${MESSAGE_COLUMNS}, message_reactions(profile_id, emoji)`;
 
 const PROFILE_COLUMNS = "id, username, unique_tag, public_key";
 
@@ -173,7 +179,7 @@ export const MESSAGE_PAGE_SIZE = 100;
 export const fetchMessages = async (roomId: string, before?: string) => {
   let query = messapp
     .from("messages")
-    .select(MESSAGE_COLUMNS)
+    .select(MESSAGE_WITH_REACTIONS)
     .eq("dm_room_id", roomId)
     .eq("origin", ORIGIN)
     .eq("is_deleted", false);
@@ -192,7 +198,8 @@ export const sendMessage = async (
   myId: string,
   roomId: string,
   content: string,
-  isSpoiler = false
+  isSpoiler = false,
+  replyToId: string | null = null
 ) =>
   orThrow<DmMessage>(
     await messapp
@@ -204,10 +211,62 @@ export const sendMessage = async (
         is_encrypted: true,
         is_spoiler: isSpoiler,
         origin: ORIGIN,
+        reply_to_message_id: replyToId,
       })
       .select(MESSAGE_COLUMNS)
       .single()
   );
+
+/* RLS lets only the author edit or delete. A row it refuses comes back as no
+   rows rather than an error, so both calls check that something changed. */
+const changedOrThrow = (rows: { id: string }[]) => {
+  if (!rows.length) throw new Error("Message was not changed");
+};
+
+export const updateMessage = async (id: string, content: string) =>
+  changedOrThrow(
+    orThrow<{ id: string }[]>(
+      await messapp
+        .from("messages")
+        .update({
+          content,
+          is_encrypted: true,
+          is_edited: true,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .select("id")
+    )
+  );
+
+/** Removes the message for everyone; its attachment rows and reactions go with it. */
+export const deleteMessage = async (id: string) =>
+  changedOrThrow(
+    orThrow<{ id: string }[]>(
+      await messapp.from("messages").delete().eq("id", id).select("id")
+    )
+  );
+
+/** Sets my one reaction on a message, or clears it with null. */
+export const setReaction = async (
+  myId: string,
+  messageId: string,
+  emoji: string | null
+) => {
+  // Replaced by delete and insert, as MESSAPP does: there is no update policy on reactions.
+  orThrow(
+    await messapp
+      .from("message_reactions")
+      .delete()
+      .match({ message_id: messageId, profile_id: myId })
+  );
+  if (!emoji) return;
+  orThrow(
+    await messapp
+      .from("message_reactions")
+      .insert({ message_id: messageId, profile_id: myId, emoji })
+  );
+};
 
 /** Rooms the signed-in user belongs to, with every member; RLS hides other people's rooms. */
 export const fetchDmMembers = async () => {
@@ -237,11 +296,11 @@ export const fetchLastMessage = async (roomId: string) =>
   )[0] ?? null;
 
 /** One Chimaera message by id, or null when it is another app's, deleted, or hidden by RLS. */
-const fetchMessageById = async (id: string) =>
+export const fetchMessageById = async (id: string) =>
   orThrow<(DmMessage & { dm_room_id: string })[]>(
     await messapp
       .from("messages")
-      .select(`${MESSAGE_COLUMNS}, dm_room_id`)
+      .select(`${MESSAGE_WITH_REACTIONS}, dm_room_id`)
       .eq("id", id)
       .eq("origin", ORIGIN)
       .eq("is_deleted", false)
@@ -267,13 +326,24 @@ export const subscribeToRoom = (
   roomId: string,
   onMessage: (message: DmMessage) => void,
   onStatus: (connected: boolean) => void,
-  onTyping: (userId: string) => void
+  onTyping: (userId: string) => void,
+  /** An edit or a reaction (`deleted` false, refetch it), or a delete. */
+  onChange: (id: string, deleted: boolean) => void
 ) => {
   let typingReady = false;
 
   const messages = messapp
     .channel(`room:${roomId}`, { config: { private: true } })
     .on("broadcast", { event: "messages" }, onInsert(onMessage))
+    .on("broadcast", { event: "messages" }, ({ payload }) => {
+      const change = parseMessageChange(payload);
+      if (change) onChange(change.id, change.deleted);
+    })
+    .on("broadcast", { event: "message_reactions" }, ({ payload }) => {
+      if (typeof payload?.message_id === "string") {
+        onChange(payload.message_id, false);
+      }
+    })
     .subscribe((status) => onStatus(status === "SUBSCRIBED"));
 
   // Typing stays on its own channel so MESSAPP's room topic never sees it; nothing is stored.

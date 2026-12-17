@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tintFor } from "@renderer/pages/library/library-game-row";
 import { useTranslation } from "react-i18next";
 import {
   AlertIcon,
@@ -32,7 +33,6 @@ import type {
 } from "@types";
 import {
   Button,
-  CheckboxField,
   ConfirmationModal,
   SelectField,
   TextField,
@@ -303,36 +303,40 @@ export function ModsPanel({
     let cancelled = false;
     const id = ++searchId.current;
     setSearching(true);
-    const timer = setTimeout(() => {
-      window.electron
-        .searchMods(shop, objectId, {
-          query,
-          sort,
-          categories,
-          deprecated: false,
-          offset: 0,
-          limit: PAGE_SIZE,
-        })
-        .then((response) => {
-          if (cancelled || id !== searchId.current) return;
-          setSearch(response);
-          setSearchFor(objectId);
-          // The search downloaded the list the overview was missing; refresh update info quietly.
-          if (pendingRef.current) {
-            pendingRef.current = false;
-            window.electron
-              .getModOverview(shop, objectId)
-              .then(setOverview)
-              .catch((error) =>
-                logger.warn("Mod overview refresh failed", error)
-              );
-          }
-        })
-        .catch((error) => logger.warn("Mod search failed", error))
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
-    }, SEARCH_DELAY_MS);
+    const timer = setTimeout(
+      () => {
+        window.electron
+          .searchMods(shop, objectId, {
+            query,
+            sort,
+            categories,
+            deprecated: false,
+            offset: 0,
+            limit: PAGE_SIZE,
+          })
+          .then((response) => {
+            if (cancelled || id !== searchId.current) return;
+            setSearch(response);
+            setSearchFor(objectId);
+            // The search downloaded the list the overview was missing; refresh update info quietly.
+            if (pendingRef.current) {
+              pendingRef.current = false;
+              window.electron
+                .getModOverview(shop, objectId)
+                .then(setOverview)
+                .catch((error) =>
+                  logger.warn("Mod overview refresh failed", error)
+                );
+            }
+          })
+          .catch((error) => logger.warn("Mod search failed", error))
+          .finally(() => {
+            if (!cancelled) setSearching(false);
+          });
+        // Only typing needs the debounce; opening a game or changing a filter searches at once.
+      },
+      query ? SEARCH_DELAY_MS : 0
+    );
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -621,11 +625,14 @@ export function ModsPanel({
         >
           <ArrowDownIcon />
         </button>
-        <CheckboxField
-          label={t("enabled")}
-          checked={mod.enabled}
+        <button
+          type="button"
+          role="switch"
+          className="mods-panel__switch"
+          aria-checked={mod.enabled}
+          aria-label={`${t("enabled")}: ${pretty(mod.name, mod.id)}`}
           disabled={disabled}
-          onChange={() =>
+          onClick={() =>
             run("toggle", () =>
               window.electron.setModEnabled(
                 shop,
@@ -635,7 +642,9 @@ export function ModsPanel({
               )
             )
           }
-        />
+        >
+          <span className="mods-panel__switch-knob" />
+        </button>
         <button
           type="button"
           className="mods-panel__icon-button"
@@ -782,6 +791,17 @@ export function ModsPanel({
     <div className={`mods-panel ${switching ? "mods-panel--switching" : ""}`}>
       <section className="mods-panel__card mods-panel__bar">
         <HeroBackdrop url={hero} />
+        <span
+          className="mods-panel__badge"
+          style={{ background: tintFor(title)[0], color: tintFor(title)[1] }}
+          aria-hidden="true"
+        >
+          {game.customIconUrl || game.iconUrl ? (
+            <img src={game.customIconUrl || game.iconUrl!} alt="" />
+          ) : (
+            title.trim().charAt(0).toUpperCase()
+          )}
+        </span>
         <h2 className="mods-panel__game-title">{title}</h2>
         <div
           className={`mods-panel__status mods-panel__status--${overview.status}`}
@@ -895,6 +915,7 @@ export function ModsPanel({
             </Button>
           ) : (
             <Button
+              className="mods-panel__play"
               disabled={!canPlay || disabled}
               title={canPlay ? undefined : t("no_game_folder")}
               onClick={handlePlayGame}

@@ -8,7 +8,7 @@ export interface LastMessage {
   mine: boolean;
   /** Decrypted text; "" for an image, null when this device can't read it. */
   text: string | null;
-  /** From the order remembered last session: sorts the list, shows no preview. */
+  /** Sorts the list but shows no preview: remembered from last session, or hidden on this device. */
   cached?: boolean;
 }
 

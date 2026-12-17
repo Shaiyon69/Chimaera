@@ -28,6 +28,7 @@ import {
 import { LockedProfile } from "./locked-profile";
 import { ReportProfile } from "../report-profile/report-profile";
 import { RecentGamesBox } from "./recent-games-box";
+import { ProfileFriendsCard, ProfileRecentlyPlayed } from "./profile-overview";
 import { ProfileTabs, type ProfileTabType } from "./profile-tabs";
 import { LibraryTab } from "./library-tab";
 import { AchievementsTab } from "./achievements-tab";
@@ -262,6 +263,14 @@ export function ProfileContent() {
     return userProfile?.relation?.status === "ACCEPTED";
   }, [userProfile]);
 
+  const showOverview =
+    Boolean(userProfile) &&
+    (isMe ||
+      !(
+        userProfile?.profileVisibility === "PRIVATE" ||
+        (userProfile?.profileVisibility === "FRIENDS" && !usersAreFriends)
+      ));
+
   const content = (() => {
     if (!userProfile) return null;
 
@@ -337,7 +346,15 @@ export function ProfileContent() {
 
   return (
     <div>
-      <ProfileHero />
+      <div className="profile-content__overview">
+        <div className="profile-content__overview-main">
+          <ProfileHero />
+          {showOverview && (
+            <ProfileRecentlyPlayed onSeeAll={() => setActiveTab("activity")} />
+          )}
+        </div>
+        {showOverview && <ProfileFriendsCard />}
+      </div>
 
       {content}
 

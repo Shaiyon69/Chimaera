@@ -19,6 +19,8 @@ interface DropdownMenuProps {
   align?: "start" | "center" | "end";
   alignOffset?: number;
   collisionPadding?: number;
+  /** Runs once the menu has closed; prevent the event to send focus elsewhere than the trigger. */
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 export function DropdownMenu({
@@ -31,6 +33,7 @@ export function DropdownMenu({
   align = "center",
   alignOffset = 0,
   collisionPadding = 16,
+  onCloseAutoFocus,
 }: Readonly<DropdownMenuProps>) {
   return (
     <DropdownMenuPrimitive.Root>
@@ -46,6 +49,7 @@ export function DropdownMenu({
           align={align}
           alignOffset={alignOffset}
           collisionPadding={collisionPadding}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="dropdown-menu__content"
         >
           {title && (

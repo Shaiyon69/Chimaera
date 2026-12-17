@@ -18,6 +18,7 @@ import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
 import { useUnreadPeers } from "./messapp/unread";
 import type { FriendsStatus } from "./messapp/use-messapp";
+import { tintFor } from "../library/library-game-row";
 
 interface FriendsListProps {
   userId: string;
@@ -53,7 +54,11 @@ function PersonLabel({
     : undefined;
   // What they play leads; an unread message still wins so it is never missed.
   const subline =
-    (unread ? preview : undefined) ?? playing ?? preview ?? profile.status_text;
+    (unread ? preview : undefined) ??
+    playing ??
+    preview ??
+    profile.status_text ??
+    (presence ? t(presence.online ? "online" : "offline") : undefined);
 
   return (
     <>
@@ -61,7 +66,19 @@ function PersonLabel({
       <span
         className={`friends__avatar${isPlaying ? " friends__avatar--playing" : ""}`}
       >
-        <Avatar size={32} src={profile.avatar_url} alt="" />
+        {profile.avatar_url ? (
+          <Avatar size={44} src={profile.avatar_url} alt="" />
+        ) : (
+          <span
+            className="friends__letter"
+            style={{
+              background: tintFor(shownName(profile))[0],
+              color: tintFor(shownName(profile))[1],
+            }}
+          >
+            {shownName(profile).trim().charAt(0).toUpperCase()}
+          </span>
+        )}
         {presence?.online && !isPlaying && (
           <span className="friends__online" title={t("online")} />
         )}

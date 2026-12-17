@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 import { Button, TextField } from "@renderer/components";
-import { useUserDetails } from "@renderer/hooks";
+import { useLibrary, useUserDetails } from "@renderer/hooks";
+import { tintFor } from "../library/library-game-row";
 import { signIn, signUp } from "./messapp/api";
 import { classifyAuthError } from "./messapp/errors";
 import { useMessappUserId } from "./messapp/use-messapp";
 import "./friends.scss";
+import "./sign-in.scss";
 
 type AuthMode = "sign_in" | "sign_up";
 
@@ -75,6 +77,9 @@ function AuthForm() {
 
   return (
     <form className="friends__sign-in" onSubmit={submit}>
+      <span className="sign-in__logo" aria-hidden="true">
+        C
+      </span>
       <h2 className="friends__title">
         {t(isSignUp ? "sign_up_title" : "sign_in_title")}
       </h2>
@@ -111,6 +116,7 @@ function AuthForm() {
       />
       <Button
         type="submit"
+        className="sign-in__submit"
         disabled={busy || !email || !password || (isSignUp && !username.trim())}
       >
         {busy
@@ -132,6 +138,42 @@ function AuthForm() {
   );
 }
 
+/** Scattered badges of the games played last, so the art is the user's own library. */
+function SignInArt() {
+  const { t } = useTranslation("messapp");
+  const { library } = useLibrary();
+  const titles = [...library]
+    .filter((game) => !game.isDeleted)
+    .sort(
+      (a, b) =>
+        new Date(b.lastTimePlayed ?? 0).getTime() -
+        new Date(a.lastTimePlayed ?? 0).getTime()
+    )
+    .slice(0, 6)
+    .map((game) => game.title);
+
+  return (
+    <aside className="sign-in__art">
+      <div className="sign-in__badges" aria-hidden="true">
+        {titles.map((title) => {
+          const [bg, fg] = tintFor(title);
+          return (
+            <span
+              key={title}
+              className="sign-in__badge"
+              style={{ background: bg, color: fg }}
+            >
+              {title.charAt(0).toUpperCase()}
+            </span>
+          );
+        })}
+      </div>
+      <h1 className="sign-in__tagline">{t("sign_in_tagline")}</h1>
+      <p className="sign-in__tagline-body">{t("sign_in_tagline_body")}</p>
+    </aside>
+  );
+}
+
 /** The MESSAPP sign-in, opened from the profile button; leaves for the profile once signed in. */
 export default function SignIn() {
   const navigate = useNavigate();
@@ -145,5 +187,12 @@ export default function SignIn() {
       });
   }, [userId, userDetails, navigate]);
 
-  return <AuthForm />;
+  return (
+    <div className="sign-in">
+      <SignInArt />
+      <div className="sign-in__form">
+        <AuthForm />
+      </div>
+    </div>
+  );
 }

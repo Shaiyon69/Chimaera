@@ -46,6 +46,8 @@ impl Store {
     fn init(conn: Connection) -> rusqlite::Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             -- WAL keeps the db consistent at NORMAL; skips an fsync per write.
+             PRAGMA synchronous = NORMAL;
              CREATE TABLE IF NOT EXISTS kv (
                sublevel TEXT NOT NULL,
                key TEXT NOT NULL,

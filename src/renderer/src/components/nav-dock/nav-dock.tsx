@@ -17,9 +17,6 @@ import { useUserDetails } from "@renderer/hooks";
 import { useDmInbox } from "@renderer/pages/friends/messapp/use-dm-inbox";
 import { useUnreadPeers } from "@renderer/pages/friends/messapp/unread";
 import { routes } from "../sidebar/routes";
-import { SidebarProfile } from "../sidebar/sidebar-profile";
-import { BellIcon, GearIcon } from "@primer/octicons-react";
-import { useNotificationCount } from "./use-notification-count";
 import "./nav-dock.scss";
 
 // Movement past this many pixels turns a press into a drag; a smaller wobble stays a click.
@@ -35,7 +32,6 @@ export function NavDock() {
   const { t: tMessapp } = useTranslation("messapp");
   const { userDetails } = useUserDetails();
   const hasUnread = useUnreadPeers().size > 0;
-  const notificationCount = useNotificationCount();
 
   const dockRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -171,7 +167,9 @@ export function NavDock() {
       data-tooltip-id={tooltipId}
       data-tooltip-content={label}
       className={cn("nav-dock__button", {
-        "nav-dock__button--active": shownPath === path,
+        // Only the real page grows: growing the previewed one mid-drag shifts the items
+        // under the pointer and makes the dock jump.
+        "nav-dock__button--active": location.pathname === path,
       })}
       onClick={() => {
         if (suppressClick.current) {
@@ -212,7 +210,6 @@ export function NavDock() {
             : { opacity: 0 }
         }
       />
-      <SidebarProfile />
       {routes
         .filter(({ requiresAuth }) => !requiresAuth || userDetails)
         .map(({ nameKey, path, render, tint }) =>
@@ -230,19 +227,6 @@ export function NavDock() {
             )
           )
         )}
-      <span className="nav-dock__divider" aria-hidden="true" />
-      {dockButton(
-        "/notifications",
-        t("notifications"),
-        <BellIcon />,
-        "#e5676f",
-        notificationCount > 0 && (
-          <span className="nav-dock__count">
-            {notificationCount > 99 ? "99+" : notificationCount}
-          </span>
-        )
-      )}
-      {dockButton("/settings", t("settings"), <GearIcon />, "#9fb3c8")}
       <Tooltip id={tooltipId} place="right" hidden={isDragging} />
     </nav>
   );

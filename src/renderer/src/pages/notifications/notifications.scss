@@ -133,3 +133,101 @@
     padding-bottom: calc(globals.$spacing-unit * 3);
   }
 }
+
+// Orion: count chips, quiet text actions, cards grouped by day.
+.notifications {
+  max-width: 920px;
+  padding: 16px 24px 24px;
+
+  &__filter-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  &__tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 12px;
+    background: #2a2a2a;
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+
+    &:hover {
+      background: #333438;
+    }
+
+    &--active,
+    &--active:hover {
+      background: #adc6ff;
+      color: #121212;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
+  }
+
+  &__tab-badge {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 400;
+    opacity: 0.7;
+  }
+
+  &__action {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: #adc6ff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: #1b1c1f;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    &--quiet {
+      color: var(--muted);
+    }
+  }
+
+  &__list {
+    gap: 24px;
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  &__group-title {
+    margin: 0 0 2px 4px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+  }
+}

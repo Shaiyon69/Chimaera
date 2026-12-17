@@ -27,14 +27,11 @@ import {
   SyncIcon,
   ZapIcon,
 } from "@primer/octicons-react";
+import { CirclePlus, Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { removeDiacritics } from "@shared";
 import { GameCollection, LibraryGame } from "@types";
-import {
-  Button,
-  CreateCollectionModal,
-  GameContextMenu,
-} from "@renderer/components";
+import { CreateCollectionModal, GameContextMenu } from "@renderer/components";
 import { useCollectionContextMenu } from "@renderer/context";
 import {
   getGameCollectionIds,
@@ -46,10 +43,13 @@ import { GraphicsBulkModal } from "./graphics-bulk-modal";
 import { ImportLauncherGamesModal } from "./import-launcher-games-modal";
 import { LibraryGameCard } from "./library-game-card";
 import { LibraryGameCardLarge } from "./library-game-card-large";
-import { ViewOptions, ViewMode } from "./view-options";
+import { ViewOptions, ViewMode, VIEW_MODES } from "./view-options";
+import { LibraryGameRow } from "./library-game-row";
+import { LibraryContinueCard } from "./library-continue-card";
+import { LibraryRecentGames } from "./library-recent-games";
+import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
 import { FilterOptions, SortOption } from "./filter-options";
-import { CategoryFilter, LibraryCategory } from "./category-filter";
-import { InstalledFilter } from "./installed-filter";
+import type { LibraryCategory } from "./category-filter";
 import { PlatformFilter } from "./platform-filter";
 import { GenreFilter } from "./genre-filter";
 import { SourceFilter } from "./source-filter";
@@ -80,6 +80,8 @@ const EMPTY_HIDDEN_GAMES: LibraryGame[] = [];
 const GAP = 16;
 const LARGE_CARD_ESTIMATED_HEIGHT = 300;
 const FALLBACK_ITEM_WIDTH = 150;
+const LIST_ROW_HEIGHT = 81;
+const VIEW_MODE_STORAGE_KEY = "library-view";
 
 const COLUMN_BREAKPOINTS = [3000, 2600, 2000, 1300, 900] as const;
 const COLUMNS: Record<"mini" | "grid" | "compact", readonly number[]> = {
@@ -89,6 +91,7 @@ const COLUMNS: Record<"mini" | "grid" | "compact", readonly number[]> = {
 };
 
 const getColumnsCount = (width: number, mode: ViewMode): number => {
+  if (mode === "list") return 1;
   if (mode === "large") return width >= 900 ? 2 : 1;
   const idx = COLUMN_BREAKPOINTS.findIndex((bp) => width >= bp);
   return COLUMNS[mode][idx === -1 ? COLUMN_BREAKPOINTS.length : idx];
@@ -180,10 +183,14 @@ export default function Library() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { openCollectionContextMenu } = useCollectionContextMenu();
 
+  // New key: everyone lands on the Orion list once, then their pick sticks.
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const savedViewMode = localStorage.getItem("library-view-mode");
-    return (savedViewMode as ViewMode) || "compact";
+    const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY) as ViewMode;
+    return VIEW_MODES.includes(saved) ? saved : "list";
   });
+  const isListView = viewMode === "list";
+  const isListViewRef = useRef(isListView);
+  isListViewRef.current = isListView;
   const [sortBy, setSortBy] = useState<SortOption>(() => {
     const savedSortBy = localStorage.getItem("library-sort-by");
     if (savedSortBy && SORT_OPTIONS.includes(savedSortBy as SortOption)) {
@@ -201,6 +208,7 @@ export default function Library() {
   const [showGraphicsBulk, setShowGraphicsBulk] = useState(false);
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
+  const [showAddGame, setShowAddGame] = useState(false);
 
   const [storedFilters] = useState(() =>
     readStoredLibraryFilters(
@@ -251,6 +259,8 @@ export default function Library() {
     if (!el) return;
 
     const handleWheel = (event: WheelEvent) => {
+      // The list sits in its own panel; the toolbar stays put.
+      if (isListViewRef.current) return;
       if (event.deltaY > 0) {
         if (!isHeaderHiddenRef.current) {
           event.preventDefault();
@@ -367,10 +377,14 @@ export default function Library() {
     setSearchParams(params, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const handleViewModeChange = useCallback((mode: ViewMode) => {
-    setViewMode(mode);
-    localStorage.setItem("library-view-mode", mode);
-  }, []);
+  const handleViewModeChange = useCallback(
+    (mode: ViewMode) => {
+      setViewMode(mode);
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      setHeaderHidden(false);
+    },
+    [setHeaderHidden]
+  );
 
   const handleSortChange = useCallback((nextSortBy: SortOption) => {
     setSortBy(nextSortBy);
@@ -616,6 +630,47 @@ export default function Library() {
     return library.filter((game) => game.favorite).length;
   }, [library]);
 
+  const installedCount = useMemo(
+    () => library.filter(isGameInstalled).length,
+    [library]
+  );
+
+  const continueGame = useMemo(() => {
+    // Prefer a game that can launch now; fall back to any played game.
+    const pick = (games: LibraryGame[]) => {
+      let latest: LibraryGame | null = null;
+      for (const game of games) {
+        if (!game.lastTimePlayed) continue;
+        if (
+          !latest ||
+          new Date(game.lastTimePlayed) > new Date(latest.lastTimePlayed!)
+        ) {
+          latest = game;
+        }
+      }
+      return latest;
+    };
+    return (
+      pick(library.filter(isGameInstalled)) ??
+      pick(library) ??
+      library[0] ??
+      null
+    );
+  }, [library]);
+
+  const recentGames = useMemo(
+    () =>
+      library
+        .filter((game) => game.lastTimePlayed && game.id !== continueGame?.id)
+        .sort(
+          (a, b) =>
+            new Date(b.lastTimePlayed!).getTime() -
+            new Date(a.lastTimePlayed!).getTime()
+        )
+        .slice(0, 8),
+    [library, continueGame]
+  );
+
   const customGamesCountByCollectionId = useMemo(() => {
     const counts = new Map<string, number>();
 
@@ -676,6 +731,7 @@ export default function Library() {
   }, [filteredLibrary, columnsCount]);
 
   const estimatedRowHeight = useMemo(() => {
+    if (viewMode === "list") return LIST_ROW_HEIGHT;
     if (viewMode === "large") return LARGE_CARD_ESTIMATED_HEIGHT + GAP;
     const itemWidth =
       containerWidth > 0
@@ -746,6 +802,22 @@ export default function Library() {
     ) &&
     !shouldShowClassicsImporting;
 
+  const isAllSelected =
+    effectiveCategory === "all" && !showInstalledOnly && !selectedCollectionId;
+  const handleSelectAll = () => {
+    handleCategoryChange("all");
+    handleShowInstalledOnlyChange(false);
+    handleCollectionSelect(null);
+  };
+
+  const showList =
+    containerWidth > 0 &&
+    hasGames &&
+    !shouldShowFavoritesEmptyState &&
+    !shouldShowCollectionEmptyState &&
+    !shouldShowClassicsImporting &&
+    !shouldShowNoResultsEmptyState;
+
   return (
     <section
       className={`library__content${hasGames && isHeaderHidden ? " library__content--header-hidden" : ""}`}
@@ -755,71 +827,120 @@ export default function Library() {
           className={`library__page-header${isHeaderHidden ? " library__page-header--hidden" : ""}`}
         >
           <div className="library__controls-row">
-            <div className="library__controls-left">
-              <CategoryFilter
-                category={effectiveCategory}
-                onCategoryChange={handleCategoryChange}
+            <FilterOptions sortBy={sortBy} onSortChange={handleSortChange} />
+            <ViewOptions
+              viewMode={viewMode}
+              onViewModeChange={handleViewModeChange}
+            />
+            <span className="library__divider" aria-hidden="true" />
+            <button
+              type="button"
+              className={`library__chip${isAllSelected ? " library__chip--on" : ""}`}
+              aria-pressed={isAllSelected}
+              onClick={handleSelectAll}
+            >
+              {t("category_all")}
+              <span className="library__chip-count">{library.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`library__chip${showInstalledOnly ? " library__chip--on" : ""}`}
+              aria-pressed={showInstalledOnly}
+              onClick={() => handleShowInstalledOnlyChange(!showInstalledOnly)}
+            >
+              {t("installed_filter")}
+              <span className="library__chip-count">{installedCount}</span>
+            </button>
+            <button
+              type="button"
+              className={`library__chip${isFavoritesCollectionSelected ? " library__chip--on" : ""}`}
+              aria-pressed={isFavoritesCollectionSelected}
+              onClick={() =>
+                handleCollectionSelect(
+                  isFavoritesCollectionSelected ? null : FAVORITES_COLLECTION_ID
+                )
+              }
+            >
+              {t("favorites")}
+              <span className="library__chip-count">{favoritesCount}</span>
+            </button>
+            {(["pc", "classics"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`library__chip${effectiveCategory === value ? " library__chip--on" : ""}`}
+                aria-pressed={effectiveCategory === value}
+                onClick={() =>
+                  handleCategoryChange(
+                    effectiveCategory === value ? "all" : value
+                  )
+                }
+              >
+                {t(`category_${value}`)}
+              </button>
+            ))}
+            <CollectionsFilter
+              collections={libraryCollections}
+              selectedCollectionId={selectedCollectionId}
+              favoritesCollectionId={FAVORITES_COLLECTION_ID}
+              hiddenCollectionId={HIDDEN_COLLECTION_ID}
+              onSelect={handleCollectionSelect}
+              onCreate={handleCreateCollectionButtonClick}
+              onCollectionContextMenu={openCollectionContextMenu}
+            />
+            {showSourceFilter && (
+              <SourceFilter
+                selectedSources={selectedSources}
+                onSourcesChange={handleSourcesChange}
               />
-              <CollectionsFilter
-                collections={libraryCollections}
-                selectedCollectionId={selectedCollectionId}
-                favoritesCollectionId={FAVORITES_COLLECTION_ID}
-                hiddenCollectionId={HIDDEN_COLLECTION_ID}
-                onSelect={handleCollectionSelect}
-                onCreate={handleCreateCollectionButtonClick}
-                onCollectionContextMenu={openCollectionContextMenu}
+            )}
+            {showPlatformFilter && (
+              <PlatformFilter
+                selectedPlatforms={selectedPlatforms}
+                platforms={uniquePlatforms}
+                onPlatformsChange={handlePlatformsChange}
               />
-              {showSourceFilter && (
-                <SourceFilter
-                  selectedSources={selectedSources}
-                  onSourcesChange={handleSourcesChange}
-                />
-              )}
-              {showPlatformFilter && (
-                <PlatformFilter
-                  selectedPlatforms={selectedPlatforms}
-                  platforms={uniquePlatforms}
-                  onPlatformsChange={handlePlatformsChange}
-                />
-              )}
-              {uniqueGenres.length > 0 && (
-                <GenreFilter
-                  selectedGenres={selectedGenres}
-                  genres={uniqueGenres}
-                  onGenresChange={setSelectedGenres}
-                />
-              )}
-              <InstalledFilter
-                showInstalledOnly={showInstalledOnly}
-                onShowInstalledOnlyChange={handleShowInstalledOnlyChange}
+            )}
+            {uniqueGenres.length > 0 && (
+              <GenreFilter
+                selectedGenres={selectedGenres}
+                genres={uniqueGenres}
+                onGenresChange={setSelectedGenres}
               />
-            </div>
-
-            <div className="library__controls-right">
-              {window.electron.platform === "win32" && (
-                <>
-                  <Button
-                    theme="outline"
-                    onClick={() => setShowImportLauncherGames(true)}
-                  >
-                    {t("import_launcher_games")}
-                  </Button>
-                  <Button
-                    theme="outline"
-                    onClick={() => setShowGraphicsBulk(true)}
-                  >
-                    <ZapIcon size={16} />
-                    {t("graphics_bulk_open")}
-                  </Button>
-                </>
-              )}
-              <FilterOptions sortBy={sortBy} onSortChange={handleSortChange} />
-              <ViewOptions
-                viewMode={viewMode}
-                onViewModeChange={handleViewModeChange}
-              />
-            </div>
+            )}
+            <span className="library__grow" />
+            <button
+              type="button"
+              className="library__link"
+              onClick={() => setShowAddGame(true)}
+            >
+              <CirclePlus size={18} aria-hidden="true" />
+              {t("add_game")}
+            </button>
           </div>
+
+          {window.electron.platform === "win32" && (
+            <div className="library__subline">
+              <span className="library__subline-actions">
+                <button
+                  type="button"
+                  className="library__link"
+                  onClick={() => setShowGraphicsBulk(true)}
+                >
+                  <ZapIcon size={16} />
+                  {t("graphics_bulk_open")}
+                </button>
+                <button
+                  type="button"
+                  className="library__link"
+                  onClick={() => setShowImportLauncherGames(true)}
+                >
+                  <Download size={18} aria-hidden="true" />
+                  {t("import_launcher_games")}
+                </button>
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -904,30 +1025,37 @@ export default function Library() {
       )}
 
       <div
-        className="library__games-scroll"
-        ref={gamesScrollRef}
-        onScroll={handleGamesScroll}
+        className={`library__body${isListView ? " library__body--split" : ""}`}
       >
-        <div
-          className={`library__scroll-shadow${isGamesScrolled && isHeaderHidden ? " library__scroll-shadow--visible" : ""}`}
-        />
-        {containerWidth > 0 && isLibraryLoading && (
-          <LibraryGamesSkeleton
-            viewMode={viewMode}
-            columns={columnsCount}
-            rows={Math.max(
-              2,
-              Math.ceil(window.innerHeight / estimatedRowHeight)
-            )}
-            gap={GAP}
-          />
+        {isListView && showList && continueGame && (
+          <div className="library__side">
+            <LibraryContinueCard
+              game={continueGame}
+              onContextMenu={handleOpenContextMenu}
+            />
+            <LibraryRecentGames games={recentGames} />
+          </div>
         )}
-        {containerWidth > 0 &&
-          hasGames &&
-          !shouldShowFavoritesEmptyState &&
-          !shouldShowCollectionEmptyState &&
-          !shouldShowClassicsImporting &&
-          !shouldShowNoResultsEmptyState && (
+        <div
+          className={`library__games-scroll${isListView ? " library__games-scroll--panel" : ""}`}
+          ref={gamesScrollRef}
+          onScroll={handleGamesScroll}
+        >
+          <div
+            className={`library__scroll-shadow${isGamesScrolled && isHeaderHidden ? " library__scroll-shadow--visible" : ""}`}
+          />
+          {containerWidth > 0 && isLibraryLoading && (
+            <LibraryGamesSkeleton
+              viewMode={viewMode}
+              columns={columnsCount}
+              rows={Math.max(
+                2,
+                Math.ceil(window.innerHeight / estimatedRowHeight)
+              )}
+              gap={GAP}
+            />
+          )}
+          {showList && (
             <div
               style={{
                 height: `${rowVirtualizer.getTotalSize()}px`,
@@ -941,15 +1069,21 @@ export default function Library() {
                     position: "absolute",
                     top: 0,
                     left: 0,
-                    right: GAP,
+                    right: isListView ? 0 : GAP,
                     transform: `translateY(${virtualRow.start}px)`,
                     display: "grid",
                     gridTemplateColumns: `repeat(${columnsCount}, 1fr)`,
-                    gap: `${GAP}px`,
+                    gap: isListView ? 0 : `${GAP}px`,
                   }}
                 >
                   {rows[virtualRow.index].map((game) =>
-                    viewMode === "large" ? (
+                    isListView ? (
+                      <LibraryGameRow
+                        key={`${game.shop}-${game.objectId}`}
+                        game={game}
+                        onContextMenu={handleOpenContextMenu}
+                      />
+                    ) : viewMode === "large" ? (
                       <LibraryGameCardLarge
                         key={`${game.shop}-${game.objectId}`}
                         game={game}
@@ -968,6 +1102,7 @@ export default function Library() {
               ))}
             </div>
           )}
+        </div>
       </div>
 
       {gameContextMenu.game && (
@@ -987,6 +1122,11 @@ export default function Library() {
           onClose={() => setShowGraphicsBulk(false)}
         />
       )}
+      <SidebarAddingCustomGameModal
+        visible={showAddGame}
+        onClose={() => setShowAddGame(false)}
+      />
+
       <ImportLauncherGamesModal
         visible={showImportLauncherGames}
         onClose={() => setShowImportLauncherGames(false)}

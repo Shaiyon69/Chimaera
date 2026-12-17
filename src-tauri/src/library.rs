@@ -370,10 +370,11 @@ pub async fn random_steam250_game() -> Result<Value, String> {
     let cache = STEAM250.get_or_init(|| Mutex::new(Vec::new()));
     if cache.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         let year = year_from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+        let fetch = |path: String| async move { reqwest::get(format!("https://steam250.com{path}")).await.ok()?.text().await.ok() };
+        // All four at once; the list order (and so the dedupe) stays the same.
+        let pages = tokio::join!(fetch("/hidden_gems".into()), fetch(format!("/{year}")), fetch("/top250".into()), fetch("/most_played".into()));
         let mut games: Vec<Value> = Vec::new();
-        for path in ["/hidden_gems".to_string(), format!("/{year}"), "/top250".into(), "/most_played".into()] {
-            let Ok(response) = reqwest::get(format!("https://steam250.com{path}")).await else { continue };
-            let Ok(html) = response.text().await else { continue };
+        for html in [pages.0, pages.1, pages.2, pages.3].into_iter().flatten() {
             for game in parse_steam250(&html) {
                 if !games.iter().any(|g| g["objectId"] == game["objectId"]) {
                     games.push(game);

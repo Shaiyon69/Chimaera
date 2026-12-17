@@ -2,81 +2,34 @@
 
 // Floating box on the left edge, centred top to bottom, like the macOS dock turned on its side.
 .nav-dock {
-  @include globals.glass(var(--glass-2), 12px);
+  // --fill, not --glass-2: OLED's glass is pure black and hid the pill.
+  @include globals.glass(var(--fill), 999px);
   align-self: center;
   flex-shrink: 0;
-  width: 56px;
+  width: 62px;
   // Centred on the window, not on the strip between the title bar (taller) and the bottom bar,
   // then lifted ~3% to the optical centre. A bottom margin of 2x moves the centre up by x.
   margin: 0 0 calc(var(--window-title-bar-height, 40px) - 26px + 6vh) 12px;
-  border: 1px solid var(--line);
-  box-shadow:
-    var(--rim),
-    0 8px 24px rgb(var(--shade) / 0.45);
-  padding: 12px 0;
+  // Orion: a rounded box with a hairline, the selected item a tonal square inside it.
+  border-radius: 24px;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 32px rgb(var(--shade) / 0.45);
+  padding: 6px 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   position: relative;
   z-index: 2;
-
-  .sidebar-profile {
-    padding: 0;
-    justify-content: center;
-    position: relative;
-
-    &__button {
-      width: 40px;
-      height: 40px;
-      padding: 2px;
-      justify-content: center;
-      align-items: center;
-    }
-
-    &__button-content {
-      justify-content: center;
-    }
-
-    &__button-information,
-    &__game-running-icon,
-    &__classic-disc {
-      display: none;
-    }
-  }
-
-  &__divider {
-    width: 24px;
-    height: 1px;
-    margin: 4px 0;
-    background: var(--line);
-  }
-
-  &__count {
-    position: absolute;
-    top: 4px;
-    right: 2px;
-    min-width: 14px;
-    height: 14px;
-    padding: 0 3px;
-    border-radius: 7px;
-    font-size: 9px;
-    font-weight: 700;
-    line-height: 14px;
-    text-align: center;
-    color: var(--accent-text);
-    background: var(--accent);
-    font-variant-numeric: tabular-nums;
-  }
 
   &__badge {
     position: absolute;
     top: 8px;
     right: 8px;
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--gold);
   }
 
   &__button {
@@ -85,11 +38,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
-    // Smaller than the box's 12px so the corners nest instead of bulging.
-    border-radius: 9px;
-    color: var(--tint, var(--muted));
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    color: var(--muted);
     cursor: pointer;
     transition:
       background-color 0.18s var(--ease),
@@ -97,7 +49,7 @@
       color 0.18s var(--ease);
 
     &:hover {
-      background-color: var(--fill);
+      background-color: var(--fill-hover);
     }
 
     &:active {
@@ -109,16 +61,21 @@
       outline-offset: 1px;
     }
 
-    // Inactive icons keep their colour but sit back; the current page gets a tinted well.
+    // Inactive icons stay neutral; only the current page takes the accent.
     &:not(&--active) svg {
-      opacity: 0.72;
+      opacity: 0.8;
     }
 
     &:hover svg {
       opacity: 1;
     }
 
-    // The sliding indicator draws the selection; the button only brightens its icon.
+    // The sliding indicator draws the selection; the button only colours its icon.
+    // Same height as the rest, so the dock never resizes when the page changes.
+    &--active {
+      color: color-mix(in srgb, var(--accent) 50%, #fff);
+    }
+
     &--active svg {
       opacity: 1;
     }
@@ -130,22 +87,17 @@
     position: absolute;
     top: 0;
     left: 50%;
-    width: 40px;
-    margin-left: -20px;
-    border-radius: 9px;
-    background-color: color-mix(
-      in srgb,
-      var(--tint, var(--accent)) 18%,
-      transparent
-    );
-    box-shadow: inset 0 0 0 0.5px
-      color-mix(in srgb, var(--tint, var(--accent-text)) 45%, transparent);
+    width: 48px;
+    margin-left: -24px;
+    border-radius: 16px;
+    background-color: var(--accent-container);
     pointer-events: none;
     // Only transform, colour and opacity animate: all compositor-friendly, no layout per frame.
     will-change: transform;
     backface-visibility: hidden;
     transition:
       transform 0.38s cubic-bezier(0.34, 1.25, 0.64, 1),
+      height 0.3s var(--ease),
       background-color 0.3s var(--ease),
       box-shadow 0.3s var(--ease),
       opacity 0.2s var(--ease);

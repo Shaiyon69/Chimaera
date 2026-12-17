@@ -10,6 +10,7 @@ import {
 import { SkeletonTheme } from "react-loading-skeleton";
 import { AchievementsSkeleton } from "./achievements-skeleton";
 import { AchievementsContent } from "./achievements-content";
+import { AchievementsGameList } from "./achievements-game-list";
 
 export default function Achievements() {
   const [searchParams] = useSearchParams();
@@ -75,14 +76,19 @@ export default function Achievements() {
 
           return (
             <SkeletonTheme baseColor="#0c0c0c" highlightColor="#444">
-              {showSkeleton ? (
-                <AchievementsSkeleton />
-              ) : (
-                <AchievementsContent
-                  otherUser={otherUser}
-                  comparedAchievements={comparedAchievements!}
-                />
-              )}
+              <div
+                className={`achievements-page ${otherUserId ? "" : "achievements-page--split"}`}
+              >
+                {!otherUserId && <AchievementsGameList objectId={objectId} />}
+                {showSkeleton ? (
+                  <AchievementsSkeleton />
+                ) : (
+                  <AchievementsContent
+                    otherUser={otherUser}
+                    comparedAchievements={comparedAchievements!}
+                  />
+                )}
+              </div>
             </SkeletonTheme>
           );
         }}

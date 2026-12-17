@@ -71,7 +71,13 @@ export function HeroPanel() {
   return (
     <div className="hero-panel__container">
       <div className="hero-panel">
-        <div className="hero-panel__content">{getInfo()}</div>
+        {/* The card's stats row covers playtime; the line stays for status and progress. */}
+        {(!game ||
+          showProgressBar ||
+          showExtractionProgressBar ||
+          !game.lastTimePlayed) && (
+          <div className="hero-panel__content">{getInfo()}</div>
+        )}
         <div className="hero-panel__actions">
           {protonTier && (
             <Link

@@ -1,32 +1,38 @@
 @use "../../../scss/globals.scss";
 
+// Orion hero card: avatar, name, chips and actions, then a stats row.
 .profile-hero {
   &__content-box {
+    position: relative;
     display: flex;
     flex-direction: column;
-    position: relative;
+    border-radius: 28px;
+    overflow: hidden;
+    isolation: isolate;
   }
 
-  &__background {
-    &-image {
-      position: absolute;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
+  &__background-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: -2;
+  }
 
-    &-overlay {
-      width: 100%;
-      height: 100%;
-      z-index: 1;
-      background: transparent;
-      // Clicks fall through to the banner button; interactive children opt back in.
-      pointer-events: none;
-
-      &--transparent {
-        background: transparent;
-      }
-    }
+  // Blue wash so a banner reads like the board's gradient card.
+  &__content-box::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      110deg,
+      rgb(44 63 99 / 0.92) 0%,
+      rgb(30 42 64 / 0.85) 55%,
+      rgb(27 28 31 / 0.8) 100%
+    );
+    pointer-events: none;
   }
 
   &__banner-button {
@@ -38,40 +44,14 @@
     cursor: pointer;
   }
 
-  &__copy-button {
+  &__background-overlay {
+    position: relative;
     display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    background: none;
-    border: none;
-    color: globals.$body-color;
-    background-color: rgb(var(--shade) / 0.3);
-    cursor: pointer;
-    padding: calc(globals.$spacing-unit / 1.5);
-    border-radius: 6px;
-    transition: background-color ease 0.2s;
-    overflow: hidden;
-    white-space: nowrap;
-    flex-shrink: 0;
-    box-sizing: border-box;
-
-    &:hover {
-      opacity: 1;
-      background-color: rgb(var(--shade) / 0.4);
-    }
-  }
-
-  &__friend-code {
-    font-size: 0.875rem;
-    font-family: monospace;
-    white-space: nowrap;
-  }
-
-  &__user-information {
-    display: flex;
-    padding: calc(globals.$spacing-unit * 7) calc(globals.$spacing-unit * 3);
-    align-items: center;
-    gap: calc(globals.$spacing-unit * 2);
+    flex-direction: column;
+    gap: 24px;
+    padding: 28px 28px 24px;
+    // Clicks fall through to the banner button; interactive children opt back in.
+    pointer-events: none;
 
     a,
     button {
@@ -79,77 +59,179 @@
     }
   }
 
-  &__gift-action {
-    position: absolute;
-    top: calc(globals.$spacing-unit * 2);
-    right: calc(globals.$spacing-unit * 3);
-    z-index: 2;
-  }
-
-  &__gift-icon {
-    color: var(--text);
+  &__user-information {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    min-width: 0;
   }
 
   &__avatar-button {
-    width: 96px;
-    min-width: 96px;
-    height: 96px;
-    border-radius: 4px;
+    flex-shrink: 0;
     display: flex;
-    justify-content: center;
-    align-items: center;
-    background-color: globals.$background-color;
-    border: solid 1px globals.$border-color;
-    box-shadow: 0px 0px 5px 0px rgb(var(--shade) / 0.7);
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: #adc6ff;
     cursor: pointer;
-    transition: all ease 0.3s;
-    color: globals.$muted-color;
-    position: relative;
+    overflow: hidden;
 
-    &:hover {
-      box-shadow: 0px 0px 10px 0px rgb(var(--shade) / 0.7);
+    .profile-avatar,
+    img {
+      border-radius: 50%;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 3px;
     }
   }
 
   &__information {
     display: flex;
     flex-direction: column;
-    gap: globals.$spacing-unit;
-    align-items: flex-start;
-    color: globals.$muted-color;
-    z-index: 1;
-    overflow: hidden;
-  }
-
-  &__display-name-container {
-    display: flex;
-    gap: globals.$spacing-unit;
-    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
   }
 
   &__display-name {
-    font-weight: bold;
+    margin: 0;
+    font-family: Outfit, sans-serif;
+    font-size: 36px;
+    font-weight: 500;
+    line-height: 1.1;
+    color: #e0e0e0;
     overflow: hidden;
     text-overflow: ellipsis;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    position: relative;
-    text-shadow: 0 0 5px rgb(0 0 0 / 40%);
+    white-space: nowrap;
   }
 
-  &__current-game {
-    &-wrapper {
-      display: flex;
-      flex-direction: column;
-      gap: calc(globals.$spacing-unit / 2);
+  &__bio {
+    margin: 0;
+    font-size: 15px;
+    color: rgb(224 224 224 / 0.75);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__playing.link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #e8c77d;
+    color: #121212;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: none;
+      filter: brightness(1.06);
+    }
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    align-self: flex-start;
+  }
+
+  &__edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 22px;
+    border: none;
+    border-radius: 999px;
+    background: #2c3f63;
+    color: #e0e0e0;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: #35507e;
+    }
+  }
+
+  &__icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border: none;
+    border-radius: 50%;
+    background: rgb(18 18 18 / 0.45);
+    color: #e0e0e0;
+    cursor: pointer;
+
+    &:hover {
+      background: rgb(18 18 18 / 0.65);
+    }
+  }
+
+  &__edit,
+  &__icon-button {
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
+  }
+
+  &__stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+  }
+
+  &__stat {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 2px;
+
+    & + & {
+      border-left: 1px solid rgb(224 224 224 / 0.14);
     }
 
-    &-details {
-      display: flex;
-      flex-direction: row;
-      gap: globals.$spacing-unit;
-      align-items: center;
+    dd {
+      margin: 0;
+      font-family: Outfit, sans-serif;
+      font-size: 26px;
+      font-weight: 500;
+      color: #e0e0e0;
+    }
+
+    dt {
+      font-size: 14px;
+      color: rgb(224 224 224 / 0.7);
+    }
+  }
+
+  @media (max-width: 720px) {
+    &__user-information {
+      flex-wrap: wrap;
+    }
+
+    &__stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 14px;
     }
   }
 }

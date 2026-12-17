@@ -43,9 +43,9 @@
     width: auto;
     position: relative;
     overflow: hidden;
-    margin: 0 28px;
+    margin: 0 24px 0 28px;
     padding: 0;
-    border-radius: 20px;
+    border-radius: 28px;
     background: var(--bg-2);
     box-shadow:
       inset 0 0 0.5px 0.5px var(--line-strong),
@@ -356,23 +356,36 @@
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: calc(globals.$spacing-unit * 2);
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
+  // Stacked list rows: round outer corners only.
   &__simple-card {
     display: flex;
     align-items: center;
-    gap: calc(globals.$spacing-unit * 2);
-    border-radius: 8px;
+    gap: 12px;
+    padding: 10px 14px 10px 12px;
+    border-radius: 6px;
+    background: var(--bg-2);
+  }
+
+  &__simple-list > &__simple-card:first-child {
+    border-top-left-radius: 22px;
+    border-top-right-radius: 22px;
+  }
+
+  &__simple-list > &__simple-card:last-child {
+    border-bottom-left-radius: 22px;
+    border-bottom-right-radius: 22px;
   }
 
   &__simple-thumbnail {
-    width: 200px;
-    height: 100px;
-    border-radius: 8px;
+    width: 48px;
+    height: 48px;
+    border-radius: 15px;
     overflow: hidden;
     flex-shrink: 0;
     background-color: rgb(var(--shade) / 0.3);
@@ -530,5 +543,313 @@
     &--extraction {
       background: var(--muted);
     }
+  }
+}
+
+// Orion layout: cards instead of full-width sections.
+.download-group {
+  margin: 0;
+  padding: 20px;
+  border-radius: 24px;
+  background: #1b1c1f;
+  gap: 12px;
+
+  &__header-title-group h2 {
+    font-family: "Outfit", sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+  }
+
+  &__simple-list {
+    gap: 0;
+  }
+
+  &__simple-card,
+  &__simple-list > &__simple-card:first-child,
+  &__simple-list > &__simple-card:last-child {
+    background: transparent;
+    border-radius: 14px;
+    padding: 10px 8px;
+  }
+
+  &__simple-card + &__simple-card {
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  &__simple-card:hover {
+    background: #24262a;
+  }
+
+  &__simple-thumbnail {
+    width: 44px;
+    height: 44px;
+    border-radius: 0;
+    background: #2a2a2a;
+    border-radius: 30%;
+    overflow: hidden;
+  }
+
+  &__simple-title {
+    font-size: 15px;
+  }
+
+  &__simple-meta {
+    gap: 6px;
+  }
+
+  &__simple-seeding {
+    color: #adc6ff;
+  }
+
+  &__simple-progress {
+    width: 140px;
+  }
+
+  &__simple-menu-btn,
+  &__simple-action-btn {
+    border-radius: 999px;
+  }
+
+  // Active download card.
+  &--hero {
+    margin: 0;
+    padding: 28px;
+    gap: 20px;
+    border-radius: 28px;
+    background:
+      radial-gradient(
+        120% 140% at 0% 0%,
+        color-mix(in srgb, var(--dl-tint, #3b82f6) 38%, transparent),
+        transparent 60%
+      ),
+      #1b1c1f;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  &__hero-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+  }
+
+  &__hero-badge {
+    width: 72px;
+    height: 72px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 30%;
+    overflow: hidden;
+    background: #adc6ff;
+    color: #121212;
+    font-family: "Outfit", sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  &__hero-name {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  &__hero-tags {
+    display: flex;
+    gap: 6px;
+  }
+
+  &__hero-status,
+  &__hero-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgb(255 255 255 / 0.08);
+    color: var(--text);
+  }
+
+  &__hero-status {
+    background: #adc6ff;
+    color: #121212;
+  }
+
+  &__hero-title {
+    all: unset;
+    cursor: pointer;
+    font-family: "Outfit", sans-serif;
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+      border-radius: 6px;
+    }
+  }
+
+  &__hero-size {
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  &__hero-percent {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  &__hero-percent-value {
+    font-family: "Outfit", sans-serif;
+    font-size: 52px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  &__progress-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  &--hero &__progress-bar {
+    height: 10px;
+    margin: 0;
+    border-radius: 999px;
+  }
+
+  &--hero &__progress-fill {
+    border-radius: 999px;
+    background: #adc6ff;
+  }
+
+  &--hero &__hero-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+
+  &__hero-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 24px;
+
+    &:first-child {
+      padding-left: 0;
+    }
+
+    & + & {
+      border-left: 1px solid var(--line);
+    }
+
+    dt {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    dd {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+  }
+
+  &--hero &__speed-chart {
+    opacity: 0.6;
+  }
+
+  &--hero &__speed-chart-canvas {
+    height: 40px;
+  }
+
+  &__hero-buttons {
+    display: flex;
+    gap: 10px;
+  }
+
+  &__hero-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 24px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
+
+    &--main,
+    &--main:hover {
+      background: #adc6ff;
+      color: #121212;
+    }
+  }
+}
+
+// Narrow side column: actions drop under the title.
+.downloads__side .download-group {
+  &__header {
+    flex-wrap: wrap;
+  }
+
+  &__simple-card {
+    flex-wrap: wrap;
+  }
+
+  &__simple-info {
+    flex-basis: calc(100% - 56px);
+  }
+
+  &__simple-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 56px;
+    flex-wrap: wrap;
+  }
+
+  &__simple-meta-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }

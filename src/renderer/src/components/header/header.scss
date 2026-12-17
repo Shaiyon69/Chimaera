@@ -2,14 +2,32 @@
 
 .header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: calc(globals.$spacing-unit * 2);
+  gap: 8px;
   -webkit-app-region: drag;
-  width: 100%;
-  padding: 4px 32px 14px 28px;
+  // Orion: one 44px pill holds the search, bell, settings and profile.
+  // It floats over the page, which scrolls underneath it.
+  position: absolute;
+  top: 4px;
+  left: 32px;
+  right: 32px;
+  z-index: 5;
+  height: 44px;
+  padding: 0 5px 0 6px;
+  border-radius: 22px;
   color: globals.$muted-color;
-  background: transparent;
+  background: rgb(30 30 30 / 0.82);
+  backdrop-filter: blur(16px);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 0.45),
+    inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  transition: box-shadow 0.18s var(--ease);
+
+  &:has(.header__search--focused) {
+    box-shadow:
+      0 10px 28px rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px #7fa7e0;
+  }
 
   &--dragging-disabled {
     -webkit-app-region: no-drag;
@@ -19,57 +37,68 @@
     -webkit-app-region: no-drag;
   }
 
-  &__search {
-    background-color: var(--bg-2);
-    display: inline-flex;
-    transition:
-      width 0.22s var(--ease),
-      background-color 0.18s var(--ease),
-      box-shadow 0.18s var(--ease);
-    width: 200px;
-    align-items: center;
-    // Same corner as the dock box, so the chrome reads as one family.
-    border-radius: 10px;
-    border: 0;
-    box-shadow: inset 0 0 0 0.5px var(--line-strong);
-    padding-left: 6px;
-    height: 40px;
-    -webkit-app-region: no-drag;
-    &:hover {
-      box-shadow: inset 0 0 0 0.5px var(--faint);
-    }
+  // The search fills the pill; the spacer no longer needs to push the actions right.
+  &__spacer {
+    display: none;
+  }
 
-    // One thin blue line and a touch more fill; no glow ring.
-    &--focused {
-      width: 250px;
-      background-color: var(--fill);
-      box-shadow: inset 0 0 0 1px #7fa7e0;
-    }
+  // Search pill: input, Ctrl K hint.
+  &__search {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 4px 0 12px;
+    -webkit-app-region: no-drag;
   }
 
   &__search-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
     background-color: transparent;
     border: none;
-    width: 100%;
-    height: 100%;
     outline: none;
     color: var(--text);
-    cursor: default;
     font-family: inherit;
+    font-size: 14px;
     text-overflow: ellipsis;
 
-    &:focus {
-      cursor: text;
+    &::placeholder {
+      color: var(--muted);
     }
 
-    // The box's blue ring already shows focus; the global :focus-visible outline
-    // gets clipped by the header into two stray vertical lines.
+    // The pill's blue ring already shows focus; the global outline gets clipped into stray lines.
     &:focus-visible {
       outline: none;
     }
   }
 
+  &__kbd {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+  }
+
+  // Kept for screen readers; the redesign shows no visible page title.
+  &__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   &__action-button {
+    position: relative;
     color: inherit;
     cursor: pointer;
     -webkit-app-region: no-drag;
@@ -78,23 +107,46 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
 
     &:hover {
       color: var(--text);
     }
 
+    // Round tonal buttons, as in the redesign.
     &--outlined {
-      border: 1px solid globals.$border-color;
-      border-radius: 6px;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--fill);
+      color: var(--text);
 
       &:hover {
-        border-color: rgba(255, 255, 255, 0.5);
+        background: var(--fill-hover);
       }
+    }
+
+    &--active {
+      background: var(--accent-container);
+      color: var(--accent-text);
     }
 
     &--scanning svg {
       animation: spin 2s linear infinite;
     }
+  }
+
+  &__dot {
+    position: absolute;
+    top: 6px;
+    right: 7px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 0 2px var(--fill);
   }
 
   @keyframes spin {
@@ -106,73 +158,60 @@
     }
   }
 
-  &__section {
+  &__back-button {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: calc(globals.$spacing-unit * 2);
-    height: 100%;
-    overflow: hidden;
-
-    &--left {
-      flex: 1;
-    }
-  }
-
-  &__back-button {
-    color: globals.$body-color;
+    justify-content: center;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
     cursor: pointer;
     -webkit-app-region: no-drag;
-    position: absolute;
-    transition: transform ease 0.2s;
-    animation-duration: 0.2s;
-    width: 16px;
-    height: 16px;
-    display: flex;
-    align-items: center;
-    opacity: 0;
-    pointer-events: none;
-    animation-name: slide-out;
+    animation: slide-in 0.2s var(--ease);
 
-    &--enabled {
-      animation: slide-in;
-      opacity: 1;
-      pointer-events: all;
+    &:hover {
+      background: var(--fill-hover);
     }
   }
 
-  &__title {
-    font-size: 30px;
-    line-height: 40px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--text);
-    transition: all ease 0.2s;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    width: 100%;
-
-    &--has-back-button {
-      transform: translateX(28px);
-      width: calc(100% - 28px);
-    }
-  }
-
-  // Narrow windows: the title keeps its own line instead of shrinking to "D…".
-  @media (max-width: 640px) {
-    flex-wrap: wrap;
-    // The content below is height: 100%; without this the wrapped header is squeezed and the search spills over it.
+  // Profile: one 34px round avatar; the name lives on the profile page.
+  .sidebar-profile {
+    padding: 0;
     flex-shrink: 0;
-    row-gap: globals.$spacing-unit;
+    -webkit-app-region: no-drag;
 
-    &__section {
-      flex-basis: 100%;
-      // height: 100% would give the title line the whole header and push the search line out.
-      height: auto;
+    &__button {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 50%;
+      justify-content: center;
+      align-items: center;
+      background: var(--accent-container);
     }
 
-    &__search,
-    &__search--focused {
-      width: 100%;
+    &__button-content {
+      justify-content: center;
+    }
+
+    &__button-information,
+    &__game-running-icon,
+    &__classic-disc {
+      display: none;
+    }
+  }
+
+  @media (max-width: 760px) {
+    &__search {
+      width: auto;
+      flex: 1;
+    }
+
+    &__kbd {
+      display: none;
     }
   }
 }
@@ -185,16 +224,5 @@
   100% {
     transform: translateX(0);
     opacity: 1;
-  }
-}
-
-@keyframes slide-out {
-  0% {
-    transform: translateX(0px);
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(20px);
-    opacity: 0;
   }
 }

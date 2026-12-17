@@ -89,36 +89,37 @@ fn is_fresh(path: &Path, ttl: Duration) -> bool {
 
 static SCHEMA: LazyLock<Mutex<Option<Arc<Value>>>> = LazyLock::new(Default::default);
 
-/// The cached schema, refreshed daily; a stale copy is used when Thunderstore cannot be reached.
+static SCHEMA_REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The cached schema, refreshed daily. A stale copy answers at once and is refreshed in the
+/// background, so the Mods page never waits on Thunderstore once it has a copy.
 /// Kept in memory, so game pages and the Mods page do not re-parse 1 MB each time.
 pub async fn schema(cache_dir: &Path) -> Result<Arc<Value>, String> {
     let file = cache_dir.join("schema.json");
-    let fresh = is_fresh(&file, SCHEMA_TTL);
-    if fresh {
-        if let Some(schema) = SCHEMA.lock().unwrap().clone() {
-            return Ok(schema);
-        }
-    }
-    if !fresh {
-        match fetch_json(SCHEMA_URL).await {
-            Ok(value) => {
-                std::fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
-                std::fs::write(&file, value.to_string()).map_err(|e| e.to_string())?;
-                let schema = Arc::new(value);
-                *SCHEMA.lock().unwrap() = Some(schema.clone());
-                return Ok(schema);
-            }
-            Err(error) if !file.exists() => return Err(format!("Thunderstore schema: {error}")),
-            Err(error) => {
+    let memory = SCHEMA.lock().unwrap().clone();
+    let cached = memory.or_else(|| {
+        let schema = Arc::new(serde_json::from_slice::<Value>(&std::fs::read(&file).ok()?).ok()?);
+        *SCHEMA.lock().unwrap() = Some(schema.clone());
+        Some(schema)
+    });
+    let Some(schema) = cached else { return fetch_schema(cache_dir).await };
+    if !is_fresh(&file, SCHEMA_TTL) && !SCHEMA_REFRESHING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let dir = cache_dir.to_path_buf();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = fetch_schema(&dir).await {
                 eprintln!("[mods] schema refresh failed, using the cached copy: {error}");
-                if let Some(schema) = SCHEMA.lock().unwrap().clone() {
-                    return Ok(schema);
-                }
             }
-        }
+            SCHEMA_REFRESHING.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
     }
-    let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
-    let schema = Arc::new(serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?);
+    Ok(schema)
+}
+
+async fn fetch_schema(cache_dir: &Path) -> Result<Arc<Value>, String> {
+    let value = fetch_json(SCHEMA_URL).await.map_err(|e| format!("Thunderstore schema: {e}"))?;
+    std::fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
+    std::fs::write(cache_dir.join("schema.json"), value.to_string()).map_err(|e| e.to_string())?;
+    let schema = Arc::new(value);
     *SCHEMA.lock().unwrap() = Some(schema.clone());
     Ok(schema)
 }
@@ -325,10 +326,10 @@ fn categories_of(p: &Value) -> impl Iterator<Item = &str> {
 
 /// Search, filter and sort the index. NSFW packages are always left out; deprecated ones unless asked.
 /// Relevance puts name matches first, then most downloaded.
-pub fn search<'a>(packages: &'a [Value], query: &Query) -> SearchResult<'a> {
+pub fn search<'a>(packages: impl IntoIterator<Item = &'a Value>, query: &Query) -> SearchResult<'a> {
     let terms: Vec<String> = query.text.split_whitespace().map(str::to_lowercase).collect();
     let matched: Vec<(u8, &Value)> = packages
-        .iter()
+        .into_iter()
         .filter(|p| p["nsfw"] != true && (query.deprecated || p["deprecated"] != true))
         .filter_map(|p| {
             let name = p["name"].as_str().unwrap_or_default().to_lowercase().replace('_', " ");

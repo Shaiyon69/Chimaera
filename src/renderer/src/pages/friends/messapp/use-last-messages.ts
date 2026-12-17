@@ -4,6 +4,7 @@ import { logger } from "@renderer/logger";
 
 import { fetchDmMembers, fetchLastMessage, type FriendRow } from "./api";
 import { decryptDm, type DmKeyring } from "./dm-crypto";
+import { readHidden } from "./hidden-messages";
 import { dmPeerRooms, type LastMessage } from "./recency";
 
 const parseKey = (raw: string | null): JsonWebKey | null => {
@@ -74,6 +75,7 @@ export function useLastMessages(
 
     (async () => {
       const rooms = dmPeerRooms(await fetchDmMembers(), userId);
+      const hidden = readHidden(userId);
 
       const entries = await Promise.all(
         accepted.flatMap((friend) => {
@@ -95,7 +97,13 @@ export function useLastMessages(
                 : null;
               return [
                 friend.profile.id,
-                { createdAt: message.created_at, mine, text },
+                {
+                  createdAt: message.created_at,
+                  mine,
+                  text,
+                  // Hidden here: it still sorts the list but its text stays out of it.
+                  cached: hidden.includes(message.id),
+                },
               ] as const;
             }),
           ];

@@ -9,8 +9,67 @@
 
   &__groups {
     display: flex;
-    gap: calc(globals.$spacing-unit * 3);
+    gap: 20px;
     flex-direction: column;
+    padding: 0 24px 24px 28px;
+
+    &--split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 380px;
+      align-items: start;
+    }
+  }
+
+  &__main,
+  &__side {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 24px 20px 28px;
+  }
+
+  &__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
+
+    &--on,
+    &--on:hover {
+      background: #adc6ff;
+      color: #121212;
+    }
+  }
+
+  &__chip-count {
+    font-size: 12px;
+    opacity: 0.7;
   }
 
   &__arrow-icon {

@@ -101,6 +101,7 @@ interface SendImageArgs {
   peerKey: JsonWebKey;
   image: PreparedImage;
   caption: string;
+  replyToId: string | null;
 }
 
 /**
@@ -114,6 +115,7 @@ export const sendImageMessage = async ({
   peerKey,
   image,
   caption,
+  replyToId,
 }: SendImageArgs): Promise<{
   message: DmMessage;
   attachment: MessageAttachment;
@@ -143,7 +145,8 @@ export const sendImageMessage = async ({
       userId,
       roomId,
       await encryptDm(keyring, peerKey, caption),
-      true
+      true,
+      replyToId
     );
   } catch (err) {
     // The upload is useless without its message; a retry uploads under a new name.
@@ -188,6 +191,19 @@ export const fetchAttachments = async (messageIds: string[]) => {
   if (error) throw new Error(error.message);
 
   return data as MessageAttachment[];
+};
+
+/** Deletes the uploaded files of a message that is already gone. */
+export const removeAttachmentFiles = async (
+  attachments: MessageAttachment[]
+) => {
+  const paths = attachments
+    .map((a) => attachmentObjectPath(a.file_url))
+    .filter(Boolean);
+  if (!paths.length) return;
+
+  const { error } = await messapp.storage.from(BUCKET).remove(paths);
+  if (error) throw new Error(error.message);
 };
 
 /** Downloads and decrypts one image into an object URL; the caller owns revoking it. Null when it can't be opened. */

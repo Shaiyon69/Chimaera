@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { parseMessageInsert } from "./realtime-core.js";
+import { parseMessageChange, parseMessageInsert } from "./realtime-core.js";
 
 const insert = {
   type: "INSERT",
@@ -31,5 +31,28 @@ describe("parseMessageInsert", () => {
     assert.equal(parseMessageInsert(null), null);
     assert.equal(parseMessageInsert("x"), null);
     assert.equal(parseMessageInsert({ type: "INSERT" }), null);
+  });
+});
+
+describe("parseMessageChange", () => {
+  it("tells an edit from a delete", () => {
+    assert.deepEqual(parseMessageChange({ ...insert, type: "UPDATE" }), {
+      id: "m1",
+      deleted: false,
+    });
+    assert.deepEqual(parseMessageChange({ ...insert, type: "DELETE" }), {
+      id: "m1",
+      deleted: true,
+    });
+  });
+
+  it("ignores inserts, channel messages and junk", () => {
+    assert.equal(parseMessageChange(insert), null);
+    assert.equal(
+      parseMessageChange({ ...insert, type: "UPDATE", dm_room_id: null }),
+      null
+    );
+    assert.equal(parseMessageChange(null), null);
+    assert.equal(parseMessageChange({ type: "DELETE" }), null);
   });
 });

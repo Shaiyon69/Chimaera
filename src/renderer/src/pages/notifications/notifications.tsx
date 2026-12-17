@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellIcon } from "@primer/octicons-react";
+import { BellIcon, CheckIcon } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "framer-motion";
-import { Button } from "@renderer/components";
 import { useAppDispatch, useToast } from "@renderer/hooks";
 import { setHeaderTitle } from "@renderer/features";
 import { logger } from "@renderer/logger";
@@ -342,45 +341,48 @@ export default function Notifications() {
     return apiUnread + localUnread;
   }, [apiNotifications, localNotifications]);
 
+  const totalCount = apiNotifications.length + localNotifications.length;
+
   const renderFilterTabs = () => (
-    <div className="notifications__filter-tabs">
-      <div className="notifications__tab-wrapper">
+    <div className="notifications__filter-tabs" role="group">
+      {(
+        [
+          ["all", t("filter_all"), totalCount],
+          ["unread", t("filter_unread"), unreadCount],
+        ] as const
+      ).map(([value, label, count]) => (
         <button
+          key={value}
           type="button"
-          className={`notifications__tab ${filter === "all" ? "notifications__tab--active" : ""}`}
-          onClick={() => handleFilterChange("all")}
+          className={`notifications__tab ${filter === value ? "notifications__tab--active" : ""}`}
+          aria-pressed={filter === value}
+          onClick={() => handleFilterChange(value)}
         >
-          {t("filter_all")}
+          {label}
+          <span className="notifications__tab-badge">{count}</span>
         </button>
-        {filter === "all" && (
-          <motion.div
-            className="notifications__tab-underline"
-            layoutId="notifications-tab-underline"
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          />
-        )}
-      </div>
-      <div className="notifications__tab-wrapper">
-        <button
-          type="button"
-          className={`notifications__tab ${filter === "unread" ? "notifications__tab--active" : ""}`}
-          onClick={() => handleFilterChange("unread")}
-        >
-          {t("filter_unread")}
-          {unreadCount > 0 && (
-            <span className="notifications__tab-badge">{unreadCount}</span>
-          )}
-        </button>
-        {filter === "unread" && (
-          <motion.div
-            className="notifications__tab-underline"
-            layoutId="notifications-tab-underline"
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          />
-        )}
-      </div>
+      ))}
     </div>
   );
+
+  // Board groups the list by day: today first, then everything older.
+  const startOfToday = new Date().setHours(0, 0, 0, 0);
+  const groups = [
+    {
+      key: "today",
+      label: t("today"),
+      items: displayedNotifications.filter(
+        (n) => new Date(n.createdAt).getTime() >= startOfToday
+      ),
+    },
+    {
+      key: "earlier",
+      label: t("earlier"),
+      items: displayedNotifications.filter(
+        (n) => new Date(n.createdAt).getTime() < startOfToday
+      ),
+    },
+  ].filter((group) => group.items.length > 0);
 
   const hasNoNotifications = mergedNotifications.length === 0;
   const shouldDisableActions = isClearing || hasNoNotifications;
@@ -399,20 +401,23 @@ export default function Notifications() {
         <div className="notifications__header">
           {renderFilterTabs()}
           <div className="notifications__actions">
-            <Button
-              theme="outline"
+            <button
+              type="button"
+              className="notifications__action"
               onClick={handleMarkAllAsRead}
               disabled={shouldDisableActions}
             >
+              <CheckIcon size={16} />
               {t("mark_all_as_read")}
-            </Button>
-            <Button
-              theme="danger"
+            </button>
+            <button
+              type="button"
+              className="notifications__action notifications__action--quiet"
               onClick={handleClearAll}
               disabled={shouldDisableActions}
             >
               {t("clear_all")}
-            </Button>
+            </button>
           </div>
         </div>
 
@@ -440,9 +445,16 @@ export default function Notifications() {
               </div>
             ) : (
               <div className="notifications__list">
-                <AnimatePresence>
-                  {displayedNotifications.map(renderNotification)}
-                </AnimatePresence>
+                {groups.map((group) => (
+                  <section key={group.key} className="notifications__group">
+                    <h2 className="notifications__group-title">
+                      {group.label}
+                    </h2>
+                    <AnimatePresence>
+                      {group.items.map(renderNotification)}
+                    </AnimatePresence>
+                  </section>
+                ))}
               </div>
             )}
           </motion.div>

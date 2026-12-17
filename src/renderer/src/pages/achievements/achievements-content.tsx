@@ -1,6 +1,6 @@
 import { setHeaderTitle } from "@renderer/features";
 import { useAppDispatch, useUserDetails } from "@renderer/hooks";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   buildGameDetailsPath,
@@ -17,7 +17,10 @@ import { SHOW_ACHIEVEMENT_POINTS } from "@shared";
 import { AchievementPanel } from "./achievement-panel";
 import { ComparedAchievementPanel } from "./compared-achievement-panel";
 import { RetroAchievementsConnectBanner } from "@renderer/components/retro-achievements-connect-banner/retro-achievements-connect-banner";
+import { tintFor } from "@renderer/pages/library/library-game-row";
 import "./achievements-content.scss";
+
+type AchievementFilter = "all" | "unlocked" | "locked";
 
 interface UserInfo {
   id: string;
@@ -136,6 +139,17 @@ export function AchievementsContent({
   const dispatch = useAppDispatch();
 
   const { userDetails, hasActiveSubscription } = useUserDetails();
+  const { t } = useTranslation("achievement");
+  const [filter, setFilter] = useState<AchievementFilter>("all");
+  const unlockedCount = (achievements ?? []).filter((a) => a.unlocked).length;
+  const totalCount = achievements?.length ?? 0;
+  const shownAchievements = useMemo(
+    () =>
+      (achievements ?? []).filter((a) =>
+        filter === "all" ? true : a.unlocked === (filter === "unlocked")
+      ),
+    [achievements, filter]
+  );
   useEffect(() => {
     dispatch(setHeaderTitle(gameTitle));
   }, [dispatch, gameTitle]);
@@ -186,64 +200,154 @@ export function AchievementsContent({
         onScroll={onScroll}
         className="achievements-content__achievements-list__section"
       >
-        <div className="achievements-content__achievements-list__section__container">
-          <div className="achievements-content__achievements-list__section__container__banner">
-            {heroImage && (
-              <img
-                src={heroImage}
-                className="achievements-content__achievements-list__section__container__banner-background"
-                alt=""
+        {!otherUser && (
+          <>
+            <div className="achievements-hero">
+              <span
+                className="achievements-hero__badge"
+                style={{
+                  background: tintFor(gameTitle)[0],
+                  color: tintFor(gameTitle)[1],
+                }}
                 aria-hidden="true"
-                loading="lazy"
-              />
-            )}
-            <div
-              ref={heroRef}
-              className="achievements-content__achievements-list__section__container__hero"
-            >
-              <div className="achievements-content__achievements-list__section__container__hero__content">
-                <Link
-                  to={buildGameDetailsPath({
-                    shop,
-                    objectId,
-                    title: gameTitle,
+              >
+                {game?.customIconUrl || game?.iconUrl ? (
+                  <img src={game.customIconUrl || game.iconUrl!} alt="" />
+                ) : (
+                  gameTitle.trim().charAt(0).toUpperCase()
+                )}
+              </span>
+              <div className="achievements-hero__main">
+                <div className="achievements-hero__heading">
+                  <Link
+                    className="achievements-hero__title"
+                    to={buildGameDetailsPath({
+                      shop,
+                      objectId,
+                      title: gameTitle,
+                    })}
+                  >
+                    {gameTitle}
+                  </Link>
+                  <span className="achievements-hero__count">
+                    {t("unlocked_of", {
+                      unlocked: unlockedCount,
+                      count: totalCount,
+                    })}
+                  </span>
+                </div>
+                <ProgressBar
+                  now={unlockedCount}
+                  max={totalCount}
+                  label={t("achievement_progress", {
+                    unlockedCount,
+                    totalCount,
                   })}
-                >
-                  {logoImage ? (
-                    <img
-                      src={logoImage}
-                      className="achievements-content__achievements-list__section__container__hero__content__game-logo"
-                      alt={gameTitle}
-                    />
-                  ) : (
-                    <span className="achievements-content__achievements-list__section__container__hero__content__game-title">
-                      {gameTitle}
-                    </span>
-                  )}
-                </Link>
+                  completed={isGameCompleted(totalCount, unlockedCount)}
+                  trackClassName="achievements-hero__track"
+                  barClassName="achievements-hero__bar"
+                />
+              </div>
+              <div className="achievements-hero__stat">
+                <span className="achievements-hero__percent">
+                  {totalCount > 0
+                    ? Math.round((unlockedCount / totalCount) * 100)
+                    : 0}
+                  %
+                </span>
+                <span className="achievements-hero__left">
+                  {t("left_to_unlock", { count: totalCount - unlockedCount })}
+                </span>
               </div>
             </div>
 
-            <div className="achievements-content__achievements-list__section__container__achievements-summary-wrapper">
-              <AchievementSummary
-                user={{
-                  ...userDetails,
-                  totalAchievementCount: comparedAchievements
-                    ? comparedAchievements.owner.totalAchievementCount
-                    : achievements!.length,
-                  unlockedAchievementCount: comparedAchievements
-                    ? comparedAchievements.owner.unlockedAchievementCount
-                    : achievements!.filter(
-                        (achievement) => achievement.unlocked
-                      ).length,
-                }}
-                isComparison={otherUser !== null}
-              />
+            <div
+              className="achievements-filters"
+              role="group"
+              aria-label={t("filter_label")}
+            >
+              {(
+                [
+                  ["all", totalCount],
+                  ["unlocked", unlockedCount],
+                  ["locked", totalCount - unlockedCount],
+                ] as const
+              ).map(([id, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`achievements-filters__chip ${filter === id ? "achievements-filters__chip--on" : ""}`}
+                  aria-pressed={filter === id}
+                  onClick={() => setFilter(id)}
+                >
+                  {t(`filter_${id}`)}
+                  <span className="achievements-filters__count">{count}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
-              {otherUser && <AchievementSummary user={otherUser} />}
+        {otherUser && (
+          <div className="achievements-content__achievements-list__section__container">
+            <div className="achievements-content__achievements-list__section__container__banner">
+              {heroImage && (
+                <img
+                  src={heroImage}
+                  className="achievements-content__achievements-list__section__container__banner-background"
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                />
+              )}
+              <div
+                ref={heroRef}
+                className="achievements-content__achievements-list__section__container__hero"
+              >
+                <div className="achievements-content__achievements-list__section__container__hero__content">
+                  <Link
+                    to={buildGameDetailsPath({
+                      shop,
+                      objectId,
+                      title: gameTitle,
+                    })}
+                  >
+                    {logoImage ? (
+                      <img
+                        src={logoImage}
+                        className="achievements-content__achievements-list__section__container__hero__content__game-logo"
+                        alt={gameTitle}
+                      />
+                    ) : (
+                      <span className="achievements-content__achievements-list__section__container__hero__content__game-title">
+                        {gameTitle}
+                      </span>
+                    )}
+                  </Link>
+                </div>
+              </div>
+
+              <div className="achievements-content__achievements-list__section__container__achievements-summary-wrapper">
+                <AchievementSummary
+                  user={{
+                    ...userDetails,
+                    totalAchievementCount: comparedAchievements
+                      ? comparedAchievements.owner.totalAchievementCount
+                      : achievements!.length,
+                    unlockedAchievementCount: comparedAchievements
+                      ? comparedAchievements.owner.unlockedAchievementCount
+                      : achievements!.filter(
+                          (achievement) => achievement.unlocked
+                        ).length,
+                  }}
+                  isComparison={otherUser !== null}
+                />
+
+                {otherUser && <AchievementSummary user={otherUser} />}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {otherUser && (
           <div
@@ -279,7 +383,7 @@ export function AchievementsContent({
             {SHOW_ACHIEVEMENT_POINTS && (
               <AchievementPanel achievements={achievements!} />
             )}
-            <AchievementList achievements={achievements!} />
+            <AchievementList achievements={shownAchievements} />
           </>
         )}
       </section>

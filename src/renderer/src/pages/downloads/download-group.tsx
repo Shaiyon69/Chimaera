@@ -58,7 +58,6 @@ import {
   TrashIcon,
   UnlinkIcon,
   XCircleIcon,
-  GraphIcon,
 } from "@primer/octicons-react";
 import { MoreVertical, FileArchive, FolderOpen, ListX } from "lucide-react";
 import { average } from "color.js";
@@ -362,209 +361,162 @@ function HeroDownloadView({
   const isReconnecting =
     !isGameExtracting && !isRecovering && !!lastPacket?.isReconnecting;
 
+  let status: string = isGameDownloading ? t("downloading") : t("paused");
+  if (isGameExtracting) status = t("extracting");
+  else if (lastPacket?.isCheckingFiles) status = t("checking_files");
+  else if (isRecovering)
+    status = t("recovering", { percentage: `${recoveryPercent}%` });
+  else if (isReconnecting) status = t("reconnecting");
+
+  const showSize =
+    !isGameExtracting &&
+    !lastPacket?.isCheckingFiles &&
+    !isReconnecting &&
+    !isRecovering;
+  const downloaded =
+    isGameDownloading && lastPacket
+      ? lastPacket.download.bytesDownloaded
+      : (game.download?.bytesDownloaded ?? 0);
+  const showPeers =
+    game.download?.downloader === Downloader.Torrent &&
+    isGameDownloading &&
+    !!lastPacket &&
+    (lastPacket.numSeeds > 0 || lastPacket.numPeers > 0);
+  const iconUrl = game.customIconUrl || game.iconUrl;
+
   return (
-    <div className="download-group download-group--hero">
-      <div className="download-group__hero-background">
-        <img
-          src={
-            game.customHeroImageUrl ||
-            game.libraryHeroImageUrl ||
-            game.libraryImageUrl ||
-            ""
-          }
-          alt={game.title}
-        />
-        <div className="download-group__hero-overlay" />
-      </div>
+    <div
+      className="download-group download-group--hero"
+      style={{ "--dl-tint": dominantColor } as React.CSSProperties}
+    >
+      <div className="download-group__hero-head">
+        <span className="download-group__hero-badge" aria-hidden="true">
+          {iconUrl ? (
+            <img src={iconUrl} alt="" />
+          ) : (
+            game.title.trim().charAt(0).toUpperCase()
+          )}
+        </span>
 
-      <div className="download-group__hero-content">
-        <div className="download-group__hero-action-row">
-          <div className="download-group__hero-logo">
-            {game.customLogoImageUrl || game.logoImageUrl ? (
-              <button
-                type="button"
-                onClick={handleLogoClick}
-                className="download-group__hero-logo-button"
-              >
-                <img
-                  src={game.customLogoImageUrl || game.logoImageUrl || ""}
-                  alt={game.title}
-                />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleLogoClick}
-                className="download-group__hero-logo-button"
-              >
-                <h1>{game.title}</h1>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="download-group__hero-progress">
-          <div className="download-group__progress-row download-group__progress-row--bar">
-            <div className="download-group__progress-wrapper">
-              <div className="download-group__progress-info-row">
-                {isGameExtracting && (
-                  <span className="download-group__progress-status">
-                    {t("extracting")}
-                  </span>
-                )}
-                {!isGameExtracting && lastPacket?.isCheckingFiles && (
-                  <span className="download-group__progress-status">
-                    {t("checking_files")}
-                  </span>
-                )}
-                {isRecovering && !lastPacket?.isCheckingFiles && (
-                  <span className="download-group__progress-status">
-                    {t("recovering", { percentage: `${recoveryPercent}%` })}
-                  </span>
-                )}
-                {isReconnecting && !lastPacket?.isCheckingFiles && (
-                  <span className="download-group__progress-status">
-                    {t("reconnecting")}
-                  </span>
-                )}
-                {!isGameExtracting &&
-                  !lastPacket?.isCheckingFiles &&
-                  !isReconnecting &&
-                  !isRecovering && (
-                    <span className="download-group__progress-size">
-                      <DownloadIcon size={14} />
-                      {isGameDownloading && lastPacket
-                        ? `${formatBytes(lastPacket.download.bytesDownloaded)} / ${finalDownloadSize}`
-                        : `${formatBytes(game.download?.bytesDownloaded ?? 0)} / ${finalDownloadSize}`}
-                    </span>
-                  )}
-                <span></span>
-              </div>
-              <div className="download-group__progress-info-row">
-                {!lastPacket?.isCheckingFiles && !isGameExtracting && (
-                  <HeroDownloadTime
-                    game={game}
-                    isGameDownloading={isGameDownloading}
-                    lastPacket={lastPacket}
-                    etaText={calculateETA()}
-                    t={t}
-                  />
-                )}
-                <span className="download-group__progress-percentage">
-                  <AnimatedPercentage value={currentProgress} />
-                </span>
-              </div>
-              <div className="download-group__progress-bar">
-                <div
-                  className={`download-group__progress-fill ${isGameExtracting ? "download-group__progress-fill--extraction" : ""}`}
-                  style={{
-                    width: `${currentProgress * 100}%`,
-                  }}
-                />
-              </div>
-            </div>
-            {!isGameExtracting && (
-              <div className="download-group__hero-buttons">
-                {isGameDownloading ? (
-                  <button
-                    type="button"
-                    onClick={() => pauseDownload(game.shop, game.objectId)}
-                    className="download-group__glass-btn"
-                  >
-                    <ColumnsIcon size={14} />
-                    {t("pause")}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => resumeDownload(game.shop, game.objectId)}
-                    className="download-group__glass-btn"
-                  >
-                    <PlayIcon size={14} />
-                    {t("resume")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onCancelClick(game.shop, game.objectId)}
-                  className="download-group__glass-btn"
-                >
-                  <XCircleIcon size={14} />
-                  {t("cancel")}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="download-group__hero-stats">
-          <div className="download-group__stats-column">
-            <div className="download-group__stat-item">
-              <span style={{ color: dominantColor, display: "flex" }}>
-                <DownloadIcon size={16} />
-              </span>
-              <div className="download-group__stat-content">
-                <span className="download-group__stat-label">
-                  {t("network")}:
-                </span>
-                <span className="download-group__stat-value">
-                  {isGameDownloading ? formatSpeed(downloadSpeed) : "0 B/s"}
-                </span>
-              </div>
-            </div>
-
-            <div className="download-group__stat-item">
-              <span style={{ color: dominantColor, display: "flex" }}>
-                <GraphIcon size={16} />
-              </span>
-              <div className="download-group__stat-content">
-                <span className="download-group__stat-label">{t("peak")}:</span>
-                <span className="download-group__stat-value">
-                  {peakSpeed > 0 ? formatSpeed(peakSpeed) : "0 B/s"}
-                </span>
-              </div>
-            </div>
-
-            {game.download?.downloader === Downloader.Torrent &&
-              isGameDownloading &&
-              lastPacket &&
-              (lastPacket.numSeeds > 0 || lastPacket.numPeers > 0) && (
-                <div className="download-group__stat-item">
-                  <div className="download-group__stat-content">
-                    <span className="download-group__stat-label">
-                      Seeds:{" "}
-                      <span className="download-group__stat-value">
-                        {lastPacket.numSeeds}
-                      </span>
-                      , Peers:{" "}
-                      <span className="download-group__stat-value">
-                        {lastPacket.numPeers}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-              )}
-
+        <div className="download-group__hero-name">
+          <div className="download-group__hero-tags">
+            <span className="download-group__hero-status">
+              {isGameDownloading && !isGameExtracting ? (
+                <DownloadIcon size={14} />
+              ) : null}
+              {status}
+            </span>
             {game.download?.downloader !== undefined && (
-              <div className="download-group__stat-item">
-                <div className="download-group__stat-content">
-                  <Badge>
-                    {DOWNLOADER_NAME[Number(game.download.downloader)]}
-                  </Badge>
-                </div>
-              </div>
+              <span className="download-group__hero-tag">
+                {DOWNLOADER_NAME[Number(game.download.downloader)]}
+              </span>
             )}
           </div>
+          <button
+            type="button"
+            onClick={handleLogoClick}
+            className="download-group__hero-title"
+          >
+            {game.title}
+          </button>
+          {showSize && (
+            <span className="download-group__hero-size">
+              {`${formatBytes(downloaded)} / ${finalDownloadSize}`}
+            </span>
+          )}
+        </div>
 
-          <div className="download-group__speed-chart">
-            <SpeedChart
-              speeds={speedHistory}
-              peakSpeed={peakSpeed}
-              color={dominantColor}
+        <div className="download-group__hero-percent">
+          <span className="download-group__hero-percent-value">
+            <AnimatedPercentage value={currentProgress} />
+          </span>
+          {!lastPacket?.isCheckingFiles && !isGameExtracting && (
+            <HeroDownloadTime
+              game={game}
+              isGameDownloading={isGameDownloading}
+              lastPacket={lastPacket}
+              etaText={calculateETA()}
+              t={t}
             />
-          </div>
+          )}
         </div>
       </div>
+
+      <div
+        className="download-group__progress-bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(currentProgress * 100)}
+      >
+        <div
+          className={`download-group__progress-fill ${isGameExtracting ? "download-group__progress-fill--extraction" : ""}`}
+          style={{ width: `${currentProgress * 100}%` }}
+        />
+      </div>
+
+      <dl className="download-group__hero-stats">
+        <div className="download-group__hero-stat">
+          <dt>{t("speed")}</dt>
+          <dd>{isGameDownloading ? formatSpeed(downloadSpeed) : "0 B/s"}</dd>
+        </div>
+        <div className="download-group__hero-stat">
+          <dt>{t("peak_label")}</dt>
+          <dd>{peakSpeed > 0 ? formatSpeed(peakSpeed) : "0 B/s"}</dd>
+        </div>
+        {showPeers && (
+          <>
+            <div className="download-group__hero-stat">
+              <dt>{t("peers")}</dt>
+              <dd>{lastPacket!.numPeers}</dd>
+            </div>
+            <div className="download-group__hero-stat">
+              <dt>{t("seeds")}</dt>
+              <dd>{lastPacket!.numSeeds}</dd>
+            </div>
+          </>
+        )}
+      </dl>
+
+      <div className="download-group__speed-chart">
+        <SpeedChart
+          speeds={speedHistory}
+          peakSpeed={peakSpeed}
+          color={dominantColor}
+        />
+      </div>
+
+      {!isGameExtracting && (
+        <div className="download-group__hero-buttons">
+          {isGameDownloading ? (
+            <button
+              type="button"
+              onClick={() => pauseDownload(game.shop, game.objectId)}
+              className="download-group__hero-btn download-group__hero-btn--main"
+            >
+              <ColumnsIcon size={16} />
+              {t("pause")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => resumeDownload(game.shop, game.objectId)}
+              className="download-group__hero-btn download-group__hero-btn--main"
+            >
+              <PlayIcon size={16} />
+              {t("resume")}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onCancelClick(game.shop, game.objectId)}
+            className="download-group__hero-btn"
+          >
+            <XCircleIcon size={16} />
+            {t("cancel")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -579,6 +531,7 @@ const isDownloadFinished = (
 export interface DownloadGroupProps {
   library: LibraryGame[];
   title: string;
+  kind: "downloading" | "queued" | "completed";
   openDeleteGameModal: (shop: GameShop, objectId: string) => void;
   openGameInstaller: (shop: GameShop, objectId: string) => void;
   seedingStatus: SeedingStatus[];
@@ -589,6 +542,7 @@ export interface DownloadGroupProps {
 export function DownloadGroup({
   library,
   title,
+  kind,
   openDeleteGameModal,
   openGameInstaller,
   seedingStatus,
@@ -757,7 +711,7 @@ export function DownloadGroup({
   // No local effect needed - data is updated atomically when packets arrive
 
   useEffect(() => {
-    if (library.length > 0 && title === t("download_in_progress")) {
+    if (library.length > 0 && kind === "downloading") {
       const game = library[0];
       const heroImageUrl =
         game.customHeroImageUrl ||
@@ -768,7 +722,7 @@ export function DownloadGroup({
         extractDominantColor(heroImageUrl, game.id);
       }
     }
-  }, [library, title, t, extractDominantColor]);
+  }, [library, kind, extractDominantColor]);
 
   const isGameSeeding = (game: LibraryGame) => {
     const entry = seedingStatus.find((s) => s.gameId === game.id);
@@ -1261,9 +1215,9 @@ export function DownloadGroup({
 
   if (!library.length) return null;
 
-  const isDownloadingGroup = title === t("download_in_progress");
-  const isQueuedGroup = title === t("queued_downloads");
-  const isCompletedGroup = title === t("downloads_completed");
+  const isDownloadingGroup = kind === "downloading";
+  const isQueuedGroup = kind === "queued";
+  const isCompletedGroup = kind === "completed";
   // Seeding torrents stay listed: clearing them would stop the seed. Extracting ones stay too.
   const clearableCount = isCompletedGroup
     ? library.filter(

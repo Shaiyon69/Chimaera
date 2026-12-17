@@ -17,7 +17,14 @@ import {
 } from "@renderer/hooks";
 import { useDownloadOptionsListener } from "@renderer/hooks/use-download-options-listener";
 import i18n from "i18next";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   clearDownload as clearDownloadAction,
@@ -131,6 +138,19 @@ export function App() {
 
   const activeKeptPage =
     location.pathname in KEPT_ALIVE_PAGES ? location.pathname : null;
+
+  // Orion page entrance: the new page rises and fades in. WAAPI leaves no transform
+  // behind, so position: fixed children are only offset while it runs.
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    contentRef.current?.animate(
+      [
+        { opacity: 0, transform: "translateY(12px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 380, easing: "cubic-bezier(0.34, 1.25, 0.64, 1)" }
+    );
+  }, [location.pathname]);
 
   if (activeKeptPage && !visitedPages.includes(activeKeptPage)) {
     setVisitedPages([...visitedPages, activeKeptPage]);
@@ -679,7 +699,11 @@ export function App() {
                 {KEPT_ALIVE_PAGES[path]()}
               </div>
             ))}
-            {!activeKeptPage && <Outlet />}
+            {!activeKeptPage && (
+              <Suspense fallback={null}>
+                <Outlet />
+              </Suspense>
+            )}
           </section>
         </article>
       </main>

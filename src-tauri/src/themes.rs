@@ -184,7 +184,7 @@ pub fn open_editor(app: &AppHandle, id: &str) -> Result<(), String> {
     let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("themeId", id).finish();
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("tauri.html#/theme-editor?{query}").into()))
         .title("Chimaera")
-        .inner_size(720.0, 720.0)
+        .inner_size(1240.0, 800.0)
         .min_inner_size(600.0, 540.0)
         .background_color(tauri::webview::Color(0x0c, 0x0c, 0x0c, 0xff))
         .initialization_script(crate::process_script())

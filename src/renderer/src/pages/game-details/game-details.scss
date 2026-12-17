@@ -52,7 +52,7 @@
 
   &__description-title {
     @include globals.section-title;
-    font-size: 20px;
+    font-size: 18px;
     width: 100%;
     margin: 0;
   }
@@ -127,10 +127,18 @@
     }
   }
 
+  // Each block is a tonal card, as in the redesign.
   &__section {
     display: flex;
     flex-direction: column;
     gap: calc(globals.$spacing-unit * 1.5);
+    padding: 16px;
+    border-radius: 22px;
+    background: var(--bg-2);
+
+    &:not(:has(> *)) {
+      display: none;
+    }
   }
 
   &__description-toggle {
@@ -201,4 +209,290 @@
   100% {
     background-position: -200% 0;
   }
+}
+
+// Orion game page: hero card and content on the left, the sidebar cards on the right.
+.game-details__description-container {
+  grid-template-columns: minmax(0, 1fr) 380px;
+  padding: 8px 12px 24px;
+  gap: 20px;
+}
+
+.game-details__description-content {
+  gap: 24px;
+}
+
+.game-hero-card {
+  position: relative;
+  padding: 28px;
+  border-radius: 20px;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--hero-accent, #3b82f6) 22%, #1b1c1f),
+    #1b1c1f 85%
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  overflow: hidden;
+
+  &__head {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 24px;
+  }
+
+  // Steam hero art is 96:31; sized to that ratio so it is shown whole, then faded into the card.
+  &__art {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    aspect-ratio: 96 / 31;
+    object-fit: cover;
+    object-position: center top;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+    mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  }
+
+  // Holds the art's height in the flow; the head overlaps its faded lower part.
+  &__art-spacer {
+    aspect-ratio: 96 / 31;
+    margin: -28px -28px -140px;
+  }
+
+  // Whole poster at its own ratio, never cropped.
+  &__cover {
+    width: 150px;
+    height: auto;
+    max-height: 225px;
+    flex-shrink: 0;
+    object-fit: contain;
+    border-radius: 14px;
+    box-shadow:
+      inset 0 0 0 0.5px var(--line-strong),
+      0 14px 34px rgb(0 0 0 / 0.5);
+  }
+
+  &--art &__name {
+    align-self: flex-end;
+    text-shadow: 0 2px 12px rgb(0 0 0 / 0.6);
+  }
+
+  &__badge {
+    width: 112px;
+    height: 112px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 30%;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--hero-accent, #adc6ff) 70%, #fff);
+    color: #1b1c1f;
+    font-family: "Outfit", "Figtree", sans-serif;
+    font-size: 48px;
+    font-weight: 600;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  &__title {
+    margin: 0;
+    font-family: "Outfit", "Figtree", sans-serif;
+    font-size: 44px;
+    line-height: 52px;
+    font-weight: 500;
+    color: color-mix(in srgb, var(--hero-accent, #adc6ff) 45%, #fff);
+    overflow-wrap: anywhere;
+  }
+
+  &__edit {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+  }
+
+  // Facts read as one line ("Re-Logic, Mar 2011"); the labels stay for screen readers.
+  .description-header {
+    gap: 10px;
+  }
+
+  .description-header__facts {
+    gap: 0;
+    font-size: 15px;
+    color: var(--muted);
+  }
+
+  .description-header__fact {
+    flex-direction: row;
+
+    & + .description-header__fact {
+      padding-left: 0;
+      box-shadow: none;
+
+      &::before {
+        content: ",\00a0";
+        color: var(--muted);
+      }
+    }
+
+    dt {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    dd {
+      font-size: 15px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+  }
+
+  &__stats {
+    margin: 0;
+    display: flex;
+    align-items: stretch;
+  }
+
+  &__stat {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 2px;
+    text-align: center;
+
+    & + & {
+      border-left: 1px solid var(--line);
+    }
+
+    dd {
+      margin: 0;
+      font-family: "Outfit", "Figtree", sans-serif;
+      font-size: 24px;
+      line-height: 30px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    dt {
+      font-size: 13px;
+      color: var(--muted);
+    }
+  }
+
+  // The sidebar's ProtonDB card already shows the tier.
+  .hero-panel__protondb {
+    display: none;
+  }
+
+  // The panel sits flat inside the card; its first action is the gold Play.
+  .hero-panel {
+    position: relative;
+    padding: 0;
+    min-height: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .hero-panel__actions {
+    flex: 1;
+    justify-content: flex-end;
+  }
+
+  .hero-panel__progress-bar {
+    bottom: -12px;
+  }
+
+  .hero-panel-actions__container {
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .hero-panel-actions__separator {
+    display: none;
+  }
+
+  .hero-panel-actions__action {
+    height: 48px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--fill-hover);
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+
+    &:first-child {
+      flex: 1;
+      background: var(--gold);
+      color: #121212;
+    }
+  }
+}
+
+// Sidebar sections as Orion cards.
+.content-sidebar {
+  gap: 16px;
+}
+
+.content-sidebar .sidebar-section {
+  background: #1b1c1f;
+  border-radius: 20px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.content-sidebar .sidebar-section__header {
+  padding: 20px 22px 12px;
+}
+
+.content-sidebar .sidebar-section__button {
+  font-family: "Outfit", "Figtree", sans-serif;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+// The board shows shots as a strip; the viewer stays but at about half a screen tall.
+.game-details__description-content .gallery-slider__viewport {
+  width: min(100%, calc(46vh * 16 / 9));
+  border-radius: 20px;
 }

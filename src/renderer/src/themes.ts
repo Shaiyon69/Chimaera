@@ -6,14 +6,33 @@ export interface ThemePreset {
   preview: [string, string, string];
 }
 
-export const DEFAULT_PRESET = "oled";
+export const DEFAULT_PRESET = "chimaera";
 const NOCTALIA_PRESET = "noctalia";
 const NOCTALIA_POLL_MS = 2000;
 let noctaliaTimer: ReturnType<typeof setInterval> | undefined;
 const STORAGE_KEY = "chimaera.themePreset";
 
-// Pure #000 surfaces (pixels off) separated by borders, grayscale accent.
 export const THEME_PRESETS: ThemePreset[] = [
+  // The 2026-12 Orion redesign: #121212 ground, gray tonal surfaces, blue accent, gold highlight.
+  {
+    id: "chimaera",
+    name: "Chimaera",
+    css: `:root {
+      --bg: #121212; --backdrop: #121212; --shade: 0 0 0;
+      --bg-2: #1b1c1f;
+      --glass-1: #1b1c1f; --glass-2: #24262b; --glass-3: #2e3138;
+      --fill: #24262b; --fill-hover: #2e3138;
+      --line: rgb(255 255 255 / 0.08); --line-strong: #2e3138;
+      --rim: none;
+      --accent: #adc6ff; --accent-text: #adc6ff; --on-accent: #0f1d3a;
+      --accent-container: #2c4068;
+      --danger: #e5676f;
+      --radius: 20px;
+      --text: #e6e6ea; --muted: #b6bac4; --faint: #9a9fab;
+    }`,
+    preview: ["#121212", "#24262b", "#adc6ff"],
+  },
+  // Pure #000 surfaces (pixels off) separated by borders, grayscale accent.
   {
     id: "oled",
     name: "OLED",
@@ -118,6 +137,17 @@ export function setPreset(id: string) {
   applyPreset(THEME_PRESETS.find((p) => p.id === id)?.css ?? "");
 }
 
+// One-time move to the redesign palette; the user can pick another preset afterwards.
+const REDESIGN_KEY = "chimaera.redesignPreset";
+
 export function loadPreset() {
+  try {
+    if (!localStorage.getItem(REDESIGN_KEY)) {
+      localStorage.setItem(REDESIGN_KEY, "1");
+      localStorage.setItem(STORAGE_KEY, DEFAULT_PRESET);
+    }
+  } catch {
+    // storage blocked: getPresetId falls back to the default anyway
+  }
   setPreset(getPresetId());
 }

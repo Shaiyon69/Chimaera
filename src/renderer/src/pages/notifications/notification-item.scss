@@ -132,3 +132,99 @@
     }
   }
 }
+
+// Orion: flat card, blue unread dot, tinted icon tile, time beside the title.
+.notification-item {
+  gap: 16px;
+  min-height: 80px;
+  padding: 14px 56px 14px 18px;
+  border: 0;
+  border-radius: 20px;
+  background: #1b1c1f;
+  box-shadow: none;
+  color: var(--text);
+  opacity: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: #24262a;
+    opacity: 1;
+  }
+
+  &--unread {
+    background: #1b1c1f;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #adc6ff;
+    outline-offset: 2px;
+  }
+
+  &__dot {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  &--unread &__dot {
+    background: #adc6ff;
+  }
+
+  &__picture {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    background: #2a2a2a;
+    color: #adc6ff;
+
+    &--download_complete,
+    &--extraction_complete {
+      background: #2c3f63;
+    }
+
+    &--achievement_unlocked {
+      background: #e8c77d;
+      color: #121212;
+    }
+  }
+
+  &__heading {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  &__title,
+  &--unread .notification-item__title {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__time {
+    flex-shrink: 0;
+    font-size: 12px;
+  }
+
+  &__description {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  &__dismiss {
+    top: 50%;
+    right: 14px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: var(--muted);
+    opacity: 1;
+    transform: translateY(-50%);
+  }
+}

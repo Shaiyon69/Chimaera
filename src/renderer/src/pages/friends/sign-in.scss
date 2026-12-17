@@ -1,0 +1,156 @@
+@use "sass:list";
+
+// Orion sign-in: art card on the left, form on the right.
+.sign-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+  width: 100%;
+  height: 100%;
+  padding: 8px 32px 32px;
+  box-sizing: border-box;
+
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+
+    .sign-in__art {
+      display: none;
+    }
+  }
+
+  &__art {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 12px;
+    min-height: 0;
+    padding: 48px;
+    border-radius: 28px;
+    background: linear-gradient(180deg, #2c3f63 0%, #1b1c1f 70%);
+    overflow: hidden;
+  }
+
+  &__badges {
+    position: relative;
+    flex: 1;
+    min-height: 200px;
+  }
+
+  // Fixed spots so the scatter looks placed, not random.
+  &__badge {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    border-radius: 30%;
+    overflow: hidden;
+    font-family: "Outfit", sans-serif;
+    font-weight: 700;
+
+    $spots: (
+      (12%, 6%, 96px, 40px),
+      (2%, 34%, 72px, 30px),
+      (24%, 62%, 88px, 36px),
+      (54%, 14%, 76px, 32px),
+      (60%, 46%, 104px, 44px),
+      (74%, 74%, 64px, 26px)
+    );
+
+    @for $i from 1 through 6 {
+      $s: list.nth($spots, $i);
+      &:nth-child(#{$i}) {
+        top: list.nth($s, 1);
+        left: list.nth($s, 2);
+        width: list.nth($s, 3);
+        height: list.nth($s, 3);
+        font-size: list.nth($s, 4);
+      }
+    }
+  }
+
+  &__tagline {
+    max-width: 480px;
+    margin: 0;
+    font-family: "Outfit", sans-serif;
+    font-size: 40px;
+    font-weight: 400;
+    line-height: 1.15;
+  }
+
+  &__tagline-body {
+    max-width: 440px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  &__form {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    overflow-y: auto;
+
+    .friends__sign-in {
+      max-width: 460px;
+      margin: auto 0;
+      padding: 0;
+      gap: 16px;
+    }
+
+    .friends__title {
+      font-family: "Outfit", sans-serif;
+      font-size: 32px;
+      font-weight: 400;
+    }
+
+    .friends__hint {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .text-field-container__text-field {
+      min-height: 56px;
+      border-radius: 18px;
+    }
+
+    .text-field-container__text-field-input {
+      font-size: 16px;
+    }
+
+    .friends__no-account {
+      font-size: 14px;
+    }
+
+    .friends__link {
+      color: #adc6ff;
+      font-weight: 600;
+    }
+  }
+
+  &__logo {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 30%;
+    overflow: hidden;
+    background: #adc6ff;
+    color: #121212;
+    font-family: "Outfit", sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+  }
+
+  &__submit {
+    min-height: 56px;
+    margin-top: 12px;
+    border-radius: 999px;
+    background: #adc6ff;
+    color: #121212;
+    font-size: 16px;
+
+    &:hover:not(:disabled) {
+      background: #c2d5ff;
+    }
+  }
+}

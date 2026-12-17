@@ -407,7 +407,7 @@ pub fn open_launcher_window(app: &AppHandle, shop: &str, object_id: &str) -> Res
     }
     builder
         .title("Chimaera")
-        .inner_size(550.0, 320.0)
+        .inner_size(600.0, 340.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)

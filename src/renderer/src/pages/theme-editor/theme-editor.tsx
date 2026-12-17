@@ -3,7 +3,7 @@ import "./theme-editor.scss";
 import Editor from "@monaco-editor/react";
 import { AchievementCustomNotificationPosition, Theme } from "@types";
 import { useSearchParams } from "react-router-dom";
-import { Button, SelectField, TextField } from "@renderer/components";
+import { SelectField } from "@renderer/components";
 import {
   CheckIcon,
   UploadIcon,
@@ -15,7 +15,6 @@ import cn from "classnames";
 import { injectCustomCss, getAchievementSoundVolume } from "@renderer/helpers";
 import { AchievementNotificationItem } from "@renderer/components/achievements/notification/achievement-notification";
 import { generateAchievementCustomNotificationTest } from "@shared";
-import { CollapsedMenu } from "@renderer/components/collapsed-menu/collapsed-menu";
 import { levelDBService } from "@renderer/services/leveldb.service";
 import app from "../../app.scss?inline";
 import styles from "../../components/achievements/notification/achievement-notification.scss?inline";
@@ -47,6 +46,13 @@ export default function ThemeEditor() {
     useState<AchievementCustomNotificationPosition>("top-left");
 
   const [shadowRootRef, setShadowRootRef] = useState<HTMLElement | null>(null);
+  const [themes, setThemes] = useState<Theme[]>([]);
+
+  useEffect(() => {
+    levelDBService
+      .values("themes")
+      .then((values) => setThemes(values as Theme[]));
+  }, []);
 
   const achievementPreview = useMemo(() => {
     return {
@@ -206,133 +212,186 @@ export default function ThemeEditor() {
     }));
   }, [t]);
 
+  const variationOptions = Object.values(
+    notificationVariations
+  ) as (keyof typeof notificationVariations)[];
+
   return (
     <div className="theme-editor">
-      <div
-        className={cn("theme-editor__header", {
-          "theme-editor__header--darwin": window.electron.platform === "darwin",
-        })}
-      >
-        <h1>{theme?.name}</h1>
-        {hasUnsavedChanges && (
-          <div className="theme-editor__header__status"></div>
-        )}
-      </div>
+      <aside className="theme-editor__themes">
+        <h2 className="theme-editor__label">{t("theme_editor_themes")}</h2>
+        <ul className="theme-editor__theme-list">
+          {themes.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={cn("theme-editor__theme", {
+                  "theme-editor__theme--current": item.id === theme?.id,
+                })}
+                aria-current={item.id === theme?.id ? "page" : undefined}
+                onClick={() =>
+                  item.id !== theme?.id &&
+                  window.electron.openEditorWindow(item.id)
+                }
+              >
+                <span className="theme-editor__theme-swatch" aria-hidden="true">
+                  <span />
+                  <span />
+                </span>
+                <span className="theme-editor__theme-text">
+                  <span className="theme-editor__theme-name">{item.name}</span>
+                  <span className="theme-editor__theme-meta">
+                    {item.authorName ?? t("theme_editor_custom")}
+                  </span>
+                </span>
+                {item.isActive && (
+                  <span className="theme-editor__theme-active">
+                    <CheckIcon size={14} />
+                    {t("theme_editor_in_use")}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
 
-      <div className="theme-editor__editor">
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-          }}
-        >
-          <Editor
-            theme="vs-dark"
-            defaultLanguage="css"
-            value={code}
-            onChange={handleEditorChange}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 14,
-              lineNumbers: "on",
-              wordWrap: "on",
-              automaticLayout: true,
-            }}
-          />
-        </div>
-      </div>
+      <main className="theme-editor__main">
+        <header className="theme-editor__header">
+          <h1 className="theme-editor__title">{theme?.name}</h1>
+          {hasUnsavedChanges && (
+            <span className="theme-editor__chip">
+              {t("theme_editor_unsaved")}
+            </span>
+          )}
+          <span className="theme-editor__spacer" />
+          <button
+            type="button"
+            className="theme-editor__save"
+            onClick={handleSave}
+          >
+            <CheckIcon size={18} />
+            {t("editor_tab_save")}
+          </button>
+        </header>
 
-      <div className="theme-editor__footer">
-        <CollapsedMenu title={t("notification_preview")}>
-          <div className="theme-editor__notification-preview">
-            <div className="theme-editor__notification-preview-controls">
-              <div className="theme-editor__notification-controls">
-                <SelectField
-                  className="theme-editor__notification-preview__select-variation"
-                  label={t("variation")}
-                  options={Object.values(notificationVariations).map(
-                    (variation) => {
-                      return {
-                        key: variation,
-                        value: variation,
-                        label: t(variation),
-                      };
-                    }
-                  )}
-                  onChange={(value) =>
-                    setNotificationVariation(
-                      value.target.value as keyof typeof notificationVariations
-                    )
-                  }
-                />
-
-                <SelectField
-                  label={t("alignment")}
-                  value={notificationAlignment}
-                  onChange={(e) =>
-                    setNotificationAlignment(
-                      e.target.value as AchievementCustomNotificationPosition
-                    )
-                  }
-                  options={achievementCustomNotificationPositionOptions}
-                />
-              </div>
-            </div>
-
-            <TextField
-              label={t("select_achievement_sound")}
-              value={soundPath || ""}
-              placeholder={soundPath ? undefined : t("no_sound_file_selected")}
-              readOnly
-              disabled
-              rightContent={
-                <Button theme="outline" onClick={handleSelectSound}>
-                  <UploadIcon />
-                  {t("select")}
-                </Button>
-              }
+        <section className="theme-editor__code">
+          <div className="theme-editor__code-head">
+            <h2 className="theme-editor__label">{t("theme_editor_code")}</h2>
+            <span className="theme-editor__hint">
+              {t("theme_editor_save_hint")}
+            </span>
+          </div>
+          <div className="theme-editor__editor">
+            <Editor
+              theme="vs-dark"
+              defaultLanguage="css"
+              value={code}
+              onChange={handleEditorChange}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                lineNumbers: "on",
+                wordWrap: "on",
+                automaticLayout: true,
+                scrollBeyondLastLine: false,
+                padding: { top: 12 },
+              }}
             />
+          </div>
+        </section>
+      </main>
 
-            {theme?.hasCustomSound && (
-              <div className="theme-editor__sound-actions-row">
-                <Button theme="outline" onClick={handleRemoveSound}>
-                  <TrashIcon />
-                  {t("remove")}
-                </Button>
-                <Button theme="outline" onClick={handlePreviewSound}>
-                  <PlayIcon />
-                  {t("preview")}
-                </Button>
-              </div>
-            )}
+      <aside className="theme-editor__preview">
+        <h2 className="theme-editor__label">
+          {t("theme_editor_live_preview")}
+        </h2>
 
-            <div className="theme-editor__notification-preview-wrapper">
-              <root.div>
-                <style type="text/css">
-                  {app} {styles}
-                </style>
-                <section ref={setShadowRootRef}>
-                  <AchievementNotificationItem
-                    position={achievementPreview.position}
-                    achievement={achievementPreview.achievement}
-                    isClosing={isClosingNotifications}
-                  />
-                </section>
-              </root.div>
+        <div className="theme-editor__preview-card">
+          <div className="theme-editor__notification-preview-wrapper">
+            <root.div>
+              <style type="text/css">
+                {app} {styles}
+              </style>
+              <section ref={setShadowRootRef}>
+                <AchievementNotificationItem
+                  position={achievementPreview.position}
+                  achievement={achievementPreview.achievement}
+                  isClosing={isClosingNotifications}
+                />
+              </section>
+            </root.div>
+          </div>
+
+          <div className="theme-editor__group">
+            <h3 className="theme-editor__group-title">{t("variation")}</h3>
+            <div className="theme-editor__chips">
+              {variationOptions.map((variation) => (
+                <button
+                  key={variation}
+                  type="button"
+                  className={cn("theme-editor__chip-button", {
+                    "theme-editor__chip-button--on":
+                      notificationVariation === variation,
+                  })}
+                  aria-pressed={notificationVariation === variation}
+                  onClick={() => setNotificationVariation(variation)}
+                >
+                  {t(variation)}
+                </button>
+              ))}
             </div>
           </div>
-        </CollapsedMenu>
 
-        <div className="theme-editor__footer-actions">
-          <Button onClick={handleSave}>
-            <CheckIcon />
-            {t("editor_tab_save")}
-          </Button>
+          <SelectField
+            label={t("alignment")}
+            value={notificationAlignment}
+            onChange={(e) =>
+              setNotificationAlignment(
+                e.target.value as AchievementCustomNotificationPosition
+              )
+            }
+            options={achievementCustomNotificationPositionOptions}
+          />
+
+          <div className="theme-editor__group">
+            <h3 className="theme-editor__group-title">
+              {t("theme_editor_sound")}
+            </h3>
+            <p className="theme-editor__sound-path" title={soundPath}>
+              {soundPath || t("no_sound_file_selected")}
+            </p>
+            <div className="theme-editor__chips">
+              <button
+                type="button"
+                className="theme-editor__chip-button"
+                onClick={handleSelectSound}
+              >
+                <UploadIcon size={14} />
+                {t("select")}
+              </button>
+              {theme?.hasCustomSound && (
+                <button
+                  type="button"
+                  className="theme-editor__chip-button"
+                  onClick={handleRemoveSound}
+                >
+                  <TrashIcon size={14} />
+                  {t("remove")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="theme-editor__chip-button"
+                onClick={handlePreviewSound}
+              >
+                <PlayIcon size={14} />
+                {t("preview")}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

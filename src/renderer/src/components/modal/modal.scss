@@ -1,8 +1,7 @@
 @use "../../scss/globals.scss";
 
 .modal {
-  animation: scale-fade-in 0.2s cubic-bezier(0.33, 1, 0.68, 1) 0s 1 normal none
-    running;
+  animation: scale-fade-in 0.34s var(--spring-soft) 0s 1 normal none running;
   background: var(--glass-3);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
@@ -19,6 +18,7 @@
 
   &--closing {
     animation-name: scale-fade-out;
+    animation-timing-function: var(--ease);
     opacity: 0;
   }
 
@@ -70,7 +70,7 @@
 @keyframes scale-fade-in {
   0% {
     opacity: 0;
-    scale: 0.5;
+    scale: 0.92;
   }
   100% {
     opacity: 1;
@@ -85,6 +85,12 @@
   }
   100% {
     opacity: 0;
-    scale: 0.5;
+    scale: 0.92;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal {
+    animation-duration: 0.01s;
   }
 }

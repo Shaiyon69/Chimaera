@@ -9,7 +9,7 @@ import { createKeyring, type DmKeyring } from "./dm-crypto";
 
 const friendsCacheKey = (userId: string) => `messapp:friends:${userId}`;
 
-const readFriendsCache = (userId: string): FriendRow[] => {
+export const readFriendsCache = (userId: string): FriendRow[] => {
   try {
     return JSON.parse(localStorage.getItem(friendsCacheKey(userId)) ?? "[]");
   } catch {
