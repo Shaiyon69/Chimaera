@@ -80,7 +80,16 @@ pub async fn catalogue(app: &AppHandle, shop: &str, object_id: &str, fresh: bool
         "method": "get", "url": format!("/games/{shop}/{object_id}/achievements"),
         "params": { "language": lang }, "options": { "needsAuth": false },
     });
-    match crate::hydra_api::call(&store, &version, &request).await {
+    let mut response = crate::hydra_api::call(&store, &version, &request).await;
+    // Hydra wants a login for games it has not cached; without a list their unlocks cannot be shown.
+    if shop == "steam" && cached_list().is_empty() && !matches!(&response, Ok(Value::Array(list)) if !list.is_empty()) {
+        match crate::steam::public_catalogue(object_id, &lang).await {
+            Ok(list) if !list.is_empty() => response = Ok(Value::Array(list)),
+            Ok(_) => {}
+            Err(error) => eprintln!("[achievements] Steam catalogue for {key} failed: {error}"),
+        }
+    }
+    match response {
         Ok(Value::Array(list)) if !list.is_empty() => {
             let _ = store.put(CATALOGUE, &key, &json!({ "language": lang, "achievements": list, "updatedAt": now_ms() }));
             list
@@ -185,8 +194,8 @@ pub(crate) fn store_counts(store: &Store, key: &str, unlocked: &[Value], catalog
 }
 
 /// mergeAchievements: stores new unlocks and refreshes the counts. `publish` also tells
-/// the open game page; it is off for the silent startup scan. `popup` is off for unlocks
-/// the Steam client found, since Steam already showed its own.
+/// the open game page; it is off for the silent startup scan. `popup` announces the new
+/// unlocks with a system notification and the achievement card.
 pub async fn merge(app: &AppHandle, shop: &str, object_id: &str, found: &[Unlock], publish: bool, popup: bool) -> Result<usize, String> {
     let key = game_key(shop, object_id);
     let fresh = {
@@ -220,11 +229,10 @@ pub async fn merge(app: &AppHandle, shop: &str, object_id: &str, found: &[Unlock
     // Every unlock gets its own pop-up (icon, title, description), the startup scan's too.
     if popup && achievement_popup::enabled(&preferences) {
         let infos = achievement_popup::notification_infos(&fresh, previously_unlocked, &catalogue);
+        let game = store.get("games", &key)?;
+        achievement_popup::show_toast(app, game["title"].as_str().unwrap_or_default(), &infos);
         if achievement_popup::custom_enabled(&preferences) {
             achievement_popup::show_achievements(app, &achievement_popup::position(&preferences), infos);
-        } else {
-            let game = store.get("games", &key)?;
-            achievement_popup::show_toast(app, game["title"].as_str().unwrap_or_default(), &infos);
         }
     }
     Ok(fresh.len())
@@ -390,12 +398,17 @@ impl AchievementWatcher {
     }
 }
 
-/// The unlocks in `files` as (Steam client cache, every other source). Steam shows its
-/// own pop-up for the first list, so only the second gets Chimaera's.
+/// The unlocks in `files` as (Steam client cache, every other source). The first list can
+/// hold years of history, so only its fresh unlocks are announced (`split_at`).
 fn parse_all(files: &[AchievementFile]) -> (Vec<Unlock>, Vec<Unlock>) {
     let (steam, other): (Vec<&AchievementFile>, Vec<&AchievementFile>) = files.iter().partition(|f| f.cracker == achievement_files::Cracker::Steam);
     let parse = |list: Vec<&AchievementFile>| list.into_iter().flat_map(achievement_files::parse_file).collect();
     (parse(steam), parse(other))
+}
+
+/// Splits unlocks into (before `since`, from `since` on), in milliseconds.
+fn split_at(unlocks: Vec<Unlock>, since: i64) -> (Vec<Unlock>, Vec<Unlock>) {
+    unlocks.into_iter().partition(|u| u.unlock_time < since)
 }
 
 /// Reads every game's files once without notifications (preSearchAchievements), then
@@ -409,6 +422,8 @@ pub fn spawn(app: AppHandle) {
         let backfill_app = app.clone();
         tauri::async_runtime::spawn(async move { backfill_catalogues(&backfill_app).await });
         let mut first = true;
+        // Steam stores unlock times in whole seconds.
+        let started = now_ms() as i64 / 1000 * 1000;
         loop {
             let (games, steam) = {
                 let store = app.state::<Store>();
@@ -432,9 +447,11 @@ pub fn spawn(app: AppHandle) {
             .await
             .unwrap_or_default();
             for (shop, id, (steam_unlocks, other_unlocks)) in found {
-                // Steam first: an unlock both report is then stored without a Chimaera pop-up.
-                if let Err(error) = merge(&app, &shop, &id, &steam_unlocks, !first, false).await {
-                    eprintln!("[achievements] merge {shop}:{id} failed: {error}");
+                let (history, earned_now) = split_at(steam_unlocks, started);
+                for (unlocks, popup) in [(history, false), (earned_now, true)] {
+                    if let Err(error) = merge(&app, &shop, &id, &unlocks, !first, popup).await {
+                        eprintln!("[achievements] merge {shop}:{id} failed: {error}");
+                    }
                 }
                 // Unlocks earned while Chimaera was closed pop up one by one too.
                 if let Err(error) = merge(&app, &shop, &id, &other_unlocks, !first, true).await {
@@ -650,10 +667,16 @@ mod tests {
 
     #[test]
     fn same_unlock_from_both_sources_is_new_once() {
-        // The watcher merges the Steam list first, so a crack file repeating it adds nothing (and shows no pop-up).
+        // The watcher merges the Steam list first, so a crack file repeating it adds nothing (and shows no second pop-up).
         let from_steam = new_unlocks(&[], &[u("ACH_A", 3)]);
         assert_eq!(from_steam.len(), 1);
         assert!(new_unlocks(&from_steam, &[u("ach_a", 4)]).is_empty());
+    }
+
+    #[test]
+    fn only_steam_unlocks_earned_while_running_are_announced() {
+        let (history, now) = split_at(vec![u("OLD", 1_000), u("NO_TIME", 0), u("NEW", 5_000)], 5_000);
+        assert_eq!((names(&history), names(&now)), (vec!["OLD", "NO_TIME"], vec!["NEW"]));
     }
 
     #[test]

@@ -19,7 +19,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWi
 pub const LABEL: &str = "achievement-notification";
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 180.0;
-const HOST_READY_TIMEOUT: Duration = Duration::from_millis(5_000);
+/// Generous: a game can keep the CPU busy while the page loads.
+const HOST_READY_TIMEOUT: Duration = Duration::from_millis(20_000);
 const CONTENT_READY_TIMEOUT: Duration = Duration::from_millis(5_000);
 const COMPLETION_TIMEOUT: Duration = Duration::from_millis(6_450);
 
@@ -70,6 +71,15 @@ pub fn corner(position: &str, origin: (i32, i32), size: (u32, u32), scale: f64) 
 }
 
 fn move_to(app: &AppHandle, position: &str) {
+    #[cfg(target_os = "linux")]
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let (target, position) = (window.clone(), position.to_string());
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(window) = target.gtk_window() {
+                crate::layer_shell::place(&window, &position);
+            }
+        });
+    }
     let (Some(window), Ok(Some(monitor))) = (app.get_webview_window(LABEL), app.primary_monitor()) else { return };
     let (origin, size) = (monitor.position(), monitor.size());
     let (x, y) = corner(position, (origin.x, origin.y), (size.width, size.height), monitor.scale_factor());
@@ -77,7 +87,7 @@ fn move_to(app: &AppHandle, position: &str) {
 }
 
 fn create_window(app: &AppHandle) -> Result<(), String> {
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("tauri.html#/achievement-notification".into()))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("tauri.html#/achievement-notification".into()))
         // Own title so a Wayland compositor rule can size and place it (they ignore set_position).
         .title("Chimaera achievement")
         .inner_size(WIDTH, HEIGHT)
@@ -92,8 +102,20 @@ fn create_window(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .initialization_script(crate::process_script())
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // Wayland compositors draw fullscreen games over normal windows, always-on-top or not.
+    #[cfg(target_os = "linux")]
+    {
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(window) = target.gtk_window() {
+                crate::layer_shell::init_overlay(&window, (WIDTH as i32, HEIGHT as i32));
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
+    Ok(())
 }
 
 fn destroy_window(app: &AppHandle) {
@@ -221,10 +243,14 @@ fn is_rare(points: f64) -> bool {
 }
 
 /// AchievementNotificationInfo for each new unlock, oldest first (publishAchievementUnlockNotifications).
-/// The last one is platinum when it completes the list.
+/// The last one is platinum when it completes the list. Without a list the raw name is shown;
+/// with one, names it lacks are emulator noise and skipped.
 pub fn notification_infos(new: &[Value], previously_unlocked: usize, catalogue: &[Value]) -> Vec<Value> {
     let mut sorted: Vec<&Value> = new.iter().collect();
     sorted.sort_by_key(|u| u["unlockTime"].as_i64().unwrap_or(0));
+    if catalogue.is_empty() {
+        return sorted.iter().map(|u| json!({ "title": u["name"], "description": "", "isHidden": false, "isRare": false, "isPlatinum": false, "iconUrl": "" })).collect();
+    }
     let matched: Vec<&Value> = sorted
         .iter()
         .filter_map(|u| {
@@ -243,7 +269,7 @@ pub fn notification_infos(new: &[Value], previously_unlocked: usize, catalogue: 
                 "description": a["description"],
                 "points": a["points"],
                 "isHidden": a["hidden"].as_bool().unwrap_or(false),
-                "isRare": points.is_some_and(|p| p != 0.0 && is_rare(p)),
+                "isRare": points.map_or(a["globalUnlockPercentage"].as_f64().is_some_and(|p| p < 10.0), |p| p != 0.0 && is_rare(p)),
                 "isPlatinum": i == matched.len() - 1 && completes,
                 "iconUrl": a["icon"],
             })
@@ -256,7 +282,7 @@ pub fn enabled(preferences: &Value) -> bool {
     preferences["achievementNotificationsEnabled"].as_bool() != Some(false)
 }
 
-/// Whether the custom pop-up shows them; otherwise an OS toast does (publishNewAchievementNotification).
+/// Whether the achievement card shows them, on top of the OS toast.
 pub fn custom_enabled(preferences: &Value) -> bool {
     preferences["achievementCustomNotificationsEnabled"].as_bool() != Some(false)
 }
@@ -325,5 +351,7 @@ mod tests {
         assert_eq!(infos[1]["isHidden"], true);
         assert_eq!((infos[0]["isPlatinum"].as_bool(), infos[1]["isPlatinum"].as_bool()), (Some(false), Some(true)));
         assert_eq!(notification_infos(&new[..1], 0, &catalogue)[0]["isPlatinum"], false);
+        assert_eq!(notification_infos(&new[..1], 0, &[])[0]["title"], "B");
+        assert!(notification_infos(&[json!({ "name": "NOISE" })], 0, &catalogue).is_empty());
     }
 }

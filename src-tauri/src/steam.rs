@@ -705,6 +705,31 @@ fn parse_schema(payload: &Value) -> Vec<SchemaItem> {
         .collect()
 }
 
+/// The public schema as a catalogue in Hydra's shape, for games Hydra only lists to signed-in users.
+fn schema_catalogue(payload: &Value, app_id: &str) -> Vec<Value> {
+    let icon = |file: &Value| file.as_str().filter(|f| !f.is_empty()).map(|f| format!("https://shared.steamstatic.com/community_assets/images/apps/{app_id}/{f}"));
+    payload["response"]["achievements"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .filter(|a| a["internal_name"].as_str().is_some_and(|n| !n.is_empty()) && a["archived"] != json!(true))
+        .map(|a| {
+            json!({
+                "name": a["internal_name"], "displayName": a["localized_name"], "description": a["localized_desc"],
+                "icon": icon(&a["icon"]), "icongray": icon(&a["icon_gray"]), "hidden": a["hidden"].as_bool().unwrap_or(false),
+                "globalUnlockPercentage": a["player_percent_unlocked"].as_str().and_then(|p| p.parse::<f64>().ok()),
+            })
+        })
+        .collect()
+}
+
+/// A game's achievement list from Steam itself; needs no login.
+pub async fn public_catalogue(app_id: &str, language: &str) -> Result<Vec<Value>, String> {
+    let request = client().map_err(|e| format!("{e:?}"))?.get(format!("{API}/IPlayerService/GetGameAchievements/v1/")).query(&[("appid", app_id), ("language", crate::shop_details::steam_language(language))]);
+    let response = request.send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    Ok(schema_catalogue(&response.json().await.map_err(|e| e.to_string())?, app_id))
+}
+
 /// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's days_from_civil).
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
@@ -1773,6 +1798,20 @@ mod tests {
         assert_eq!(parse_iso_ms(&iso_from_ms(at(2023, 3, 12, 16, 5) as u64)), Some(at(2023, 3, 12, 16, 5) as u64));
         assert_eq!(timezone_offset(Some("-18000,0")), -18000);
         assert_eq!(timezone_offset(None), 0);
+    }
+
+    #[test]
+    fn public_schema_becomes_a_catalogue() {
+        let payload = json!({ "response": { "achievements": [
+            { "internal_name": "A", "localized_name": "Alpha", "localized_desc": "Do it", "icon": "x.jpg", "icon_gray": "y.jpg", "hidden": true, "player_percent_unlocked": "38.5" },
+            { "internal_name": "OLD", "archived": true },
+        ] } });
+        let list = schema_catalogue(&payload, "620");
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0]["name"].as_str(), list[0]["displayName"].as_str(), list[0]["hidden"].as_bool()), (Some("A"), Some("Alpha"), Some(true)));
+        assert_eq!(list[0]["icon"], "https://shared.steamstatic.com/community_assets/images/apps/620/x.jpg");
+        assert_eq!(list[0]["globalUnlockPercentage"], 38.5);
+        assert!(schema_catalogue(&json!({ "response": {} }), "620").is_empty());
     }
 
     #[test]

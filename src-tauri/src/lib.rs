@@ -5,6 +5,8 @@
 mod achievement_files;
 mod achievement_popup;
 mod achievements;
+#[cfg(target_os = "linux")]
+mod layer_shell;
 mod artwork;
 mod big_picture;
 mod data_location;
