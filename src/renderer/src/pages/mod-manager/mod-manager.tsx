@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppSelector, useLibrary } from "@renderer/hooks";
@@ -140,7 +141,10 @@ export default function ModManager() {
                 aria-hidden="true"
               >
                 {game.customIconUrl || game.iconUrl ? (
-                  <img src={game.customIconUrl || game.iconUrl!} alt="" />
+                  <img
+                    src={iconImage(game.customIconUrl || game.iconUrl!, 44)}
+                    alt=""
+                  />
                 ) : (
                   game.title.trim().charAt(0).toUpperCase()
                 )}

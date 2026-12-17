@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -188,7 +189,7 @@ export function ScanGamesModal({
         <li key={game.executablePath} className="scan-games-modal__game-item">
           {game.iconUrl ? (
             <img
-              src={game.iconUrl}
+              src={iconImage(game.iconUrl, 32)}
               alt=""
               className="scan-games-modal__game-icon"
             />
@@ -340,7 +341,7 @@ export function ScanGamesModal({
                       >
                         {choice.iconUrl && (
                           <img
-                            src={choice.iconUrl}
+                            src={iconImage(choice.iconUrl, 16)}
                             alt=""
                             className="scan-games-modal__choice-icon"
                           />

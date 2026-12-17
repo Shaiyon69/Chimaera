@@ -1,4 +1,4 @@
-import { cachedImage } from "@shared";
+import { iconImage } from "@shared";
 import SteamLogo from "@renderer/assets/steam-logo.svg?react";
 import { LibraryGame } from "@types";
 import cn from "classnames";
@@ -61,10 +61,11 @@ export function SidebarGameItem({
   };
 
   const isCustomGame = game.shop === "custom";
-  const sidebarIcon = cachedImage(
+  const sidebarIcon = iconImage(
     isCustomGame
       ? game.libraryImageUrl || game.iconUrl
-      : game.customIconUrl || game.iconUrl
+      : game.customIconUrl || game.iconUrl,
+    20
   );
 
   // Determine fallback icon based on game type

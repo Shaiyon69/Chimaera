@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tintFor } from "@renderer/pages/library/library-game-row";
 import { useTranslation } from "react-i18next";
@@ -797,7 +798,10 @@ export function ModsPanel({
           aria-hidden="true"
         >
           {game.customIconUrl || game.iconUrl ? (
-            <img src={game.customIconUrl || game.iconUrl!} alt="" />
+            <img
+              src={iconImage(game.customIconUrl || game.iconUrl!, 64)}
+              alt=""
+            />
           ) : (
             title.trim().charAt(0).toUpperCase()
           )}

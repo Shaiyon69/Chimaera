@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, XIcon } from "@primer/octicons-react";
@@ -105,7 +106,7 @@ function PersonLabel({
       {presence?.playing?.iconUrl && (
         <img
           className="friends__game-icon"
-          src={presence.playing.iconUrl}
+          src={iconImage(presence.playing.iconUrl, 32)}
           alt=""
           loading="lazy"
         />

@@ -13,6 +13,7 @@ import {
   formatBytes,
   formatBytesToMbps,
   getFinishedDownloadStep,
+  iconImage,
 } from "@shared";
 import { addMilliseconds } from "date-fns";
 import {
@@ -392,7 +393,7 @@ function HeroDownloadView({
       <div className="download-group__hero-head">
         <span className="download-group__hero-badge" aria-hidden="true">
           {iconUrl ? (
-            <img src={iconUrl} alt="" />
+            <img src={iconImage(iconUrl, 72)} alt="" />
           ) : (
             game.title.trim().charAt(0).toUpperCase()
           )}

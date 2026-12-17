@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "react-tooltip";
@@ -243,7 +244,7 @@ export function SearchDropdown({
                     >
                       {item.iconUrl ? (
                         <img
-                          src={item.iconUrl}
+                          src={iconImage(item.iconUrl, 16)}
                           alt=""
                           className="search-dropdown__item-icon search-dropdown__item-icon--image"
                         />

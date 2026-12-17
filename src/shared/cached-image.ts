@@ -19,6 +19,20 @@ export const cachedImage = <T extends string | null | undefined>(url: T): T => {
   return `${CACHED_IMAGE_SCHEME}:${encodeURIComponent(url)}` as T;
 };
 
+/**
+ * `cachedImage` scaled to the CSS pixels the icon is drawn at: WebKitGTK shrinks
+ * large icons with jagged edges, so the Rust side does it.
+ */
+export const iconImage = <T extends string | null | undefined>(
+  url: T,
+  size: number
+): T => {
+  const cached = cachedImage(url);
+  if (!cached || cached === url) return url;
+  const pixels = Math.ceil(size * (globalThis.devicePixelRatio || 1));
+  return `${cached}?size=${pixels}` as T;
+};
+
 /** The original URL of a `cached-image:` URL, or null if it is not one. */
 export const parseCachedImageUrl = (url: string): string | null => {
   const prefix = `${CACHED_IMAGE_SCHEME}:`;

@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -59,7 +60,7 @@ export function AchievementsGameList({
               aria-hidden="true"
             >
               {icon ? (
-                <img src={icon} alt="" />
+                <img src={iconImage(icon, 44)} alt="" />
               ) : (
                 game.title.trim().charAt(0).toUpperCase()
               )}

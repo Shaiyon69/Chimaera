@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import {
   useCallback,
   useEffect,
@@ -861,7 +862,11 @@ export function ChatPanel({
               }
             >
               {presence.playing.iconUrl && (
-                <img src={presence.playing.iconUrl} alt="" width={16} />
+                <img
+                  src={iconImage(presence.playing.iconUrl, 16)}
+                  alt=""
+                  width={16}
+                />
               )}
               <span>
                 {playtime

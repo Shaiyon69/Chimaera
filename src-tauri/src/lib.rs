@@ -165,10 +165,10 @@ pub fn run() {
         })
         .register_asynchronous_uri_scheme_protocol("cached-image", |ctx, request, responder| {
             let dir = ctx.app_handle().path().chimaera_data_dir().map(|dir| image_cache::cache_dir(&dir));
-            let path = request.uri().path().to_string();
+            let uri = request.uri().clone();
             tauri::async_runtime::spawn(async move {
                 let response = match dir {
-                    Ok(dir) => image_cache::handle(&dir, &path).await,
+                    Ok(dir) => image_cache::handle(&dir, uri.path(), uri.query()).await,
                     Err(_) => image_cache::status(tauri::http::StatusCode::INTERNAL_SERVER_ERROR),
                 };
                 responder.respond(response);

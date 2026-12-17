@@ -4,7 +4,7 @@ import { Download, EllipsisVertical, Play } from "lucide-react";
 import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
 import { useAppSelector, useDate, useGameCard } from "@renderer/hooks";
-import { getDisplayedPlayTimeInMilliseconds } from "@shared";
+import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { resolveImageSource } from "./library-game-card";
 
 // Scalloped badge tints from the Orion boards: [fill, letter].
@@ -29,7 +29,10 @@ export function GameBadge({
   size = 56,
 }: Readonly<{ game: LibraryGame; size?: number }>) {
   const [fill, ink] = tintFor(game.title ?? "");
-  const icon = resolveImageSource(game.customIconUrl ?? game.iconUrl);
+  const iconUrl = game.customIconUrl ?? game.iconUrl;
+  const icon = /^https?:/i.test(iconUrl ?? "")
+    ? iconImage(iconUrl, size)
+    : resolveImageSource(iconUrl);
 
   return (
     <span

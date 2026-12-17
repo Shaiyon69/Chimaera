@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { PencilIcon } from "@primer/octicons-react";
-import { getDisplayedPlayTimeInMilliseconds } from "@shared";
+import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { gameDetailsContext } from "@renderer/context";
 import { useDate, useFormat } from "@renderer/hooks";
 import { MAX_MINUTES_TO_SHOW_IN_PLAYTIME } from "@renderer/constants";
@@ -84,7 +84,7 @@ export function GameHeroCard({
         ) : (
           <span className="game-hero-card__badge" aria-hidden="true">
             {iconUrl ? (
-              <img src={iconUrl} alt="" />
+              <img src={iconImage(iconUrl, 112)} alt="" />
             ) : (
               title.trim().charAt(0).toUpperCase()
             )}

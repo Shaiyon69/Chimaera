@@ -13,7 +13,7 @@ import type { ComparedAchievements } from "@types";
 import { Link, ProgressBar } from "@renderer/components";
 import { ComparedAchievementList } from "./compared-achievement-list";
 import { AchievementList } from "./achievement-list";
-import { SHOW_ACHIEVEMENT_POINTS } from "@shared";
+import { SHOW_ACHIEVEMENT_POINTS, iconImage } from "@shared";
 import { AchievementPanel } from "./achievement-panel";
 import { ComparedAchievementPanel } from "./compared-achievement-panel";
 import { RetroAchievementsConnectBanner } from "@renderer/components/retro-achievements-connect-banner/retro-achievements-connect-banner";
@@ -212,7 +212,10 @@ export function AchievementsContent({
                 aria-hidden="true"
               >
                 {game?.customIconUrl || game?.iconUrl ? (
-                  <img src={game.customIconUrl || game.iconUrl!} alt="" />
+                  <img
+                    src={iconImage(game.customIconUrl || game.iconUrl!, 64)}
+                    alt=""
+                  />
                 ) : (
                   gameTitle.trim().charAt(0).toUpperCase()
                 )}

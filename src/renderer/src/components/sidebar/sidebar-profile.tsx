@@ -1,3 +1,4 @@
+import { iconImage } from "@shared";
 import { useNavigate } from "react-router-dom";
 import { useAppSelector, useUserDetails } from "@renderer/hooks";
 import { useMemo, useState } from "react";
@@ -79,7 +80,7 @@ function ClassicGameDisc({ iconUrl }: Readonly<ClassicGameDiscProps>) {
       {iconUrl && !hasArtworkError ? (
         <img
           className="sidebar-profile__classic-disc-artwork"
-          src={iconUrl}
+          src={iconImage(iconUrl, 32)}
           alt=""
           onError={() => setHasArtworkError(true)}
         />
@@ -135,7 +136,7 @@ export function SidebarProfile() {
           className="sidebar-profile__game-running-icon"
           alt={gameRunning.title}
           width={24}
-          src={gameRunning.iconUrl}
+          src={iconImage(gameRunning.iconUrl, 32)}
         />
       );
     }

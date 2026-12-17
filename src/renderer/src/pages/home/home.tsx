@@ -28,7 +28,7 @@ import {
 import { logger } from "@renderer/logger";
 import { buildGameDetailsPath, ensureArray } from "@renderer/helpers";
 import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
-import { CatalogueCategory, cachedImage } from "@shared";
+import { CatalogueCategory, cachedImage, iconImage } from "@shared";
 import "./home.scss";
 
 const categories = Object.values(CatalogueCategory);
@@ -404,7 +404,7 @@ export default function Home() {
                     >
                       <span className="home__ranked-icon">
                         {game.iconUrl && (
-                          <img src={cachedImage(game.iconUrl)} alt="" />
+                          <img src={iconImage(game.iconUrl, 48)} alt="" />
                         )}
                       </span>
                       <span className="home__ranked-text">

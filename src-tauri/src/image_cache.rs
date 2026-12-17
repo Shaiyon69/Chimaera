@@ -1,9 +1,12 @@
 //! `cached-image:` scheme: catalogue artwork kept on disk so the library renders
 //! offline. Same keys, layout and size cap as Electron's services/image-cache.ts.
 
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use image::imageops::{resize, FilterType};
+use image::{DynamicImage, ImageFormat, Rgba};
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Response, StatusCode};
 
@@ -78,9 +81,47 @@ fn store(dir: &Path, key: &str, ext: &str, bytes: &[u8]) -> std::io::Result<()> 
 }
 
 /// Serves from disk, fetching once on a miss. Non-images pass straight through uncached.
-pub async fn handle(dir: &Path, path: &str) -> Response<Vec<u8>> {
+/// A `size=<px>` query scales the picture down to that many pixels.
+pub async fn handle(dir: &Path, path: &str, query: Option<&str>) -> Response<Vec<u8>> {
     let Some(url) = original_url(path) else { return status(StatusCode::BAD_REQUEST) };
-    serve(dir, &url, None).await
+    let response = serve(dir, &url, None).await;
+    let Some(size) = query.and_then(|q| q.strip_prefix("size=")).and_then(|s| s.parse().ok()).filter(|s| *s > 0) else {
+        return response;
+    };
+    tauri::async_runtime::spawn_blocking(move || match shrink(response.body(), size) {
+        Some(png) => respond(StatusCode::OK, "image/png", png),
+        None => response,
+    })
+    .await
+    .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+/// Scales a picture so its short side is `size` pixels. WebKitGTK shrinks images without
+/// smoothing, so a 256px icon drawn at 48px has jagged edges. None leaves the original as
+/// it is: already small enough, not decodable, or a GIF or WebP, which may be animated.
+fn shrink(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
+    let format = image::guess_format(bytes).ok()?;
+    if !matches!(format, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Ico) {
+        return None;
+    }
+    let mut picture = image::load_from_memory_with_format(bytes, format).ok()?.into_rgba32f();
+    let (width, height) = picture.dimensions();
+    let short = width.min(height);
+    if short <= size {
+        return None;
+    }
+    // Weight colours by alpha, or the hidden colour of transparent pixels bleeds into the edges.
+    for Rgba([r, g, b, a]) in picture.pixels_mut() {
+        (*r, *g, *b) = (*r * *a, *g * *a, *b * *a);
+    }
+    let scale = |side: u32| (f64::from(side) * f64::from(size) / f64::from(short)).round() as u32;
+    let mut small = resize(&picture, scale(width), scale(height), FilterType::CatmullRom);
+    for Rgba([r, g, b, a]) in small.pixels_mut().filter(|p| p.0[3] > 0.0) {
+        (*r, *g, *b) = (*r / *a, *g / *a, *b / *a);
+    }
+    let mut png = Vec::new();
+    DynamicImage::from(small).into_rgba8().write_to(&mut Cursor::new(&mut png), ImageFormat::Png).ok()?;
+    Some(png)
 }
 
 /// Serves `url` from the disk cache, fetching once on a miss. `user_agent` names the
@@ -174,6 +215,21 @@ mod tests {
         assert_eq!(extension_for("image/JPEG; charset=binary"), Some("jpg"));
         assert_eq!(extension_for("video/mp4"), None);
         assert_eq!(mime_for("jpg"), "image/jpeg");
+    }
+
+    #[test]
+    fn shrink_smooths_large_icons_without_dark_edges() {
+        // White square on transparent black: smoothed edge pixels must stay white.
+        let icon = image::RgbaImage::from_fn(256, 256, |x, _| if x < 100 { Rgba([255; 4]) } else { Rgba([0; 4]) });
+        let mut ico = Vec::new();
+        icon.write_to(&mut Cursor::new(&mut ico), ImageFormat::Ico).unwrap();
+        let small = image::load_from_memory(&shrink(&ico, 48).unwrap()).unwrap().into_rgba8();
+        assert_eq!(small.dimensions(), (48, 48));
+        let edge: Vec<_> = small.pixels().filter(|p| p.0[3] > 8 && p.0[3] < 247).collect();
+        assert!(!edge.is_empty() && edge.iter().all(|p| p.0[0] > 250));
+
+        assert!(shrink(&ico, 256).is_none());
+        assert!(shrink(b"not an image", 48).is_none());
     }
 
     #[test]
