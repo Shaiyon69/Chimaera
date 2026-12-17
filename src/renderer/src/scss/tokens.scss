@@ -20,8 +20,10 @@
   --glass-2: #0f0f0f;
   --glass-3: #141414;
   --blur: none;
-  --rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
-  --lift: none;
+  // Whole pixel: a 0.5px ring draws uneven corners on a 1x screen.
+  --rim: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  // Not "none": that voids every box-shadow list it sits in, rim included.
+  --lift: 0 0 transparent;
 
   --accent: #0a84ff;
   --accent-text: #5eb0ff;
@@ -40,7 +42,7 @@
   --vendor-amd: #ff6b5e;
   --vendor-intel: #5aaeff;
 
-  --radius: 16px;
+  --radius: 20px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   // Orion motion: springy overshoot for things that move or pop in.
   --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
