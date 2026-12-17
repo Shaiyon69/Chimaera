@@ -7,7 +7,7 @@
   width: 24px;
   height: 24px;
   color: var(--text);
-  background: rgb(var(--shade) / 0.4);
+  background: rgb(var(--shade) / var(--badge-alpha, 0.4));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: solid 1px var(--fill-hover);

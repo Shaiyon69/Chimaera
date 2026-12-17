@@ -97,7 +97,7 @@
 
   &__playtime {
     white-space: nowrap;
-    background: rgb(var(--shade) / 0.4);
+    background: rgb(var(--shade) / var(--badge-alpha, 0.4));
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     color: var(--text);
@@ -182,7 +182,7 @@
   }
 
   &__installed-badge {
-    background: rgb(var(--shade) / 0.4);
+    background: rgb(var(--shade) / var(--badge-alpha, 0.4));
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     color: var(--text);

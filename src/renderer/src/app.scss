@@ -30,6 +30,19 @@ body {
   margin: 0;
 }
 
+// WebKitGTK (2.54.5) deadlocks for good when a backdrop-filter layer is added while
+// the page scrolls, as library card badges do. No blur on Linux, darker badges instead.
+html.no-backdrop-blur {
+  --badge-alpha: 0.65;
+
+  *,
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
 body.window-rounded {
   #root {
     border-radius: 8px;

@@ -8,7 +8,7 @@
   box-sizing: border-box;
   line-height: 1;
   color: var(--text);
-  background: rgb(var(--shade) / 0.4);
+  background: rgb(var(--shade) / var(--badge-alpha, 0.4));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--fill-hover);

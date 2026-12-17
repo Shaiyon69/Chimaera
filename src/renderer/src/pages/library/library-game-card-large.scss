@@ -136,7 +136,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
-    background: rgb(var(--shade) / 0.4);
+    background: rgb(var(--shade) / var(--badge-alpha, 0.4));
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     border: solid 1px var(--fill-hover);
@@ -215,7 +215,7 @@
   }
 
   &__installed-badge {
-    background: rgb(var(--shade) / 0.4);
+    background: rgb(var(--shade) / var(--badge-alpha, 0.4));
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     color: var(--text);
@@ -263,7 +263,7 @@
   }
 
   &__playtime {
-    background: rgb(var(--shade) / 0.4);
+    background: rgb(var(--shade) / var(--badge-alpha, 0.4));
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     color: var(--text);

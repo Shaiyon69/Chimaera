@@ -143,6 +143,11 @@ globalThis.electron.onUserPreferencesUpdated((preferences) => {
   }
 });
 
+// Pairs with html.no-backdrop-blur in app.scss (WebKitGTK scroll deadlock).
+if (window.electron.platform === "linux") {
+  document.documentElement.classList.add("no-backdrop-blur");
+}
+
 loadPreset();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
