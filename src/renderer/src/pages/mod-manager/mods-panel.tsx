@@ -30,6 +30,7 @@ import type {
   ModHealthIssue,
   ModOverview,
   ModSearchResponse,
+  ModSearchResult,
   ModSort,
 } from "@types";
 import {
@@ -42,6 +43,7 @@ import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { useToast } from "@renderer/hooks";
 import { useGameActions } from "@renderer/components/game-context-menu/use-game-actions";
 import { logger } from "@renderer/logger";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import "./mods-panel.scss";
 
 export interface ModsPanelProps {
@@ -82,6 +84,11 @@ const SORTS: ModSort[] = [
   "name",
 ];
 const VISIBLE_CATEGORIES = 14;
+
+// Last answers kept for the session, keyed `${shop}:${objectId}`: going back to a game shows its
+// mods at once while they are checked again.
+const overviewCache = new Map<string, ModOverview>();
+const searchCache = new Map<string, ModSearchResponse>();
 
 const isNexusUrl = (url: string) => {
   try {
@@ -147,7 +154,7 @@ export function HeroBackdrop({ url }: Readonly<{ url: string | null }>) {
       {layers.map((layer) => (
         <img
           key={layer.id}
-          src={layer.url}
+          src={iconImage(layer.url, 400)}
           alt=""
           className={`mods-panel__hero-image ${layer.shown ? "mods-panel__hero-image--shown" : ""}`}
           onLoad={() => show(layer.id)}
@@ -169,7 +176,10 @@ export function ModsPanel({
   const { showErrorToast, showSuccessToast } = useToast();
   const { canPlay, isGameRunning, handlePlayGame, handleCloseGame } =
     useGameActions(game);
-  const [overview, setOverview] = useState<ModOverview | null>(null);
+  const cacheKey = `${shop}:${objectId}`;
+  const [overview, setOverview] = useState<ModOverview | null>(
+    () => overviewCache.get(cacheKey) ?? null
+  );
   const [nexusTask, setNexusTask] = useState<NexusTask | null>(null);
 
   // A download caught in the Nexus window installs in the background; follow it and refresh.
@@ -205,7 +215,9 @@ export function ModsPanel({
   const [sort, setSort] = useState<ModSort>("relevance");
   const [categories, setCategories] = useState<string[]>([]);
   const [allCategories, setAllCategories] = useState(false);
-  const [search, setSearch] = useState<ModSearchResponse | null>(null);
+  const [search, setSearch] = useState<ModSearchResponse | null>(
+    () => searchCache.get(cacheKey) ?? null
+  );
   const [searching, setSearching] = useState(false);
 
   const [selected, setSelected] = useState<string | null>(null);
@@ -269,23 +281,19 @@ export function ModsPanel({
     [showErrorToast, t]
   );
 
-  // Switching games keeps the current panel on screen (dimmed, not clickable) until the new
-  // game's data arrives, instead of unmounting to a "Loading" line and blinking.
-  const [overviewFor, setOverviewFor] = useState<string | null>(null);
-  const [searchFor, setSearchFor] = useState<string | null>(null);
-  const switching = overviewFor !== objectId || searchFor !== objectId;
+  useEffect(() => {
+    if (overview) overviewCache.set(cacheKey, overview);
+  }, [overview, cacheKey]);
 
   useEffect(() => {
-    setSelected(null);
-    setQuery("");
-    setCategories([]);
     let cancelled = false;
+    const shown = overviewCache.get(cacheKey) ?? null;
     window.electron
       .getModOverview(shop, objectId)
       .then((loaded) => {
         if (cancelled) return;
-        setOverview(loaded);
-        setOverviewFor(objectId);
+        // An action taken on the cached list meanwhile has the newer answer.
+        setOverview((current) => (current === shown ? loaded : current));
       })
       .catch((error) => {
         logger.error("Mod overview failed", error);
@@ -294,7 +302,7 @@ export function ModsPanel({
     return () => {
       cancelled = true;
     };
-  }, [shop, objectId, showErrorToast, t]);
+  }, [shop, objectId, cacheKey, showErrorToast, t]);
 
   // Bumped per new search, so a late "next page" from an older search is dropped.
   const searchId = useRef(0);
@@ -318,7 +326,9 @@ export function ModsPanel({
           .then((response) => {
             if (cancelled || id !== searchId.current) return;
             setSearch(response);
-            setSearchFor(objectId);
+            if (!query && sort === "relevance" && categories.length === 0) {
+              searchCache.set(cacheKey, response);
+            }
             // The search downloaded the list the overview was missing; refresh update info quietly.
             if (pendingRef.current) {
               pendingRef.current = false;
@@ -342,7 +352,7 @@ export function ModsPanel({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [shop, objectId, query, sort, categories]);
+  }, [shop, objectId, cacheKey, query, sort, categories]);
 
   // Next page, appended when the end of the results scrolls into view.
   const loadMore = useCallback(() => {
@@ -391,7 +401,8 @@ export function ModsPanel({
   }, [loadMore, view]);
 
   useEffect(() => {
-    setDetails(null);
+    // Kept when only the mod list changed, so the open description does not blink.
+    setDetails((shown) => (shown?.fullName === selected ? shown : null));
     if (!selected) return;
     let cancelled = false;
     window.electron
@@ -425,7 +436,10 @@ export function ModsPanel({
   if (!overview) {
     return (
       <div className="mods-panel">
-        <p className="mods-panel__hint">{t("loading")}</p>
+        <div className="skeleton mods-panel__bar-skeleton" />
+        <div className="mods-panel__card">
+          <SkeletonRows label={t("loading")} />
+        </div>
       </div>
     );
   }
@@ -549,9 +563,10 @@ export function ModsPanel({
         {mod.icon ? (
           <img
             className="mods-panel__icon"
-            src={mod.icon}
+            src={iconImage(mod.icon, 40)}
             alt=""
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <span className="mods-panel__icon" aria-hidden="true" />
@@ -665,29 +680,48 @@ export function ModsPanel({
     : (search?.categories ?? []).slice(0, VISIBLE_CATEGORIES);
 
   const renderDetails = () => {
-    if (!details) {
-      return <p className="mods-panel__hint">{t("details_loading")}</p>;
+    const own = mods.find((m) => m.id === selected);
+    // What the list already knows shows at once; the description follows from the network.
+    const head: (Partial<ModSearchResult> & { fullName: string }) | null =
+      details ??
+      search?.results.find((r) => r.fullName === selected) ??
+      (own
+        ? {
+            fullName: own.id,
+            name: own.name ?? undefined,
+            owner: own.owner ?? undefined,
+            description: own.description ?? undefined,
+            icon: own.icon ?? undefined,
+            url: own.url ?? undefined,
+            version: own.version,
+          }
+        : null);
+    if (!head) {
+      return (
+        <SkeletonRows label={t("details_loading")} count={1} iconSize={56} />
+      );
     }
-    const isInstalled = installedIds.has(details.fullName.toLowerCase());
+    const { url } = head;
+    const isInstalled = installedIds.has(head.fullName.toLowerCase());
     return (
       <>
         <div className="mods-panel__details-head">
-          {details.icon && (
+          {head.icon && (
             <img
               className="mods-panel__details-icon"
-              src={details.icon}
+              src={iconImage(head.icon, 64)}
               alt=""
             />
           )}
           <div className="mods-panel__text">
             <h3 className="mods-panel__details-name">
-              {pretty(details.name, details.fullName)}
+              {pretty(head.name, head.fullName)}
             </h3>
             <span className="mods-panel__meta">
-              {details.owner && (
-                <span>{t("by", { owner: details.owner })}</span>
-              )}
-              <span>v{details.installedVersion ?? details.version}</span>
+              {head.owner && <span>{t("by", { owner: head.owner })}</span>}
+              <span>
+                v{details?.installedVersion ?? own?.version ?? head.version}
+              </span>
             </span>
           </div>
           <button
@@ -701,27 +735,29 @@ export function ModsPanel({
           </button>
         </div>
 
-        <p className="mods-panel__details-summary">{details.description}</p>
+        <p className="mods-panel__details-summary">{head.description}</p>
 
-        <div className="mods-panel__stats">
-          <span>
-            <DownloadIcon size={12} />{" "}
-            {t("downloads", { amount: compact(details.downloads) })}
-          </span>
-          <span>{t("rating", { count: details.rating ?? 0 })}</span>
-          {details.updated && (
-            <span>{t("updated_on", { date: shortDate(details.updated) })}</span>
-          )}
-          {details.deprecated && (
-            <span className="mods-panel__conflict">
-              <AlertIcon size={12} /> {t("deprecated")}
+        {head.downloads !== undefined && (
+          <div className="mods-panel__stats">
+            <span>
+              <DownloadIcon size={12} />{" "}
+              {t("downloads", { amount: compact(head.downloads) })}
             </span>
-          )}
-        </div>
+            <span>{t("rating", { count: head.rating ?? 0 })}</span>
+            {head.updated && (
+              <span>{t("updated_on", { date: shortDate(head.updated) })}</span>
+            )}
+            {head.deprecated && (
+              <span className="mods-panel__conflict">
+                <AlertIcon size={12} /> {t("deprecated")}
+              </span>
+            )}
+          </div>
+        )}
 
-        {details.categories?.length > 0 && (
+        {!!head.categories?.length && (
           <div className="mods-panel__chips">
-            {details.categories.map((c) => (
+            {head.categories.map((c) => (
               <span key={c} className="mods-panel__chip">
                 {c}
               </span>
@@ -734,47 +770,49 @@ export function ModsPanel({
             <Button
               theme="outline"
               disabled={disabled}
-              onClick={() => setRemoving(details.fullName)}
+              onClick={() => setRemoving(head.fullName)}
             >
               <TrashIcon /> {t("remove")}
             </Button>
           ) : (
             <Button
-              disabled={disabled || installing.includes(details.fullName)}
-              onClick={() => install(details.fullName)}
+              disabled={disabled || installing.includes(head.fullName)}
+              onClick={() => install(head.fullName)}
             >
               <DownloadIcon />{" "}
-              {installing.includes(details.fullName)
+              {installing.includes(head.fullName)
                 ? t("installing")
                 : t("install")}
             </Button>
           )}
-          {details.url && (
-            <Button theme="dark" onClick={() => openLink(details.url)}>
+          {url && (
+            <Button theme="dark" onClick={() => openLink(url)}>
               <LinkExternalIcon />{" "}
-              {isNexusUrl(details.url)
-                ? t("open_nexus")
-                : t("open_thunderstore")}
+              {isNexusUrl(url) ? t("open_nexus") : t("open_thunderstore")}
             </Button>
           )}
         </div>
 
-        <details className="mods-panel__deps">
-          <summary>
-            {t("dependencies")} ({details.dependencies?.length ?? 0})
-          </summary>
-          {details.dependencies?.length ? (
-            <ul>
-              {details.dependencies.map((d) => (
-                <li key={d}>{d}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mods-panel__hint">{t("no_dependencies")}</p>
-          )}
-        </details>
+        {head.dependencies && (
+          <details className="mods-panel__deps">
+            <summary>
+              {t("dependencies")} ({head.dependencies?.length ?? 0})
+            </summary>
+            {head.dependencies?.length ? (
+              <ul>
+                {head.dependencies.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mods-panel__hint">{t("no_dependencies")}</p>
+            )}
+          </details>
+        )}
 
-        {details.readme ? (
+        {!details ? (
+          <SkeletonRows label={t("details_loading")} count={3} />
+        ) : details.readme ? (
           <div
             ref={readmeRef}
             className="mods-panel__readme"
@@ -789,7 +827,7 @@ export function ModsPanel({
   };
 
   return (
-    <div className={`mods-panel ${switching ? "mods-panel--switching" : ""}`}>
+    <div className="mods-panel">
       <section className="mods-panel__card mods-panel__bar">
         <HeroBackdrop url={hero} />
         <span
@@ -1010,7 +1048,9 @@ export function ModsPanel({
         </div>
       </section>
 
-      <div className="mods-panel__body">
+      <div
+        className={`mods-panel__body ${selected ? "mods-panel__body--details" : ""}`}
+      >
         <section className="mods-panel__card mods-panel__main">
           <div className="mods-panel__tabs">
             <div className="mods-panel__toggle" role="tablist">
@@ -1061,10 +1101,7 @@ export function ModsPanel({
             (mods.length === 0 ? (
               <p className="mods-panel__hint">{t("empty")}</p>
             ) : (
-              <ol
-                key={overviewFor}
-                className="mods-panel__list mods-panel__fade"
-              >
+              <ol className="mods-panel__list mods-panel__fade">
                 {mods
                   .map((mod, index) => [mod, index] as const)
                   .filter(([mod]) => matchesQuery(mod))
@@ -1074,7 +1111,7 @@ export function ModsPanel({
 
           {view === "health" &&
             (health === null ? (
-              <p className="mods-panel__hint">{t("health_loading")}</p>
+              <SkeletonRows label={t("health_loading")} count={3} />
             ) : health.length === 0 ? (
               <p className="mods-panel__hint">
                 <CheckCircleIcon size={14} /> {t("health_ok")}
@@ -1164,10 +1201,11 @@ export function ModsPanel({
                   {t("results_count", { total: search.total })}
                 </p>
               )}
+              {searching && !search && <SkeletonRows label={t("loading")} />}
               {!searching && search?.results.length === 0 && (
                 <p className="mods-panel__hint">{t("no_results")}</p>
               )}
-              <ul key={searchFor} className="mods-panel__list mods-panel__fade">
+              <ul className="mods-panel__list mods-panel__fade">
                 {search?.results.map((result) => (
                   <li
                     key={result.fullName}
@@ -1185,9 +1223,10 @@ export function ModsPanel({
                     >
                       <img
                         className="mods-panel__icon"
-                        src={result.icon}
+                        src={iconImage(result.icon, 40)}
                         alt=""
                         loading="lazy"
+                        decoding="async"
                       />
                       <span className="mods-panel__text">
                         <span className="mods-panel__name">
@@ -1251,10 +1290,7 @@ export function ModsPanel({
         >
           <h3 className="mods-panel__title">{t("details_title")}</h3>
           {selected ? (
-            <div
-              key={details?.fullName ?? "loading"}
-              className="mods-panel__fade"
-            >
+            <div key={selected} className="mods-panel__fade">
               {renderDetails()}
             </div>
           ) : (

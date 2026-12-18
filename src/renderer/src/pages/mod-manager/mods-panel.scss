@@ -9,12 +9,6 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   gap: calc(globals.$spacing-unit * 2);
   height: 100%;
   min-height: 0;
-  transition: opacity 0.3s $ease-out;
-
-  &--switching {
-    opacity: 0.6;
-    pointer-events: none;
-  }
 
   &__card {
     display: flex;
@@ -25,6 +19,12 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     border-radius: 16px;
     background: var(--glass-1);
     box-shadow: inset 0 0 0 0.5px var(--line);
+  }
+
+  &__bar-skeleton {
+    flex-shrink: 0;
+    height: 60px;
+    border-radius: 16px;
   }
 
   // One compact row, so the three columns below get the height.
@@ -846,26 +846,7 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   // New content (another game's mods, another mod's description) eases in.
   &__fade {
-    animation: mods-panel-fade 0.45s $ease-out both;
-  }
-
-  // List rows cascade in, the first dozen a step apart; the rest arrive together.
-  &__list.mods-panel__fade {
-    animation: none;
-
-    > li {
-      animation: mods-panel-fade 0.45s $ease-out both;
-    }
-
-    @for $i from 1 through 12 {
-      > li:nth-child(#{$i}) {
-        animation-delay: #{($i - 1) * 25}ms;
-      }
-    }
-
-    > li:nth-child(n + 13) {
-      animation-delay: 300ms;
-    }
+    animation: mods-panel-fade 0.15s $ease-out both;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -873,8 +854,7 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       transition: none;
     }
 
-    &__fade,
-    &__list.mods-panel__fade > li {
+    &__fade {
       animation: none;
     }
   }
@@ -946,6 +926,28 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   &__body {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
     gap: 20px;
+  }
+
+  // No room for both columns: the open mod covers the list, and its close button goes back.
+  // `visibility` keeps the list's scroll position.
+  @media (max-width: 1300px) {
+    &__body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    &__main,
+    &__details {
+      grid-area: 1 / 1;
+    }
+
+    &__tabs {
+      flex-wrap: wrap;
+    }
+
+    &__body--details > &__main,
+    &__body:not(.mods-panel__body--details) > &__details {
+      visibility: hidden;
+    }
   }
 }
 

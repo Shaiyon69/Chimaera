@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppSelector, useLibrary } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { tintFor } from "@renderer/pages/library/library-game-row";
 import { ModsPanel } from "./mods-panel";
 import "./mod-manager.scss";
@@ -98,7 +99,7 @@ export default function ModManager() {
       <nav className="mod-manager__strip" aria-label={t("games")}>
         <h2 className="mod-manager__strip-title">{t("games_with_mods")}</h2>
         {moddable === null && (
-          <p className="mod-manager__hint">{t("loading")}</p>
+          <SkeletonRows label={t("loading")} iconSize={44} iconRadius="30%" />
         )}
         {moddable !== null && moddableGames.length === 0 && (
           <p className="mod-manager__hint">{t("no_games")}</p>
@@ -126,7 +127,7 @@ export default function ModManager() {
               {art && (
                 <img
                   className="mod-manager__cover-art"
-                  src={art}
+                  src={iconImage(art, 160)}
                   alt=""
                   loading="lazy"
                   decoding="async"
