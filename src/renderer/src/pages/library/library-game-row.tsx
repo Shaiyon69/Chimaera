@@ -58,7 +58,7 @@ function RowArt({ game }: Readonly<{ game: LibraryGame }>) {
     game.coverImageUrl,
     game.libraryImageUrl,
   ]
-    .map(resolveImageSource)
+    .map((url) => resolveImageSource(url, 400))
     .filter((src, i, all) => src && all.indexOf(src) === i);
   const [index, setIndex] = useState(0);
   if (index >= sources.length) return null;

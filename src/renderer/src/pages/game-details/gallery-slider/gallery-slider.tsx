@@ -9,6 +9,7 @@ import {
 import useEmblaCarousel from "embla-carousel-react";
 import { gameDetailsContext } from "@renderer/context";
 import { useAppSelector } from "@renderer/hooks";
+import { iconImage } from "@shared";
 import { VideoPlayer } from "./video-player";
 import { GalleryLightbox } from "./gallery-lightbox";
 import "./gallery-slider.scss";
@@ -35,6 +36,8 @@ export function GallerySlider() {
 
   const [emblaRef, emblaApi] = useEmblaCarousel({ loop: false });
   const [selectedIndex, setSelectedIndex] = useState(0);
+  // A trailer gets its player once its slide is opened: building them all at once stalls the page.
+  const [openedSlides, setOpenedSlides] = useState<number[]>([0]);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const scrollPrev = useCallback(() => {
@@ -102,11 +105,20 @@ export function GallerySlider() {
       }
     };
 
+    const onSettle = () => {
+      const index = emblaApi.selectedScrollSnap();
+      setOpenedSlides((opened) =>
+        opened.includes(index) ? opened : [...opened, index]
+      );
+    };
+
     emblaApi.on("select", onSelect);
+    emblaApi.on("settle", onSettle);
     onSelect();
 
     return () => {
       emblaApi.off("select", onSelect);
+      emblaApi.off("settle", onSettle);
     };
   }, [emblaApi, autoplayEnabled]);
 
@@ -185,11 +197,6 @@ export function GallerySlider() {
     return screenshotPreviews;
   }, [shopDetails]);
 
-  const firstVideoIndex = useMemo(
-    () => mediaItems.findIndex((item) => item.type === "video"),
-    [mediaItems]
-  );
-
   if (!hasScreenshots) {
     return null;
   }
@@ -202,18 +209,27 @@ export function GallerySlider() {
             <div key={item.id} className="gallery-slider__slide">
               {item.type === "video" ? (
                 <>
-                  <VideoPlayer
-                    videoSrc={item.videoSrc}
-                    videoType={item.videoType}
-                    poster={item.poster}
-                    autoplay={autoplayEnabled && index === firstVideoIndex}
-                    loadOnDemand={!autoplayEnabled}
-                    loop
-                    muted
-                    controls
-                    className="gallery-slider__media"
-                    tabIndex={-1}
-                  />
+                  {openedSlides.includes(index) ? (
+                    <VideoPlayer
+                      videoSrc={item.videoSrc}
+                      videoType={item.videoType}
+                      poster={item.poster}
+                      autoplay={autoplayEnabled}
+                      loadOnDemand={!autoplayEnabled}
+                      loop
+                      muted
+                      controls
+                      className="gallery-slider__media"
+                      tabIndex={-1}
+                    />
+                  ) : (
+                    <img
+                      className="gallery-slider__media"
+                      src={item.poster}
+                      alt={item.alt}
+                      loading="lazy"
+                    />
+                  )}
                   <button
                     type="button"
                     className="gallery-slider__expand-button"
@@ -277,7 +293,7 @@ export function GallerySlider() {
             aria-label={t("open_screenshot", { number: String(i + 1) })}
           >
             <img
-              src={media.thumbnail}
+              src={iconImage(media.thumbnail, 100)}
               className="gallery-slider__preview-image"
               alt={t("screenshot", { number: String(i + 1) })}
             />

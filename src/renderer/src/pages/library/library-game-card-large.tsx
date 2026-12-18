@@ -26,6 +26,7 @@ import {
 import { GameVisibilityBadge } from "@renderer/components/game-visibility-badge/game-visibility-badge";
 import {
   cachedImage,
+  iconImage,
   formatBytes,
   getDisplayedPlayTimeInMilliseconds,
 } from "@shared";
@@ -202,7 +203,7 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
   }, [game, isClassics]);
 
   const heroSources = useMemo(
-    () => heroCandidates.map((candidate) => cachedImage(candidate.url)),
+    () => heroCandidates.map((candidate) => iconImage(candidate.url, 400)),
     [heroCandidates]
   );
 

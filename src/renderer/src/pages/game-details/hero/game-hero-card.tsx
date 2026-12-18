@@ -74,13 +74,22 @@ export function GameHeroCard({
     >
       {heroImage && (
         <>
-          <img className="game-hero-card__art" src={heroImage} alt="" />
+          <img
+            className="game-hero-card__art"
+            // Hero art is about 3:1, so this keeps it sharp across a full-width window.
+            src={iconImage(heroImage, Math.ceil(window.screen.width / 3))}
+            alt=""
+          />
           <div className="game-hero-card__art-spacer" aria-hidden="true" />
         </>
       )}
       <div className="game-hero-card__head">
         {coverImage ? (
-          <img className="game-hero-card__cover" src={coverImage} alt="" />
+          <img
+            className="game-hero-card__cover"
+            src={iconImage(coverImage, 150)}
+            alt=""
+          />
         ) : (
           <span className="game-hero-card__badge" aria-hidden="true">
             {iconUrl ? (

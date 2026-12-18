@@ -5,7 +5,7 @@ import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
 import { useDate, useGameCard } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
-import { cachedImage, getDisplayedPlayTimeInMilliseconds } from "@shared";
+import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { GameBadge, tintFor } from "./library-game-row";
 
 interface LibraryContinueCardProps {
@@ -39,8 +39,9 @@ export function LibraryContinueCard({
   } = useGameActions(game);
 
   const [fill, ink] = tintFor(game.title ?? "");
-  const hero = cachedImage(
-    game.customHeroImageUrl ?? game.libraryHeroImageUrl ?? ""
+  const hero = iconImage(
+    game.customHeroImageUrl ?? game.libraryHeroImageUrl ?? "",
+    240
   );
   const playTime = getDisplayedPlayTimeInMilliseconds(game);
   const lastPlayed = game.lastTimePlayed

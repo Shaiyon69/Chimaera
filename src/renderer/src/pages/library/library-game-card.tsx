@@ -1,5 +1,9 @@
 import { LibraryGame } from "@types";
-import { cachedImage, getDisplayedPlayTimeInMilliseconds } from "@shared";
+import {
+  cachedImage,
+  iconImage,
+  getDisplayedPlayTimeInMilliseconds,
+} from "@shared";
 import cn from "classnames";
 import {
   useGameCard,
@@ -39,6 +43,9 @@ import "./library-game-card.scss";
 import { logger } from "@renderer/logger";
 import { linkedLauncherIds } from "./linked-games";
 
+// Widest a grid card gets, in CSS pixels.
+const COVER_SIZE = 300;
+
 interface LibraryGameCardProps {
   game: LibraryGame;
   /** Mini view: the cover alone, title on hover; badges would not fit. */
@@ -51,9 +58,10 @@ interface LibraryGameCardProps {
   onHideTooltip?: () => void;
 }
 
-/** Turns a stored cover URL or path into something an <img> can load. */
+/** Turns a stored cover URL or path into something an <img> can load, scaled to `size` if given. */
 export const resolveImageSource = (
-  imageUrl: string | null | undefined
+  imageUrl: string | null | undefined,
+  size?: number
 ): string => {
   if (!imageUrl) return "";
 
@@ -64,7 +72,9 @@ export const resolveImageSource = (
     trimmedImageUrl.startsWith("http://") ||
     trimmedImageUrl.startsWith("https://")
   ) {
-    return cachedImage(trimmedImageUrl);
+    return size
+      ? iconImage(trimmedImageUrl, size)
+      : cachedImage(trimmedImageUrl);
   }
 
   if (
@@ -146,7 +156,10 @@ export const LibraryGameCard = memo(function LibraryGameCard({
   const [fallbackIndex, setFallbackIndex] = useState(0);
   const [imageError, setImageError] = useState(false);
 
-  const activeImageSource = resolveImageSource(sources[fallbackIndex]);
+  const activeImageSource = resolveImageSource(
+    sources[fallbackIndex],
+    COVER_SIZE
+  );
   const isChosenCoverActive = Boolean(candidates[fallbackIndex]?.isChosenCover);
 
   const rawActiveSource = sources[fallbackIndex];
@@ -163,7 +176,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
   );
   const displayImageSource =
     shouldHoldFrame && coverPoster
-      ? resolveImageSource(coverPoster)
+      ? resolveImageSource(coverPoster, COVER_SIZE)
       : activeImageSource;
 
   const { label: classicsPlatformLabel, icon: classicsEmulatorIcon } =

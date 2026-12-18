@@ -20,8 +20,9 @@ export const cachedImage = <T extends string | null | undefined>(url: T): T => {
 };
 
 /**
- * `cachedImage` scaled to the CSS pixels the icon is drawn at: WebKitGTK shrinks
- * large icons with jagged edges, so the Rust side does it.
+ * `cachedImage` with its short side scaled down to `size` CSS pixels. WebKitGTK
+ * shrinks large icons with jagged edges and stalls while it decodes 4K hero art,
+ * so the Rust side does it.
  */
 export const iconImage = <T extends string | null | undefined>(
   url: T,
