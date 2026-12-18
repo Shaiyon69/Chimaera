@@ -284,6 +284,10 @@ pub async fn open_game(app: &AppHandle, shop: &str, object_id: &str, executable_
         return Ok(Value::Null);
     }
     if launch.command == parsed && launch.args.is_empty() && launch.env.is_empty() {
+        // Linux: xdg-open shows a .sh in a text editor, so run it; what cannot run still opens below.
+        if !cfg!(windows) && spawn_detached(&launch, cwd).is_ok() {
+            return Ok(Value::Null);
+        }
         // shell.openPath: lets Windows pick the handler and UAC prompt, as Electron did.
         app.opener().open_path(&parsed, None::<&str>).map_err(|e| e.to_string())?;
     } else if let Err(error) = spawn_detached(&launch, cwd) {
@@ -407,7 +411,7 @@ pub fn open_launcher_window(app: &AppHandle, shop: &str, object_id: &str) -> Res
     }
     builder
         .title("Chimaera")
-        .inner_size(600.0, 340.0)
+        .inner_size(320.0, 340.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)

@@ -65,12 +65,13 @@ pub fn game_matches(game: &Value, running: &HashSet<String>) -> bool {
         let prefix = format!("{}\\", dir.trim_end_matches('\\'));
         return running.iter().any(|p| p.starts_with(&prefix));
     }
+    let follows_script_folder = !is_shell_script(exe) || tracking.is_empty();
     let mut paths = tracking;
     if !is_batch_file(exe) {
         paths.push(exe);
     }
     paths.iter().any(|p| running.contains(&path_key(p)))
-        || linux_game_folder(exe).is_some_and(|folder| running.iter().any(|r| in_folder(r.strip_prefix(CWD).unwrap_or(r), &folder)))
+        || linux_game_folder(exe).filter(|_| follows_script_folder).is_some_and(|folder| running.iter().any(|r| in_folder(r.strip_prefix(CWD).unwrap_or(r), &folder)))
 }
 
 /// Patches the current record, so a rename or path change made mid-session survives the tick.
@@ -99,13 +100,15 @@ pub(crate) fn running_exes(system: &mut sysinfo::System) -> HashSet<String> {
     // Always, not OnlyIfNotSet: sysinfo keys processes by PID only, and Windows recycles PIDs
     // within the 2 s tick, so a cached exe makes an unrelated process look like a game.
     let kind = sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always);
-    let kind = if cfg!(windows) { kind } else { kind.with_cwd(sysinfo::UpdateKind::Always) };
+    let kind = if cfg!(windows) { kind } else { kind.with_cwd(sysinfo::UpdateKind::Always).with_cmd(sysinfo::UpdateKind::Always) };
     system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, kind);
     let mut running: HashSet<String> = system.processes().values().filter_map(|p| p.exe()).map(|exe| path_key(&exe.to_string_lossy())).collect();
     if !cfg!(windows) {
-        // Wine/Proton games run as the wine binary, so only their working folder shows the game.
-        let by_folder = system.processes().values().filter(|p| counts_by_folder(&p.name().to_string_lossy(), p.exe()));
-        running.extend(by_folder.filter_map(|p| p.cwd()).map(|cwd| format!("{CWD}{}", path_key(&cwd.to_string_lossy()))));
+        // Wine/Proton games run as the wine binary, so their working folder and argv[0] show the game.
+        for process in system.processes().values().filter(|p| counts_by_folder(&p.name().to_string_lossy(), p.exe())) {
+            running.extend(process.cwd().map(|cwd| format!("{CWD}{}", path_key(&cwd.to_string_lossy()))));
+            running.extend(process.cmd().first().and_then(|arg| wine_exe_key(&arg.to_string_lossy())));
+        }
     }
     running
 }
@@ -118,17 +121,31 @@ pub(crate) fn counts_by_folder(name: &str, exe: Option<&std::path::Path>) -> boo
     exe.is_some_and(|e| e.to_string_lossy().to_lowercase().contains("wine")) && !matches!(name.as_str(), "" | "steam.exe" | "wineserver")
 }
 
+/// Path key of the Windows program wine runs, from its argv[0]. Wine maps Z: to the Linux root;
+/// other drives live inside the prefix. VODKA needs this: it works from its data folder.
+fn wine_exe_key(arg: &str) -> Option<String> {
+    path_key(arg).strip_prefix("z:").filter(|path| path.starts_with('\\')).map(str::to_string)
+}
+
+fn is_shell_script(exe: &str) -> bool {
+    exe.to_lowercase().ends_with(".sh")
+}
+
 /// Marks a process's working folder in the running set; exe entries never start with it.
 const CWD: &str = "cwd:";
 
 /// Linux has no process for a game saved as a Windows .exe (Steam runs the native build or
-/// Proton runs wine), so a process inside its folder counts. The folder is resolved because
+/// Proton runs wine), and a .sh hands off to another program, so a process inside its folder counts. The folder is resolved because
 /// Steam paths often go through the ~/.steam symlink. None on Windows or for native exes.
 pub fn linux_game_folder(exe: &str) -> Option<String> {
-    if cfg!(windows) || !(exe.to_lowercase().ends_with(".exe") || is_batch_file(exe)) {
+    if cfg!(windows) || !(exe.to_lowercase().ends_with(".exe") || is_batch_file(exe) || is_shell_script(exe)) {
         return None;
     }
     let dir = steam_install_root(exe).or_else(|| std::path::Path::new(exe).parent().filter(|d| d.components().count() > 2).map(|d| d.to_path_buf()))?;
+    // A script kept in the home folder would claim every program under it.
+    if is_shell_script(exe) && std::env::home_dir().is_some_and(|home| home == dir) {
+        return None;
+    }
     let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
     Some(path_key(&dir.to_string_lossy()))
 }
@@ -287,6 +304,19 @@ mod tests {
         assert!(!counts_by_folder("pv-adverb", Some(std::path::Path::new("/usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb"))));
         assert!(!counts_by_folder("zsh", Some(std::path::Path::new("/usr/bin/zsh"))));
         assert!(!counts_by_folder("x", None));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_script_counts_the_wine_program_in_its_folder() {
+        let vodka = HashSet::from([wine_exe_key(r"Z:\nowhere\Games\vodka\v077\vodka.exe").unwrap()]);
+        assert!(game_matches(&json!({ "executablePath": "/nowhere/Games/vodka/play-vodka.sh" }), &vodka));
+        assert!(!game_matches(&json!({ "executablePath": "/nowhere/Games/other/play.sh" }), &vodka));
+        // A tracked exe replaces the folder rule.
+        assert!(!game_matches(&json!({ "executablePath": "/nowhere/Games/vodka/play-vodka.sh", "trackingExecutablePaths": ["/nowhere/x"] }), &vodka));
+        assert_eq!(wine_exe_key(r"C:\windows\system32\explorer.exe"), None);
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(linux_game_folder(&home.join("play.sh").to_string_lossy()), None);
     }
 
     #[test]
