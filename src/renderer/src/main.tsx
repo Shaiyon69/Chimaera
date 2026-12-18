@@ -31,16 +31,17 @@ import { logger } from "./logger";
 import { addCookieInterceptor } from "./cookies";
 import { clearStateFromPreviousSession } from "./session-state";
 import { ErrorBoundary } from "./components/error-boundary/error-boundary";
+import { pageLoaders } from "./page-loaders";
 import { levelDBService } from "./services/leveldb.service";
-const GameDetails = lazy(() => import("./pages/game-details/game-details"));
-const Settings = lazy(() => import("./pages/settings/settings"));
-const Friends = lazy(() => import("./pages/friends/friends"));
-const ModManager = lazy(() => import("./pages/mod-manager/mod-manager"));
-const SignIn = lazy(() => import("./pages/friends/sign-in"));
-const Profile = lazy(() => import("./pages/profile/profile"));
-const Achievements = lazy(() => import("./pages/achievements/achievements"));
+const GameDetails = lazy(pageLoaders.gameDetails);
+const Settings = lazy(pageLoaders.settings);
+const Friends = lazy(pageLoaders.friends);
+const ModManager = lazy(pageLoaders.modManager);
+const SignIn = lazy(pageLoaders.signIn);
+const Profile = lazy(pageLoaders.profile);
+const Achievements = lazy(pageLoaders.achievements);
 const ThemeEditor = lazy(() => import("./pages/theme-editor/theme-editor"));
-const Notifications = lazy(() => import("./pages/notifications/notifications"));
+const Notifications = lazy(pageLoaders.notifications);
 const AchievementNotification = lazy(() =>
   import("./pages/achievements/notification/achievement-notification").then(
     (m) => ({ default: m.AchievementNotification })

@@ -21,6 +21,7 @@ import {
   memo,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -50,6 +51,8 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   Outlet,
+  UNSAFE_LocationContext as LocationContext,
+  UNSAFE_RouteContext as RouteContext,
   useLocation,
   useNavigate,
   useNavigationType,
@@ -60,6 +63,7 @@ import { BundledGameSetupModal } from "./components/bundled-game-setup-modal/bun
 import { BUNDLED_GAMES } from "@shared";
 import { ClassicsScanModal } from "./pages/settings/emulation/classics-scan-modal";
 import { RetroArchScanModal } from "./pages/settings/emulation/retroarch-scan-modal";
+import { preloadPages } from "./page-loaders";
 import Home from "./pages/home/home";
 import Library from "./pages/library/library";
 import Catalogue from "./pages/catalogue/catalogue";
@@ -98,6 +102,45 @@ const KEPT_ALIVE_PAGES: Record<string, () => React.ReactElement> = {
   "/downloads": () => <MemoDownloads />,
 };
 
+interface RouterSnapshot {
+  active: boolean;
+  location: React.ContextType<typeof LocationContext>;
+  route: React.ContextType<typeof RouteContext>;
+}
+
+/**
+ * Router hooks re-render their component on every navigation, memo or not. A hidden page
+ * gets the navigation that hides it (scroll restoration needs that one), then no more
+ * until it shows again.
+ */
+function KeptPage({
+  active,
+  children,
+}: Readonly<{ active: boolean; children: React.ReactNode }>) {
+  const location = useContext(LocationContext);
+  const route = useContext(RouteContext);
+  const [seen, setSeen] = useState<RouterSnapshot>({ active, location, route });
+
+  let current = seen;
+  if (
+    (active || seen.active) &&
+    (seen.active !== active ||
+      seen.location !== location ||
+      seen.route !== route)
+  ) {
+    current = { active, location, route };
+    setSeen(current);
+  }
+
+  return (
+    <LocationContext.Provider value={current.location}>
+      <RouteContext.Provider value={current.route}>
+        {children}
+      </RouteContext.Provider>
+    </LocationContext.Provider>
+  );
+}
+
 export function App() {
   const contentRef = useRef<HTMLDivElement>(null);
   const [visitedPages, setVisitedPages] = useState<string[]>([]);
@@ -134,21 +177,35 @@ export function App() {
   const location = useLocation();
   const navigationType = useNavigationType();
   // Back/forward (POP) returns to where the page was left; new pages start at the top.
+  useEffect(() => {
+    // After the first page has had time to load its own data and art.
+    const timer = setTimeout(preloadPages, 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
   useScrollRestoration(contentRef, location.key, navigationType === "POP");
 
   const activeKeptPage =
     location.pathname in KEPT_ALIVE_PAGES ? location.pathname : null;
 
-  // Orion page entrance: the new page rises and fades in. WAAPI leaves no transform
-  // behind, so position: fixed children are only offset while it runs.
+  // Orion page entrance: a tab rises and fades in, a game page grows from 92%. WAAPI leaves
+  // no transform behind, so position: fixed children are only offset while it runs.
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const easing = getComputedStyle(document.documentElement)
+      .getPropertyValue("--spring-soft")
+      .trim();
     contentRef.current?.animate(
       [
-        { opacity: 0, transform: "translateY(12px)" },
+        {
+          opacity: 0,
+          transform: location.pathname.startsWith("/game/")
+            ? "scale(0.92)"
+            : "translateY(12px)",
+        },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 380, easing: "cubic-bezier(0.34, 1.25, 0.64, 1)" }
+      { duration: 400, easing: easing || "ease-out" }
     );
   }, [location.pathname]);
 
@@ -696,7 +753,9 @@ export function App() {
                   display: path === activeKeptPage ? "contents" : "none",
                 }}
               >
-                {KEPT_ALIVE_PAGES[path]()}
+                <KeptPage active={path === activeKeptPage}>
+                  {KEPT_ALIVE_PAGES[path]()}
+                </KeptPage>
               </div>
             ))}
             {!activeKeptPage && (

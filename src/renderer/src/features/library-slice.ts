@@ -1,5 +1,7 @@
-import { createSlice } from "@reduxjs/toolkit";
+import { createSlice, original } from "@reduxjs/toolkit";
 import type { PayloadAction } from "@reduxjs/toolkit";
+
+import { isEqual } from "lodash-es";
 
 import type { LibraryGame } from "@types";
 
@@ -19,13 +21,30 @@ const initialState: LibraryState = {
   isSyncingRemote: false,
 };
 
+/** Keeps the old objects, and the old array, where nothing changed, so a refresh does not re-render every game. */
+const keepUnchanged = (previous: LibraryGame[], next: LibraryGame[]) => {
+  const previousById = new Map(previous.map((game) => [game.id, game]));
+  const merged = next.map((game) => {
+    const old = previousById.get(game.id);
+    return isEqual(old, game) ? old! : game;
+  });
+  return isEqual(merged, previous) ? previous : merged;
+};
+
 export const librarySlice = createSlice({
   name: "library",
   initialState,
   reducers: {
     setLibrary: (state, action: PayloadAction<LibraryState["value"]>) => {
-      state.value = action.payload.filter((game) => !game.isConcealed);
-      state.downloadLibrary = action.payload;
+      const previous = original(state)!;
+      state.value = keepUnchanged(
+        previous.value,
+        action.payload.filter((game) => !game.isConcealed)
+      );
+      state.downloadLibrary = keepUnchanged(
+        previous.downloadLibrary,
+        action.payload
+      );
       state.hasLoaded = true;
     },
     setLibrarySyncingRemote: (state, action: PayloadAction<boolean>) => {
