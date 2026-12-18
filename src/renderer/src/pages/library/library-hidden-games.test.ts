@@ -137,6 +137,7 @@ async function renderLibrary(
       useLibrary: () => ({ library, updateLibrary }),
       useUserDetails: () => ({ userDetails }),
       useScrollRestoration: noop,
+      useEnterOnScroll: noop,
       useGameGenres: () => ({ genresByGame: {}, genres: [] }),
       gameGenreKey: (game: { shop: string; objectId: string }) =>
         `${game.shop}:${game.objectId}`,

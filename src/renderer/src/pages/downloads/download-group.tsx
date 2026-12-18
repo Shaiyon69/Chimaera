@@ -42,6 +42,7 @@ import {
   useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import cn from "classnames";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   DropdownMenu,
@@ -444,7 +445,10 @@ function HeroDownloadView({
       </div>
 
       <div
-        className="download-group__progress-bar"
+        className={cn("download-group__progress-bar", {
+          "download-group__progress-bar--wavy":
+            isGameDownloading || isGameExtracting,
+        })}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}

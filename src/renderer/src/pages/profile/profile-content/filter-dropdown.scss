@@ -51,7 +51,7 @@
   &__chevron {
     color: var(--muted);
     margin-left: 2px;
-    transition: transform 0.15s ease;
+    transition: transform 0.4s var(--spring-soft);
 
     .filter-dropdown__trigger--open & {
       transform: rotate(180deg);

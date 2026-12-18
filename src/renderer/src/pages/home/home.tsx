@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
 } from "react";
@@ -25,6 +26,7 @@ import {
   Trophy,
 } from "lucide-react";
 
+import { useEnterOnScroll } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { buildGameDetailsPath, ensureArray } from "@renderer/helpers";
 import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
@@ -48,19 +50,18 @@ const CARD_TINTS = [
   ["#2b3238", "#d3dde6"],
 ];
 
-// Steam's header.jpg is 460x215 and looks soft at hero/card size; its 616x353 capsule is sharper.
+// Steam's header.jpg is 460x215 and looks soft at hero size; its 616x353 capsule is sharper.
 const sharpArt = (url: string) =>
   url.replace(/\/header\.jpg(\?.*)?$/, "/capsule_616x353.jpg");
 
 // Shows the sharper capsule, falling back to the original art when a game has none.
-function GameArt({ url, lazy }: { url: string; lazy?: boolean }) {
+function GameArt({ url }: { url: string }) {
   const [src, setSrc] = useState(sharpArt(url));
   useEffect(() => setSrc(sharpArt(url)), [url]);
   return (
     <img
       src={cachedImage(src)}
       alt=""
-      loading={lazy ? "lazy" : undefined}
       onError={() => src !== url && setSrc(url)}
     />
   );
@@ -226,6 +227,9 @@ export default function Home() {
       if (url) new Image().src = cachedImage(url);
     });
   }, [nextHero]);
+
+  const cardsRef = useRef<HTMLDivElement>(null);
+  useEnterOnScroll(cardsRef, ":scope > button");
 
   const openGame = (game: ShopAssets) => navigate(buildGameDetailsPath(game));
   const sourceCount = (game: ShopAssets) =>
@@ -440,7 +444,7 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="home__cards">
+        <div className="home__cards" ref={cardsRef}>
           {loading[category]
             ? Array.from({ length: RECOMMENDED }).map((_, i) => (
                 <Skeleton key={i} className="home__card home__card--skeleton" />
@@ -458,9 +462,12 @@ export default function Home() {
                   >
                     <span className="home__card-media">
                       {(game.libraryImageUrl ?? game.coverImageUrl) && (
-                        <GameArt
-                          url={(game.libraryImageUrl ?? game.coverImageUrl)!}
-                          lazy
+                        <img
+                          src={cachedImage(
+                            (game.libraryImageUrl ?? game.coverImageUrl)!
+                          )}
+                          alt=""
+                          loading="lazy"
                         />
                       )}
                     </span>

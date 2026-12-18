@@ -535,7 +535,7 @@
     justify-content: center;
     color: var(--muted);
     flex-shrink: 0;
-    transition: transform 0.15s ease;
+    transition: transform 0.4s var(--spring-soft);
 
     &--expanded {
       transform: rotate(90deg);

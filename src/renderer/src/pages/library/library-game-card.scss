@@ -4,7 +4,7 @@
   &__wrapper {
     cursor: pointer;
     transition:
-      transform 0.32s var(--spring-soft),
+      transform 0.37s var(--spring),
       box-shadow 0.25s var(--ease);
     box-shadow: 0 8px 22px rgb(var(--shade) / 0.35);
     width: 100%;
@@ -41,6 +41,10 @@
     &:hover {
       transform: translateY(-4px) scale(1.02);
       box-shadow: 0 16px 34px rgb(var(--shade) / 0.5);
+    }
+
+    &:active {
+      transform: scale(0.94);
     }
 
     &:hover::before {

@@ -9,6 +9,7 @@ import {
   useAppSelector,
   useFormat,
   useScrollRestoration,
+  useEnterOnScroll,
 } from "@renderer/hooks";
 import { useLocation } from "react-router-dom";
 import {
@@ -131,6 +132,8 @@ export default function Catalogue() {
   const requestSequenceRef = useRef(0);
   const hasResultsRef = useRef(false);
   const cataloguePageRef = useRef<HTMLDivElement>(null);
+  const gamesGridRef = useRef<HTMLDivElement>(null);
+  useEnterOnScroll(gamesGridRef, ":scope > article");
   // Kept alive while hidden; the offset comes back on return from game details.
   const { pathname } = useLocation();
   useScrollRestoration(
@@ -925,6 +928,7 @@ export default function Catalogue() {
 
       <div className="catalogue__content">
         <div
+          ref={gamesGridRef}
           className={cn("catalogue__games-container", {
             "catalogue__games-container--classics": mode === "classics",
             "catalogue__games-container--fetching": isFetching && !showSkeleton,

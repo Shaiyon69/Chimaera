@@ -7,7 +7,7 @@
   padding: 4px;
   min-width: 180px;
   transform-origin: top left;
-  animation: contextMenuFadeIn 0.26s var(--spring-soft);
+  animation: contextMenuFadeIn 0.4s var(--spring-soft);
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;

@@ -744,6 +744,10 @@
     background: #adc6ff;
   }
 
+  &--hero &__progress-bar--wavy {
+    @include globals.progress-wavy(#adc6ff);
+  }
+
   &--hero &__hero-stats {
     display: flex;
     flex-wrap: wrap;

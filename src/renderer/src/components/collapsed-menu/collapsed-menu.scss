@@ -25,7 +25,7 @@
   }
 
   &__chevron {
-    transition: transform ease 0.2s;
+    transition: transform 0.4s var(--spring-soft);
 
     &--open {
       transform: rotate(180deg);

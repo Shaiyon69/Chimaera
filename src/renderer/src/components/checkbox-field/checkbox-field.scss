@@ -55,7 +55,7 @@
     transform: scale(0.65);
     transition:
       opacity 0.2s ease,
-      transform 0.2s ease;
+      transform 0.37s var(--spring);
 
     &.checked {
       opacity: 1;

@@ -186,11 +186,12 @@
     animation: home-hero-backdrop 0.9s var(--ease) backwards;
   }
 
-  // Sized to the 616x353 capsule's own shape so the art is not cropped.
+  // Fixed width, height from the art: a capsule (616x353) and the header.jpg
+  // fallback (460x215) differ in shape, so a fixed box would crop one of them.
   &__key-art {
     position: relative;
-    height: 100%;
-    aspect-ratio: 616 / 353;
+    width: 508px;
+    align-self: center;
     flex-shrink: 0;
     border-radius: 16px;
     overflow: hidden;
@@ -204,9 +205,10 @@
     }
 
     img {
+      display: block;
       width: 100%;
-      height: 100%;
-      object-fit: cover;
+      // Holds the capsule's shape until the art loads, then uses its own.
+      aspect-ratio: auto 616 / 353;
     }
   }
 
@@ -437,15 +439,16 @@
 
   &__cards {
     display: grid;
-    @include globals.stagger-in;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 16px;
+
+    > button {
+      @include globals.enter-on-scroll;
+    }
   }
 
   // Wide game art on top, name and sources in a tinted strip below.
-  // Two rows that fit under the hero on one screen.
   &__card {
-    height: clamp(150px, calc((100vh - 640px) / 2), 236px);
     padding: 0;
     border-radius: 18px;
     overflow: hidden;
@@ -461,32 +464,29 @@
       filter: brightness(1.12);
     }
 
-    &:hover .home__card-media img {
-      transform: scale(1.04);
-    }
-
     &:active {
       transform: scale(0.98);
     }
 
     &--skeleton {
       display: block;
+      aspect-ratio: 460 / 300;
       line-height: 1;
     }
   }
 
+  // Steam header.jpg's own shape, so the art is never cropped.
   &__card-media {
-    flex: 1;
-    min-height: 0;
+    aspect-ratio: 460 / 215;
+    flex-shrink: 0;
     overflow: hidden;
     background: rgb(0 0 0 / 0.25);
 
     img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
-      transition: transform 0.3s var(--ease);
     }
   }
 
@@ -516,8 +516,6 @@
   @media (max-width: 1500px) {
     &__key-art {
       width: 360px;
-      height: auto;
-      align-self: center;
     }
   }
 

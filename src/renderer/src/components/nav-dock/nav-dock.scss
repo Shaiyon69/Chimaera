@@ -30,6 +30,7 @@
     height: 8px;
     border-radius: 50%;
     background: var(--gold);
+    animation: spring-pop 0.37s var(--spring);
   }
 
   &__button {
@@ -45,7 +46,7 @@
     cursor: pointer;
     transition:
       background-color 0.18s var(--ease),
-      transform 0.18s var(--ease),
+      transform 0.37s var(--spring),
       color 0.18s var(--ease);
 
     &:hover {
@@ -78,6 +79,7 @@
 
     &--active svg {
       opacity: 1;
+      animation: spring-pop 0.37s var(--spring);
     }
   }
 
@@ -96,7 +98,7 @@
     will-change: transform;
     backface-visibility: hidden;
     transition:
-      transform 0.38s cubic-bezier(0.34, 1.25, 0.64, 1),
+      transform 0.4s var(--spring-soft),
       height 0.3s var(--ease),
       background-color 0.3s var(--ease),
       box-shadow 0.3s var(--ease),
@@ -122,6 +124,11 @@
     &__indicator,
     &--dragging .nav-dock__indicator {
       transition: none;
+    }
+
+    &__badge,
+    &__button--active svg {
+      animation: none;
     }
   }
 }

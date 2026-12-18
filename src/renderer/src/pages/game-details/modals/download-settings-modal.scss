@@ -421,7 +421,7 @@
     justify-content: center;
     color: rgba(255, 255, 255, 0.65);
     transform: rotate(-90deg);
-    transition: transform 0.15s ease;
+    transition: transform 0.4s var(--spring-soft);
 
     &--expanded {
       transform: rotate(0deg);

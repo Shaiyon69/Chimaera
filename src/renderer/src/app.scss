@@ -64,7 +64,7 @@ button {
 // Orion button press (from the boards). :where keeps it at zero specificity so
 // component transitions and transforms still win.
 :where(button:not(:disabled)) {
-  transition: transform 0.2s var(--spring);
+  transition: transform 0.37s var(--spring);
 
   &:hover {
     filter: brightness(1.12);
@@ -88,7 +88,20 @@ button {
 @keyframes stagger-rise {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.98);
+    transform: translateY(28px);
+  }
+}
+
+// Orion icon pop: selected icons and new badges spring up from 70%.
+@keyframes spring-pop {
+  from {
+    scale: 0.7;
+  }
+}
+
+@keyframes wave-travel {
+  to {
+    transform: translateX(32px);
   }
 }
 

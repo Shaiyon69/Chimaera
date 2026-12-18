@@ -17,6 +17,7 @@ import {
   useScrollRestoration,
   useGameGenres,
   gameGenreKey,
+  useEnterOnScroll,
 } from "@renderer/hooks";
 import { selectIsLibraryLoading, setHeaderTitle } from "@renderer/features";
 import {
@@ -237,6 +238,7 @@ export default function Library() {
   const classicsOnboardingTriggeredRef = useRef(false);
 
   const gamesScrollRef = useRef<HTMLDivElement>(null);
+  useEnterOnScroll(gamesScrollRef, ".library__row");
   const [containerWidth, setContainerWidth] = useState(0);
   const [isGamesScrolled, setIsGamesScrolled] = useState(false);
   const [isHeaderHidden, setIsHeaderHidden] = useState(false);
@@ -810,6 +812,9 @@ export default function Library() {
     handleCollectionSelect(null);
   };
 
+  const isLoadingHiddenGames =
+    hasGames && isHiddenCollectionSelected && hiddenGamesLoading;
+
   const showList =
     containerWidth > 0 &&
     hasGames &&
@@ -996,12 +1001,6 @@ export default function Library() {
         </div>
       )}
 
-      {hasGames && isHiddenCollectionSelected && hiddenGamesLoading && (
-        <div className="library__empty">
-          <h2>{t("loading")}</h2>
-        </div>
-      )}
-
       {hasGames &&
         isHiddenCollectionSelected &&
         hiddenGamesLoadFailed &&
@@ -1044,7 +1043,7 @@ export default function Library() {
           <div
             className={`library__scroll-shadow${isGamesScrolled && isHeaderHidden ? " library__scroll-shadow--visible" : ""}`}
           />
-          {containerWidth > 0 && isLibraryLoading && (
+          {containerWidth > 0 && (isLibraryLoading || isLoadingHiddenGames) && (
             <LibraryGamesSkeleton
               viewMode={viewMode}
               columns={columnsCount}
@@ -1065,6 +1064,8 @@ export default function Library() {
               {rowVirtualizer.getVirtualItems().map((virtualRow) => (
                 <div
                   key={virtualRow.key}
+                  className="library__row"
+                  data-enter-key={`${viewMode}-${virtualRow.key}`}
                   style={{
                     position: "absolute",
                     top: 0,

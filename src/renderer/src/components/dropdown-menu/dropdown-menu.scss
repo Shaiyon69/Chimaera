@@ -8,7 +8,7 @@
     flex-direction: column;
     align-items: center;
     transform-origin: var(--radix-dropdown-menu-content-transform-origin);
-    animation: dropdown-menu-fade-in 0.28s var(--spring-soft);
+    animation: dropdown-menu-fade-in 0.4s var(--spring-soft);
 
     @media (prefers-reduced-motion: reduce) {
       animation: none;

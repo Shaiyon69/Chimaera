@@ -136,11 +136,17 @@ $app-container: app-container;
   cursor: pointer;
   transition:
     background-color 0.18s var(--ease),
-    border-radius 0.18s var(--ease),
+    border-radius 0.37s var(--spring),
+    transform 0.37s var(--spring),
     color 0.18s var(--ease);
 
   &:hover {
     background: var(--fill);
+  }
+
+  // Orion press: the pill squares off under the pointer.
+  &:active {
+    border-radius: 10px;
   }
 }
 
@@ -168,6 +174,51 @@ $app-container: app-container;
   transition: width 0.25s linear;
 }
 
+// Orion wavy progress for work that is moving: the filled part is a travelling wave, the rest
+// a thin flat track. Put on the track; its only child is the fill. Paused bars stay flat.
+@mixin progress-wavy($fill) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 12px;
+  border-radius: 0;
+  background: none;
+
+  &::after {
+    content: "";
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--fill);
+  }
+
+  > * {
+    position: relative;
+    height: 100%;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 2px;
+    background: none;
+  }
+
+  > *::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 -32px;
+    background: $fill;
+    $wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='12'%3E%3Cpath d='M-16 6Q-8 -2 0 6T16 6T32 6T48 6' fill='none' stroke='%23000' stroke-width='4'/%3E%3C/svg%3E");
+    -webkit-mask: $wave 0 50% / 32px 12px repeat-x;
+    mask: $wave 0 50% / 32px 12px repeat-x;
+    animation: wave-travel 1s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    > *::before {
+      animation: none;
+    }
+  }
+}
+
 // Label/value row used in stat lists; rows after the first get a divider.
 @mixin stats-row {
   display: flex;
@@ -182,23 +233,16 @@ $app-container: app-container;
   }
 }
 
-// Orion entrance: children rise in one after another. Use on a grid or list parent.
-@mixin stagger-in($step: 35ms, $max: 12) {
-  > * {
-    animation: stagger-rise 0.42s var(--spring-soft) backwards;
+// Orion entrance: held hidden until useEnterOnScroll marks the element, then rises in.
+@mixin enter-on-scroll {
+  animation: stagger-rise 0.55s var(--spring-soft) backwards paused;
+  animation-delay: var(--enter-delay, 0ms);
 
-    @for $i from 2 through $max {
-      &:nth-child(#{$i}) {
-        animation-delay: ($i - 1) * $step;
-      }
-    }
+  &[data-entered] {
+    animation-play-state: running;
+  }
 
-    &:nth-child(n + #{$max + 1}) {
-      animation-delay: $max * $step;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
-    }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }

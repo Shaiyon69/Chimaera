@@ -345,7 +345,7 @@ $disc-menu-transition-duration: 0.15s;
   &__chevron {
     flex-shrink: 0;
     color: var(--muted);
-    transition: transform 0.15s ease;
+    transition: transform 0.4s var(--spring-soft);
 
     &--open {
       transform: rotate(180deg);

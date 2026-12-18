@@ -372,9 +372,33 @@
     }
   }
 
+  // The row is the virtualized item, so it is what gets seen; its cards rise one by one.
+  &__row > * {
+    animation: stagger-rise 0.55s var(--spring-soft) backwards paused;
+
+    @for $column from 1 through 14 {
+      &:nth-child(#{$column}) {
+        animation-delay: calc(
+          var(--enter-delay, 0ms) + #{($column - 1) * 30ms}
+        );
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
+
+  &__row[data-entered] > * {
+    animation-play-state: running;
+  }
+
+  &__row[data-entered="seen"] > * {
+    animation: none;
+  }
+
   &__games-grid {
     list-style: none;
-    @include globals.stagger-in;
     margin: 0;
     padding: 0;
     display: grid;

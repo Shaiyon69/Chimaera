@@ -14,7 +14,7 @@
   box-shadow: 0 8px 22px rgb(var(--shade) / 0.35);
   cursor: pointer;
   transition:
-    transform 0.25s var(--ease),
+    transform 0.37s var(--spring),
     box-shadow 0.25s var(--ease),
     opacity 0.2s ease;
 
@@ -24,7 +24,7 @@
   }
 
   &:active {
-    opacity: globals.$active-opacity;
+    transform: scale(0.94);
   }
 
   &__image {

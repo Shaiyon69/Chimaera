@@ -49,6 +49,64 @@
   --spring-soft: cubic-bezier(0.34, 1.25, 0.64, 1);
 }
 
+// Orion Store runs on Material 3's expressive springs; these sample the same curves.
+// --spring: damping 0.6, stiffness 800, settles in 0.37s (press, pop, corner morph).
+// --spring-soft: damping 0.8; 0.4s is the default spring, 0.55s the slow one (pages, reveals).
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(
+      0,
+      0.078,
+      0.256,
+      0.469,
+      0.672,
+      0.839,
+      0.962,
+      1.041,
+      1.082,
+      1.095,
+      1.089,
+      1.072,
+      1.052,
+      1.033,
+      1.017,
+      1.005,
+      0.997,
+      0.992,
+      0.991,
+      0.991,
+      0.993,
+      0.995,
+      0.997,
+      0.998,
+      1
+    );
+    --spring-soft: linear(
+      0,
+      0.061,
+      0.198,
+      0.361,
+      0.519,
+      0.657,
+      0.77,
+      0.856,
+      0.918,
+      0.96,
+      0.988,
+      1.004,
+      1.012,
+      1.015,
+      1.015,
+      1.013,
+      1.011,
+      1.008,
+      1.006,
+      1.004,
+      1
+    );
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --glass-1: #22252f;
@@ -86,28 +144,33 @@ textarea {
   display: none;
 }
 
-.skeleton {
-  display: block;
-  border-radius: 8px;
-  background: linear-gradient(
-      90deg,
-      transparent,
-      rgb(255 255 255 / 0.07),
-      transparent
-    )
-    var(--fill) 0 0 / 200% 100% no-repeat;
-  animation: shimmer 1.4s linear infinite;
+// Orion skeleton: a flat block that breathes, no sweeping highlight. The doubled class outranks
+// the colours react-loading-skeleton and SkeletonTheme set.
+.skeleton,
+.react-loading-skeleton.react-loading-skeleton {
+  background: #34363b;
+  animation: skeleton-pulse 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+    opacity: 0.65;
   }
 }
 
-@keyframes shimmer {
+.skeleton {
+  display: block;
+  border-radius: 8px;
+}
+
+.react-loading-skeleton.react-loading-skeleton::after {
+  display: none;
+}
+
+@keyframes skeleton-pulse {
   from {
-    background-position: 200% 0;
+    opacity: 0.45;
   }
   to {
-    background-position: -200% 0;
+    opacity: 0.9;
   }
 }

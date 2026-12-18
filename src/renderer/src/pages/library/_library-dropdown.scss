@@ -28,7 +28,7 @@
 @mixin chevron {
   color: globals.$muted-color;
   flex-shrink: 0;
-  transition: transform ease 0.15s;
+  transition: transform 0.4s var(--spring-soft);
 }
 
 @mixin content {

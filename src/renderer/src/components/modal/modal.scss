@@ -1,7 +1,7 @@
 @use "../../scss/globals.scss";
 
 .modal {
-  animation: scale-fade-in 0.34s var(--spring-soft) 0s 1 normal none running;
+  animation: scale-fade-in 0.4s var(--spring-soft) 0s 1 normal none running;
   background: var(--glass-3);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);

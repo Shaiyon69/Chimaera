@@ -65,7 +65,7 @@
   }
 
   &__chevron {
-    transition: transform ease 0.2s;
+    transition: transform 0.4s var(--spring-soft);
 
     &--open {
       transform: rotate(180deg);
@@ -75,7 +75,7 @@
   &__content {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows 0.32s var(--ease);
+    transition: grid-template-rows 0.4s var(--spring-soft);
     background-color: transparent;
     position: relative;
 

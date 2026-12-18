@@ -153,6 +153,11 @@
     border-radius: 50%;
     background: var(--gold);
     box-shadow: 0 0 0 2px var(--fill);
+    animation: spring-pop 0.37s var(--spring);
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
   }
 
   @keyframes spin {
