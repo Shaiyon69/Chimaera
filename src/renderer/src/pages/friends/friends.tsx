@@ -61,8 +61,8 @@ export default function Friends() {
   if (!messappState.ready) {
     return (
       <div className="friends" aria-busy="true">
-        <div className="friends__list friends__skeleton" />
-        <div className="friends__chat friends__skeleton" />
+        <div className="friends__list skeleton friends__skeleton" />
+        <div className="friends__chat skeleton friends__skeleton" />
       </div>
     );
   }

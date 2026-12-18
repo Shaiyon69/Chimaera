@@ -1,164 +1,59 @@
 import Skeleton from "react-loading-skeleton";
-import "react-loading-skeleton/dist/skeleton.css";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 
+const SIDEBAR_TITLE_WIDTHS = [96, 136, 80];
+
+/** Same boxes as GameHeroCard, the gallery, the description and the sidebar cards. */
 export function GameDetailsSkeleton() {
   return (
-    <div className="game-details__wrapper game-details__skeleton">
+    <div className="game-details__wrapper" aria-busy="true">
       <section className="game-details__container">
-        <div className="game-details__hero">
-          <Skeleton
-            height="100%"
-            style={{
-              borderRadius: "inherit",
-              position: "absolute",
-              width: "100%",
-              zIndex: 0,
-            }}
-          />
-
-          <div className="game-details__hero-logo-backdrop">
-            <div className="game-details__hero-inner">
-              <Skeleton
-                height={300}
-                width={200}
-                style={{ borderRadius: "16px" }}
-              />
-
-              <div className="game-details__hero-text">
-                <Skeleton height={40} width={260} />
-                <Skeleton height={14} width={220} />
-                <Skeleton height={14} width="70%" />
-
-                <div className="game-details__hero-panel">
-                  <div className="hero-panel__container">
-                    <div className="hero-panel">
-                      <div className="hero-panel__content">
-                        <Skeleton height={16} width={150} />
-                        <Skeleton height={16} width={120} />
-                      </div>
-                      <div
-                        className="hero-panel__actions"
-                        style={{ gap: "16px" }}
-                      >
-                        <Skeleton
-                          height={36}
-                          width={36}
-                          style={{ borderRadius: "6px" }}
-                        />
-                        <Skeleton
-                          height={36}
-                          width={100}
-                          style={{ borderRadius: "6px" }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <div className="game-details__description-container">
           <div className="game-details__description-content">
-            <div className="gallery-slider__container">
-              <div
-                className="gallery-slider__viewport"
-                style={{ height: "250px" }}
-              >
-                <Skeleton
-                  height="100%"
-                  width="100%"
-                  className="gallery-slider__media"
-                />
+            <div className="game-hero-card">
+              <div className="skeleton game-hero-card__art" />
+              <div className="game-hero-card__art-spacer" />
+              <div className="game-hero-card__head">
+                <Skeleton width={150} height={225} borderRadius={14} />
+                <div
+                  className="game-hero-card__name"
+                  style={{ alignSelf: "flex-end" }}
+                >
+                  <Skeleton height={44} width="55%" borderRadius={14} />
+                  <Skeleton height={16} width="35%" />
+                </div>
+              </div>
+              <div className="hero-panel">
+                <Skeleton height={16} width={180} />
+                <Skeleton height={48} width={148} borderRadius={24} />
               </div>
             </div>
 
-            <div className="game-details__description">
-              <Skeleton count={8} height={22} style={{ marginBottom: "8px" }} />
-              <Skeleton height={22} width="60%" />
-            </div>
+            <section className="game-details__section">
+              <Skeleton height={24} width={96} />
+              <div className="gallery-slider__container">
+                <div className="gallery-slider__viewport">
+                  <div className="skeleton" style={{ height: "100%" }} />
+                </div>
+              </div>
+            </section>
+
+            <section className="game-details__section">
+              <Skeleton height={24} width={180} />
+              <Skeleton count={6} height={16} style={{ marginBottom: 8 }} />
+              <Skeleton height={16} width="60%" />
+            </section>
           </div>
 
           <aside className="content-sidebar">
-            <div className="sidebar-section">
-              <div className="sidebar-section__header">
-                <div
-                  className="sidebar-section__button"
-                  style={{ pointerEvents: "none" }}
-                >
-                  <Skeleton height={18} width={18} />
-                  <Skeleton height={18} width={88} />
+            {SIDEBAR_TITLE_WIDTHS.map((width) => (
+              <div key={width} className="sidebar-section">
+                <div className="sidebar-section__header">
+                  <Skeleton height={18} width={width} />
+                  <SkeletonRows count={3} iconSize={44} iconRadius={12} />
                 </div>
               </div>
-
-              <div className="sidebar-section__content sidebar-section__content--open">
-                <div className="stats__section">
-                  <div className="stats__category">
-                    <div className="stats__category-title">
-                      <Skeleton height={14} width={14} />
-                      <Skeleton height={14} width={80} />
-                    </div>
-                    <Skeleton height={14} width={40} />
-                  </div>
-
-                  <div className="stats__category">
-                    <div className="stats__category-title">
-                      <Skeleton height={14} width={14} />
-                      <Skeleton height={14} width={70} />
-                    </div>
-                    <Skeleton height={14} width={35} />
-                  </div>
-
-                  <div className="stats__category">
-                    <div className="stats__category-title">
-                      <Skeleton height={14} width={14} />
-                      <Skeleton height={14} width={60} />
-                    </div>
-                    <Skeleton height={14} width={30} />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="sidebar-section">
-              <div className="sidebar-section__header">
-                <div
-                  className="sidebar-section__button"
-                  style={{ pointerEvents: "none" }}
-                >
-                  <Skeleton height={18} width={18} />
-                  <Skeleton height={18} width={136} />
-                </div>
-              </div>
-
-              <div className="sidebar-section__content sidebar-section__content--open">
-                <ul className="list">
-                  {Array.from({ length: 4 }).map((_, index) => (
-                    <li key={index}>
-                      <div
-                        className="list__item"
-                        style={{ pointerEvents: "none" }}
-                      >
-                        <Skeleton
-                          height={54}
-                          width={54}
-                          style={{ borderRadius: "4px" }}
-                        />
-                        <div>
-                          <Skeleton
-                            height={14}
-                            width={120}
-                            style={{ marginBottom: "4px" }}
-                          />
-                          <Skeleton height={12} width={80} />
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+            ))}
           </aside>
         </div>
       </section>

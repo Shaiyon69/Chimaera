@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { CheckIcon, XIcon } from "@primer/octicons-react";
 
 import { Avatar, Button, TextField } from "@renderer/components";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import {
   acceptFriendRequest,
   removeFriendship,
@@ -319,9 +320,12 @@ export function FriendsList({
           <h3 className="friends__heading">{t("friends")}</h3>
         )}
         {accepted.length === 0 && friendsStatus === "loading" && (
-          <p className="friends__empty" role="status">
-            {t("loading_friends")}
-          </p>
+          <SkeletonRows
+            label={t("loading_friends")}
+            count={6}
+            iconSize={32}
+            iconRadius="50%"
+          />
         )}
         {accepted.length === 0 && friendsStatus === "error" && (
           <div className="friends__retry" role="alert">

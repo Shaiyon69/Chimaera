@@ -306,7 +306,7 @@ export function RepacksModal({
           aria-label={t("loading_download_options")}
         >
           {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-            <li key={index} className="repacks-modal__skeleton" />
+            <li key={index} className="skeleton repacks-modal__skeleton" />
           ))}
         </ul>
       );

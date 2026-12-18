@@ -1,5 +1,6 @@
-import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
+import Skeleton from "react-loading-skeleton";
 import cn from "classnames";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import type { ViewMode } from "./view-options";
 import "./library-games-skeleton.scss";
 
@@ -16,23 +17,25 @@ export function LibraryGamesSkeleton({
   rows,
   gap,
 }: Readonly<LibraryGamesSkeletonProps>) {
+  if (viewMode === "list") {
+    return <SkeletonRows count={rows} iconSize={56} iconRadius={14} />;
+  }
+
   return (
-    <SkeletonTheme baseColor="#0c0c0c" highlightColor="#444">
-      <div
-        className="library-games-skeleton"
-        aria-hidden="true"
-        style={{ gridTemplateColumns: `repeat(${columns}, 1fr)`, gap }}
-      >
-        {Array.from({ length: columns * rows }, (_, index) => (
-          <Skeleton
-            key={index}
-            containerClassName="library-games-skeleton__item"
-            className={cn("library-games-skeleton__card", {
-              "library-games-skeleton__card--large": viewMode === "large",
-            })}
-          />
-        ))}
-      </div>
-    </SkeletonTheme>
+    <div
+      className="library-games-skeleton"
+      aria-hidden="true"
+      style={{ gridTemplateColumns: `repeat(${columns}, 1fr)`, gap }}
+    >
+      {Array.from({ length: columns * rows }, (_, index) => (
+        <Skeleton
+          key={index}
+          containerClassName="library-games-skeleton__item"
+          className={cn("library-games-skeleton__card", {
+            "library-games-skeleton__card--large": viewMode === "large",
+          })}
+        />
+      ))}
+    </div>
   );
 }

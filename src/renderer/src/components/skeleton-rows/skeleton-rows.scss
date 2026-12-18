@@ -1,0 +1,46 @@
+@use "../../scss/globals.scss";
+
+.skeleton-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: calc(globals.$spacing-unit * 1.5);
+    padding: globals.$spacing-unit;
+  }
+
+  &__icon {
+    flex-shrink: 0;
+  }
+
+  &__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  &__title {
+    width: 45%;
+    height: 14px;
+  }
+
+  &__detail {
+    width: 70%;
+    height: 12px;
+  }
+
+  // Uneven lengths read as text, not as a table of bars.
+  &__row:nth-child(even) &__title {
+    width: 60%;
+  }
+
+  &__row:nth-child(3n) &__detail {
+    width: 50%;
+  }
+}

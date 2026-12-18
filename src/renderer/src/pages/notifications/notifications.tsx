@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAppDispatch, useToast } from "@renderer/hooks";
 import { setHeaderTitle } from "@renderer/features";
+import Skeleton from "react-loading-skeleton";
 import { logger } from "@renderer/logger";
 import { ensureArray } from "@renderer/helpers";
 
@@ -390,8 +391,14 @@ export default function Notifications() {
   const renderContent = () => {
     if (isInitialLoad && isLoading) {
       return (
-        <div className="notifications__loading">
-          <span>{t("loading")}</span>
+        <div
+          className="notifications__loading"
+          role="status"
+          aria-label={t("loading")}
+        >
+          {Array.from({ length: 6 }, (_, index) => (
+            <Skeleton key={index} height={80} borderRadius={20} />
+          ))}
         </div>
       );
     }

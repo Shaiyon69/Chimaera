@@ -620,3 +620,18 @@ $logo-max-width: 200px;
     color: #adc6ff;
   }
 }
+
+.achievements__skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+
+  .skeleton-rows__row {
+    min-height: 110px;
+    padding: 18px;
+    gap: 14px;
+    align-items: flex-start;
+    border-radius: 20px;
+    background: #1b1c1f;
+  }
+}

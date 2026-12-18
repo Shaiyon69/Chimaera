@@ -156,59 +156,6 @@
       text-decoration: underline;
     }
   }
-
-  // Skeleton-specific styles
-  &__skeleton {
-    .react-loading-skeleton {
-      background: linear-gradient(
-        90deg,
-        var(--glass-1) 25%,
-        var(--glass-2) 50%,
-        var(--glass-1) 75%
-      );
-      background-size: 200% 100%;
-      animation: skeleton-loading 1.5s infinite;
-    }
-
-    // Ensure skeleton elements maintain proper spacing
-    .description-header {
-      margin-bottom: calc(globals.$spacing-unit * 1.5);
-    }
-
-    .content-sidebar {
-      min-width: 300px;
-      max-width: 300px;
-    }
-
-    // Hero panel skeleton spacing
-    .hero-panel__content {
-      display: flex;
-      flex-direction: column;
-      gap: calc(globals.$spacing-unit * 0.5);
-    }
-
-    // Review items skeleton spacing
-    .review-item-skeleton {
-      border: 1px solid globals.$border-color;
-      border-radius: 8px;
-      padding: calc(globals.$spacing-unit * 1);
-      margin-bottom: calc(globals.$spacing-unit * 1);
-    }
-
-    // Sidebar section spacing
-    .sidebar-section-skeleton {
-      margin-bottom: calc(globals.$spacing-unit * 1.5);
-    }
-  }
-}
-
-@keyframes skeleton-loading {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
 }
 
 // Orion game page: hero card and content on the left, the sidebar cards on the right.

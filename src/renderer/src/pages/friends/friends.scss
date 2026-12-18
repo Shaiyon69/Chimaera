@@ -72,9 +72,8 @@
   }
 
   &__skeleton {
-    @include globals.surface;
     min-height: 0;
-    opacity: 0.6;
+    border-radius: var(--radius);
   }
 
   &__link {
@@ -559,6 +558,28 @@
     flex-direction: column;
     // Tight inside a sender's run; --starts adds the air between runs.
     gap: 2px;
+  }
+
+  // Bubbles from both sides while a conversation loads.
+  &__lines-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: globals.$spacing-unit;
+
+    .skeleton {
+      width: 38%;
+      height: 38px;
+      border-radius: 18px;
+    }
+
+    .skeleton:nth-child(3n) {
+      align-self: flex-end;
+      width: 46%;
+    }
+
+    .skeleton:nth-child(3n + 1) {
+      width: 28%;
+    }
   }
 
   &__message {

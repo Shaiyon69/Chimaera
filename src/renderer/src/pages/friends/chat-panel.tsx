@@ -948,7 +948,17 @@ export function ChatPanel({
               {t(loadingOlder ? "loading_messages" : "load_older")}
             </Button>
           )}
-          {loading && <p className="friends__empty">{t("loading_messages")}</p>}
+          {loading && (
+            <div
+              className="friends__lines-skeleton"
+              role="status"
+              aria-label={t("loading_messages")}
+            >
+              {Array.from({ length: 7 }, (_, index) => (
+                <span key={index} className="skeleton" />
+              ))}
+            </div>
+          )}
           {!loading && !error && visibleLines.length === 0 && (
             <p className="friends__empty">
               {t("no_messages", { name: peer.username })}
