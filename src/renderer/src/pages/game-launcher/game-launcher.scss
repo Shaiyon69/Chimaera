@@ -1,238 +1,244 @@
-// Orion launcher splash: badge + title, the live step, a wave bar, actions.
+// Launch splash after Orion's: the cover pops in on a liquid shape that flows
+// while the game loads, bursts outward once it runs, then fades as the window closes.
 .game-launcher {
+  --tone: 215 30%;
+
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
   height: 100vh;
   width: 100vw;
-  padding: 26px 28px 24px;
+  padding: 20px 24px;
   box-sizing: border-box;
   overflow: hidden;
-  background: linear-gradient(120deg, #1f3a48 0%, #1b1c1f 75%);
+  background: hsl(var(--tone) 10%);
   color: #e0e0e0;
+  text-align: center;
   -webkit-app-region: drag;
 
-  &__brand {
+  // The window stays hidden until the cover is ready, so the entrance waits for it.
+  &:not(&--shown) &__stage,
+  &:not(&--shown) &__body {
+    opacity: 0;
+  }
+
+  &:not(&--shown) &__blob {
+    animation: none;
+  }
+
+  &--shown &__stage {
+    animation: launcher-pop 0.5s var(--spring);
+  }
+
+  &--shown &__body {
+    animation: launcher-fade 0.3s 0.15s var(--ease) backwards;
+  }
+
+  // The cover again, blurred and dimmed so the text on top stays readable.
+  // Oversized so the blur's soft edge falls outside the window.
+  &__background {
     position: absolute;
-    top: 18px;
-    right: 18px;
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    opacity: 0.7;
+    inset: -40px;
+    width: calc(100% + 80px);
+    height: calc(100% + 80px);
+    object-fit: cover;
+    filter: blur(14px) brightness(0.32) saturate(1.2);
+    animation: launcher-drift 7s ease-in-out infinite alternate;
   }
 
-  &__head {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    min-width: 0;
-    padding-right: 32px;
+  &__stage {
+    position: relative;
+    flex-shrink: 0;
+    width: 144px;
+    height: 144px;
   }
 
-  &__badge {
+  // Three uneven rounds turning at different speeds: their combined outline keeps
+  // changing like liquid, yet only transforms animate. `transform` is left free for
+  // the entrance and the burst, since the loop uses `rotate` and `scale`.
+  &__blob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    height: 138%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border-radius: 68% 32% 40% 60% / 48% 62% 38% 52%;
+    background: linear-gradient(
+      140deg,
+      hsl(var(--tone) 64% / 0.8),
+      hsl(var(--tone) 26% / 0.4)
+    );
+    transition:
+      transform 0.8s var(--ease),
+      opacity 0.45s var(--ease);
+    animation:
+      launcher-pop 0.8s var(--spring) backwards,
+      launcher-turn 9s linear infinite,
+      launcher-breathe 3.4s ease-in-out infinite alternate;
+
+    &:nth-child(1) {
+      height: 152%;
+      border-radius: 38% 62% 66% 34% / 60% 38% 62% 40%;
+      opacity: 0.4;
+      animation-duration: 0.8s, 14s, 4.6s;
+      animation-delay:
+        0.16s,
+        0s,
+        -2s;
+      animation-direction: normal, reverse, alternate;
+      transition-delay: 0.12s;
+    }
+
+    &:nth-child(2) {
+      border-radius: 66% 34% 42% 58% / 40% 62% 38% 60%;
+      opacity: 0.6;
+      animation-duration: 0.8s, 11s, 3.8s;
+      animation-delay:
+        0.08s,
+        -4s,
+        -1s;
+      transition-delay: 0.06s;
+    }
+
+    &:nth-child(3) {
+      height: 128%;
+    }
+  }
+
+  // As wide as the image itself, so no cover shape is cropped.
+  &__art {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 100%;
+    transform: translateX(-50%) scale(0.86);
+    transition: transform 0.6s var(--spring);
+
+    img {
+      position: relative;
+      display: block;
+      width: auto;
+      height: 100%;
+      max-width: 272px;
+      object-fit: contain;
+      border-radius: 12px;
+    }
+  }
+
+  &__letter {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    width: 72px;
-    height: 72px;
-    overflow: hidden;
-    border-radius: 30%;
-    overflow: hidden;
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: 12px;
     font-family: Outfit, sans-serif;
-    font-size: 30px;
+    font-size: 64px;
     font-weight: 600;
-
-    img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
   }
 
-  &__heading {
+  &__badge {
+    position: absolute;
+    right: -14px;
+    bottom: -10px;
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  &__title {
-    margin: 0;
-    font-family: Outfit, sans-serif;
-    font-size: 30px;
-    font-weight: 500;
-    line-height: 1.1;
-    color: #adc6ff;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__state {
-    display: inline-flex;
     align-items: center;
-    gap: 4px;
-    margin: 0;
-    font-size: 14px;
-    font-weight: 500;
-    color: #e8c77d;
-
-    &--error {
-      color: #e5676f;
-    }
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    box-sizing: border-box;
+    border: 3px solid hsl(var(--tone) 10%);
+    border-radius: 50%;
+    background: #e8c77d;
+    color: #121212;
+    animation: launcher-pop 0.45s var(--spring);
   }
 
   &__body {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    flex: 1;
-    min-height: 0;
-  }
-
-  &__step {
-    display: flex;
     align-items: center;
-    gap: 12px;
-    margin: 0;
-    font-size: 15px;
-    color: #e0e0e0;
-
-    &--error {
-      color: #e5676f;
-    }
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
   }
 
-  &__step-dot {
-    flex-shrink: 0;
-    width: 11px;
-    height: 11px;
-    margin: 0 2px;
-    border-radius: 50%;
-    background: #e8c77d;
-
-    .game-launcher__step--error & {
-      background: #e5676f;
-    }
-  }
-
-  &__status-detail {
+  &__title,
+  &__state,
+  &__step,
+  &__detail {
     margin: 0;
-    font-size: 12px;
-    color: var(--muted);
     overflow: hidden;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
-  &__dots {
-    display: inline-block;
-    width: 20px;
-    // An empty inline-block sits on its bottom edge, so without this the line jumps each time the dots reset.
-    vertical-align: bottom;
-
-    &::after {
-      content: "";
-      animation: dots 1.5s steps(4, end) infinite;
-    }
+  &__title {
+    font-family: Outfit, sans-serif;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #f2f2f2;
   }
 
-  @keyframes dots {
-    0% {
-      content: "";
-    }
-    25% {
-      content: ".";
-    }
-    50% {
-      content: "..";
-    }
-    75% {
-      content: "...";
-    }
-    100% {
-      content: "";
-    }
+  &__state {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: #e8c77d;
+    font-variant-numeric: tabular-nums;
   }
 
-  // Indeterminate: a gold wave segment sliding along a flat track.
-  &__progress {
-    position: relative;
-    height: 12px;
-    overflow: hidden;
-
-    &::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: 50%;
-      height: 4px;
-      margin-top: -2px;
-      border-radius: 2px;
-      background: #3a3b3f;
-    }
-  }
-
-  &__wave {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 60%;
-    height: 12px;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12' viewBox='0 0 24 12'%3E%3Cpath d='M0 6 Q6 1 12 6 T24 6' fill='none' stroke='%23e8c77d' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E")
-      repeat-x left center / 24px 12px;
-    animation: launcher-wave 1.8s ease-in-out infinite alternate;
-  }
-
-  @keyframes launcher-wave {
-    from {
-      transform: translateX(-30%);
-    }
-    to {
-      transform: translateX(100%);
-    }
-  }
-
-  &__stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  &__stat {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.06);
+  &__step {
+    margin-top: 4px;
     font-size: 13px;
-    color: var(--muted);
+    line-height: 1.35;
+  }
+
+  &__detail {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: hsl(var(--tone) 80%);
+    user-select: text;
+    -webkit-app-region: no-drag;
   }
 
   &__actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     gap: 16px;
+    margin-top: 6px;
+  }
+
+  &__link,
+  &__button {
+    border: none;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
     -webkit-app-region: no-drag;
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
   }
 
   &__link {
     padding: 0;
-    border: none;
     background: none;
     color: #adc6ff;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
 
     &:hover {
       text-decoration: underline;
@@ -242,35 +248,113 @@
   &__button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 18px;
-    border: none;
+    gap: 6px;
+    height: 34px;
+    padding: 0 14px;
     border-radius: 999px;
-    background: #2a2a2a;
+    background: hsl(var(--tone) 26%);
     color: #e0e0e0;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
 
     &:hover {
-      background: #333438;
+      background: hsl(var(--tone) 32%);
     }
   }
 
-  &__link,
-  &__button {
-    &:focus-visible {
-      outline: 2px solid #adc6ff;
-      outline-offset: 2px;
+  // The cover springs up to full size and the shape behind it bursts outward.
+  &--running &__art {
+    transform: translateX(-50%);
+  }
+
+  &--running &__blob:nth-child(n) {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+
+  // The error text needs the room.
+  &--failed &__stage {
+    width: 88px;
+    height: 88px;
+  }
+
+  &--failed &__letter {
+    font-size: 40px;
+  }
+
+  &--failed &__title {
+    -webkit-line-clamp: 1;
+  }
+
+  &--failed &__state {
+    color: #e5676f;
+  }
+
+  &--failed &__badge {
+    background: #e5676f;
+  }
+
+  &--failed &__blob {
+    animation-play-state: paused;
+  }
+
+  // Keep the duration in step with EXIT_ANIMATION_MS.
+  &--closing &__stage {
+    animation: launcher-exit 0.32s cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+  }
+
+  &--closing &__body {
+    opacity: 0;
+    transition: opacity 0.2s var(--ease);
+  }
+
+  // Scaled up so no edge of the cover drifts into the window.
+  @keyframes launcher-drift {
+    from {
+      transform: scale(1.25) translate(-7%, -5%) rotate(-5deg);
+    }
+    to {
+      transform: scale(1.5) translate(7%, 5%) rotate(6deg);
+    }
+  }
+
+  @keyframes launcher-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+
+  @keyframes launcher-breathe {
+    from {
+      scale: 0.94;
+    }
+    to {
+      scale: 1.06;
+    }
+  }
+
+  @keyframes launcher-pop {
+    from {
+      transform: scale(0.4);
+    }
+  }
+
+  @keyframes launcher-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes launcher-exit {
+    to {
+      opacity: 0;
+      transform: scale(1.6);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    &__wave {
-      animation: none;
-      transform: none;
+    &,
+    & * {
+      animation: none !important;
+      transition: none !important;
     }
   }
 }

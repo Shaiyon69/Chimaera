@@ -1,21 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import {
-  AlertIcon,
-  ClockIcon,
-  TrophyIcon,
-  ToolsIcon,
-  TriangleRightIcon,
-  XIcon,
-} from "@primer/octicons-react";
+import { AlertIcon, TriangleRightIcon, XIcon } from "@primer/octicons-react";
 import cn from "classnames";
+import Color from "color";
 import { tintFor } from "@renderer/pages/library/library-game-row";
-import chimaeraIcon from "@renderer/assets/icons/chimaera.png";
-import { MAX_MINUTES_TO_SHOW_IN_PLAYTIME } from "@renderer/constants";
-import { darkenColor } from "@renderer/helpers";
 import { logger } from "@renderer/logger";
-import { getDisplayedPlayTimeInMilliseconds } from "@shared";
 import { average } from "color.js";
 import type {
   Game,
@@ -43,6 +33,15 @@ type PreflightStatus =
 
 type AchievementsExportStatus = GameLauncherStatus | "idle";
 
+// Matches the launcher-exit animation in game-launcher.scss.
+const EXIT_ANIMATION_MS = 320;
+
+// The cover's hue, calmed so any artwork gives a dark surface that text reads on.
+const toneOf = (color: string) => {
+  const [hue, saturation] = new Color(color).hsl().array();
+  return `${Math.round(hue)} ${Math.round(Math.min(saturation * 0.7, 45))}%`;
+};
+
 export default function GameLauncher() {
   const { t } = useTranslation("game_launcher");
   const [searchParams] = useSearchParams();
@@ -59,6 +58,7 @@ export default function GameLauncher() {
   const [accentColor, setAccentColor] = useState<string | null>(null);
   const [colorExtracted, setColorExtracted] = useState(false);
   const [windowShown, setWindowShown] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
   const [isMainWindowOpen, setIsMainWindowOpen] = useState(false);
   const [preflightStatus, setPreflightStatus] =
     useState<PreflightStatus>("idle");
@@ -69,27 +69,12 @@ export default function GameLauncher() {
   const [achievementsExportDetail, setAchievementsExportDetail] = useState<
     string | null
   >(null);
-  const [protonVersion, setProtonVersion] = useState<string | null>(null);
   const [compatibilityLayerStatus, setCompatibilityLayerStatus] =
     useState<CompatibilityLayerStatus>("idle");
   const [compatibilityLayerDetail, setCompatibilityLayerDetail] = useState<
     string | null
   >(null);
   const [gameStarted, setGameStarted] = useState(false);
-
-  const formatPlayTime = useCallback(
-    (playTimeInMilliseconds = 0) => {
-      const minutes = playTimeInMilliseconds / 60000;
-
-      if (minutes < MAX_MINUTES_TO_SHOW_IN_PLAYTIME) {
-        return t("amount_minutes_short", { amount: minutes.toFixed(0) });
-      }
-
-      const hours = minutes / 60;
-      return t("amount_hours_short", { amount: hours.toFixed(1) });
-    },
-    [t]
-  );
 
   useEffect(() => {
     if (shop && objectId) {
@@ -206,11 +191,20 @@ export default function GameLauncher() {
     // Don't start timer until window is shown AND preflight is done
     if (!windowShown || !canAutoClose) return;
 
+    let exitTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
-      void window.electron.closeGameLauncherWindow();
+      setIsClosing(true);
+      exitTimer = setTimeout(() => {
+        void window.electron.closeGameLauncherWindow();
+      }, EXIT_ANIMATION_MS);
     }, getGameLauncherAutoCloseDelay(gameStarted));
 
-    return () => clearTimeout(timer);
+    // A status that arrives mid-exit (a failed launch) brings the window back.
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(exitTimer);
+      setIsClosing(false);
+    };
   }, [windowShown, canAutoClose, gameStarted]);
 
   const handleOpenHydra = () => {
@@ -242,11 +236,6 @@ export default function GameLauncher() {
     normalizeImageUrl(game?.iconUrl ?? gameAssets?.iconUrl) ||
     fallbackSteamCoverImage;
   const gameTitle = game?.title ?? gameAssets?.title ?? "";
-  const playTime = game ? getDisplayedPlayTimeInMilliseconds(game) : 0;
-  const achievementCount = game?.achievementCount ?? 0;
-  const unlockedAchievements = game?.unlockedAchievementCount ?? 0;
-  const isWindowsExecutable =
-    game?.executablePath?.toLowerCase().endsWith(".exe") ?? false;
 
   const extractAccentColor = useCallback(async (imageUrl: string) => {
     try {
@@ -364,32 +353,6 @@ export default function GameLauncher() {
     }
   }, [coverImage, colorExtracted, extractAccentColor]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    if (
-      window.electron.platform !== "linux" ||
-      !shop ||
-      !objectId ||
-      !isWindowsExecutable
-    ) {
-      setProtonVersion(null);
-      return;
-    }
-
-    window.electron
-      .getGameLaunchProtonVersion(shop, objectId)
-      .then((version) => {
-        if (cancelled) return;
-
-        setProtonVersion(version);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isWindowsExecutable, objectId, shop]);
-
   // Treat a cover that failed to decode as ready so the window still shows and
   // can auto-close — otherwise isReady would stay false forever on a broken
   // local cover and leave a hidden, never-closing launcher window.
@@ -407,26 +370,44 @@ export default function GameLauncher() {
     }
   }, [isReady, windowShown]);
 
-  const backgroundStyle = accentColor
-    ? {
-        background: `linear-gradient(120deg, ${darkenColor(accentColor, 0.55)} 0%, #1b1c1f 75%)`,
-      }
+  const toneStyle = accentColor
+    ? ({ "--tone": toneOf(accentColor) } as CSSProperties)
     : undefined;
 
   const statusMessage = getStatusMessage();
+  const hasStep = statusMessage !== t("launching_base");
+  const isRunning = gameStarted && !isCompatibilityLayerFailed;
   const [tintBg, tintText] = tintFor(gameTitle || "?");
   const showCover = Boolean(coverImage) && !imageError;
 
-  return (
-    <div className="game-launcher" style={backgroundStyle}>
-      <img className="game-launcher__brand" src={chimaeraIcon} alt="" />
+  let headline = statusMessage;
+  if (isCompatibilityLayerFailed) headline = t("launch_failed");
+  else if (isRunning) headline = t("game_running");
 
-      <div className="game-launcher__head">
-        <span
-          className="game-launcher__badge"
-          style={{ background: tintBg, color: tintText }}
+  return (
+    <div
+      className={cn("game-launcher", {
+        "game-launcher--shown": windowShown,
+        "game-launcher--closing": isClosing,
+        "game-launcher--running": isRunning,
+        "game-launcher--failed": isCompatibilityLayerFailed,
+      })}
+      style={toneStyle}
+    >
+      {showCover && (
+        <img
+          className="game-launcher__background"
+          src={coverImage}
+          alt=""
           aria-hidden="true"
-        >
+        />
+      )}
+
+      <div className="game-launcher__stage" aria-hidden="true">
+        <span className="game-launcher__art">
+          <span className="game-launcher__blob" />
+          <span className="game-launcher__blob" />
+          <span className="game-launcher__blob" />
           {showCover ? (
             <img
               src={coverImage}
@@ -435,111 +416,70 @@ export default function GameLauncher() {
               onError={() => setImageError(true)}
             />
           ) : (
-            gameTitle.charAt(0).toUpperCase()
+            <span
+              className="game-launcher__letter"
+              style={{ background: tintBg, color: tintText }}
+            >
+              {gameTitle.charAt(0).toUpperCase()}
+            </span>
+          )}
+          {(isRunning || isCompatibilityLayerFailed) && (
+            <span className="game-launcher__badge">
+              {isCompatibilityLayerFailed ? (
+                <AlertIcon size={16} />
+              ) : (
+                <TriangleRightIcon size={24} />
+              )}
+            </span>
           )}
         </span>
-
-        <div className="game-launcher__heading">
-          <h1 className="game-launcher__title">{gameTitle}</h1>
-          <p
-            className={cn("game-launcher__state", {
-              "game-launcher__state--error": isCompatibilityLayerFailed,
-            })}
-          >
-            {isCompatibilityLayerFailed ? (
-              <AlertIcon size={14} />
-            ) : (
-              <TriangleRightIcon size={16} />
-            )}
-            {isCompatibilityLayerFailed
-              ? t("launch_failed")
-              : t(gameStarted ? "game_running" : "launching_base")}
-          </p>
-        </div>
       </div>
 
       <div className="game-launcher__body">
-        {statusMessage !== t("launching_base") && (
-          <p
-            className={cn("game-launcher__step", {
-              "game-launcher__step--error": isCompatibilityLayerFailed,
-            })}
-          >
-            <span className="game-launcher__step-dot" aria-hidden="true" />
-            <span>
-              {statusMessage}
-              {!isCompatibilityLayerFailed && (
-                <span className="game-launcher__dots" />
-              )}
-            </span>
-          </p>
-        )}
+        <h1 className="game-launcher__title">{gameTitle}</h1>
 
-        {isCompatibilityLayerFailed && compatibilityLayerDetail && (
-          <p
-            className="game-launcher__status-detail"
-            title={compatibilityLayerDetail}
-          >
-            {compatibilityLayerDetail}
-          </p>
-        )}
+        <div role="status">
+          <p className="game-launcher__state">{headline}</p>
 
-        {!isCompatibilityLayerFailed && (
-          <div className="game-launcher__progress" aria-hidden="true">
-            <span className="game-launcher__wave" />
-          </div>
-        )}
+          {(isRunning || isCompatibilityLayerFailed) && hasStep && (
+            <p className="game-launcher__step">{statusMessage}</p>
+          )}
 
-        {(playTime > 0 || achievementCount > 0 || protonVersion) && (
-          <div className="game-launcher__stats">
-            {playTime > 0 && (
-              <span className="game-launcher__stat">
-                <ClockIcon size={14} />
-                {formatPlayTime(playTime)}
-              </span>
+          {isCompatibilityLayerFailed && compatibilityLayerDetail && (
+            <p
+              className="game-launcher__detail"
+              title={compatibilityLayerDetail}
+            >
+              {compatibilityLayerDetail}
+            </p>
+          )}
+        </div>
+
+        {(launcherActions.showOpenHydra || launcherActions.showClose) && (
+          <div className="game-launcher__actions">
+            {launcherActions.showClose && (
+              <button
+                type="button"
+                className="game-launcher__button"
+                onClick={handleClose}
+              >
+                <XIcon size={16} />
+                {t("close")}
+              </button>
             )}
 
-            {achievementCount > 0 && (
-              <span className="game-launcher__stat">
-                <TrophyIcon size={14} />
-                {unlockedAchievements}/{achievementCount}
-              </span>
-            )}
-
-            {protonVersion && (
-              <span className="game-launcher__stat">
-                <ToolsIcon size={14} />
-                {protonVersion}
-              </span>
+            {launcherActions.showOpenHydra && (
+              <button
+                type="button"
+                className="game-launcher__link"
+                onClick={handleOpenHydra}
+              >
+                {t("open_hydra")}
+              </button>
             )}
           </div>
         )}
       </div>
-
-      {(launcherActions.showOpenHydra || launcherActions.showClose) && (
-        <div className="game-launcher__actions">
-          {launcherActions.showOpenHydra && (
-            <button
-              type="button"
-              className="game-launcher__link"
-              onClick={handleOpenHydra}
-            >
-              {t("open_hydra")}
-            </button>
-          )}
-
-          {launcherActions.showClose && (
-            <button
-              type="button"
-              className="game-launcher__button"
-              onClick={handleClose}
-            >
-              <XIcon size={16} />
-              {t("close")}
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }
