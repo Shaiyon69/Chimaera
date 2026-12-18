@@ -16,8 +16,11 @@ const GAMES_TTL: Duration = Duration::from_secs(24 * 3600);
 /// Last daily allowance Nexus reported; -1 until a keyed call answers.
 static DAILY_REMAINING: AtomicI64 = AtomicI64::new(-1);
 
+/// One client, so requests reuse the HTTPS connection instead of a new handshake each.
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())
+    static CLIENT: std::sync::LazyLock<Result<reqwest::Client, String>> =
+        std::sync::LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string()));
+    CLIENT.clone()
 }
 
 /// Nexus asks every app to name itself on each request.

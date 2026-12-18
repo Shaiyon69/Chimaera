@@ -13,8 +13,11 @@ const SCHEMA_URL: &str = "https://thunderstore.io/api/experimental/schema/dev/la
 const SCHEMA_TTL: Duration = Duration::from_secs(24 * 3600);
 const INDEX_TTL: Duration = Duration::from_secs(3600);
 
+/// One client, so requests reuse the HTTPS connection instead of a new handshake each.
 pub fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())
+    static CLIENT: LazyLock<Result<reqwest::Client, String>> =
+        LazyLock::new(|| reqwest::Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string()));
+    CLIENT.clone()
 }
 
 /// Where a game's mod files go, from one schema `installRules` entry.
@@ -173,8 +176,10 @@ pub fn slim(package: &Value) -> Option<Value> {
 
 pub type Index = Arc<Vec<Value>>;
 static INDEXES: LazyLock<Mutex<HashMap<String, Index>>> = LazyLock::new(Default::default);
-/// The overview and the search open together; one of them downloads, the other waits for it.
-static INDEX_FETCH: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
+/// Calls for one community share its download; another game's download never holds them up.
+static INDEX_FETCH: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+/// The overview and the search open together; one parses the disk cache, the other waits for it.
+static INDEX_PARSE: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 /// Communities with a background refresh running, so one stale page open starts only one.
 static REFRESHING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
@@ -184,6 +189,10 @@ fn index_file(cache_dir: &Path, game: &Game) -> std::path::PathBuf {
 
 /// What is already here, at any age, without the network: memory first, then the disk cache.
 pub async fn cached_index(cache_dir: &Path, game: &Game) -> Option<Index> {
+    if let Some(index) = INDEXES.lock().unwrap().get(&game.community) {
+        return Some(index.clone());
+    }
+    let _parsing = INDEX_PARSE.lock().await;
     if let Some(index) = INDEXES.lock().unwrap().get(&game.community) {
         return Some(index.clone());
     }
@@ -214,7 +223,8 @@ async fn refresh(cache_dir: &Path, game: &Game) -> Result<Index, String> {
 /// Every package in a community. A cached copy answers at once; when it is over an hour old a
 /// background download replaces it for the next call. `force` waits for a fresh copy (updates).
 pub async fn index(cache_dir: &Path, game: &Game, force: bool) -> Result<Index, String> {
-    let _fetching = INDEX_FETCH.lock().await;
+    let slot = INDEX_FETCH.lock().unwrap().entry(game.community.clone()).or_default().clone();
+    let _fetching = slot.lock().await;
     if !force {
         if let Some(index) = cached_index(cache_dir, game).await {
             if !is_fresh(&index_file(cache_dir, game), INDEX_TTL) && REFRESHING.lock().unwrap().insert(game.community.clone()) {
