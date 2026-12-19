@@ -25,7 +25,7 @@ pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &st
     if store.get("self", "done")?.is_none() {
         return Err(NOT_SET_UP.into());
     }
-    if content == Content::Unknown {
+    if matches!(content, Content::Unknown | Content::RoomKey(_)) {
         return Err("Unknown message type".into());
     }
     let backup: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;

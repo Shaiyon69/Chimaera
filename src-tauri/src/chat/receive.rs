@@ -100,9 +100,13 @@ async fn take<S: Server>(server: &S, store: &ChatStore, mail: &Mail, from: &Trus
         Ok(plain) => {
             let content = Content::from_bytes(&plain).unwrap_or(Content::Unknown);
             let at = history::now_ms();
-            history::apply(store, &mail.room, &mail.message, from.user(), at, &content)?;
+            // shortcut: group keys are dropped until group chats (milestone 2) store them; they are
+            // secrets, so they never go into history or the message backup.
+            if !matches!(content, Content::RoomKey(_)) {
+                history::apply(store, &mail.room, &mail.message, from.user(), at, &content)?;
+            }
             // shortcut: content from a newer app is not backed up, since `Unknown` keeps none of it.
-            if content != Content::Unknown {
+            if !matches!(content, Content::Unknown | Content::RoomKey(_)) {
                 let key: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
                 let body = history::seal(&key, &mail.room, &mail.message, from.user(), at, &content)?;
                 save(store, "backup_due", &mail.message, &(&mail.room, &mail.message, body))?;

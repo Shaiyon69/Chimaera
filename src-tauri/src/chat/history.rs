@@ -193,6 +193,7 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
             }
             save(store, &kind, target, &m)
         }
-        Content::Unknown => Ok(()),
+        // Group keys are state, not history; `receive` never passes them here.
+        Content::RoomKey(_) | Content::Unknown => Ok(()),
     }
 }
