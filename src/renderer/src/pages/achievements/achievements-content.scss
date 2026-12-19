@@ -512,6 +512,7 @@ $logo-max-width: 200px;
 .achievements-filters {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
   gap: 8px;
 
   &__chip {
@@ -546,6 +547,57 @@ $logo-max-width: 200px;
 
   &__count {
     opacity: 0.7;
+  }
+
+  &__tools {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+    margin-left: auto;
+
+    .library-select__trigger {
+      height: 36px;
+      border-radius: 12px;
+    }
+  }
+
+  &__search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    width: 220px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background: #2a2a2a;
+    color: var(--muted);
+
+    &:focus-within {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: none;
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+
+      &::placeholder {
+        color: var(--muted);
+      }
+    }
+  }
+
+  &__empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
   }
 }
 
@@ -618,6 +670,32 @@ $logo-max-width: 200px;
 
   &--unlocked {
     color: #adc6ff;
+  }
+}
+
+.achievements__item-rarity {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.achievements__item-reveal {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #adc6ff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #adc6ff;
+    outline-offset: 2px;
   }
 }
 

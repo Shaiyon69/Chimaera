@@ -7,7 +7,12 @@ import {
   formatDownloadProgress,
   isGameCompleted,
 } from "@renderer/helpers";
-import { LockIcon, PersonIcon, TrophyIcon } from "@primer/octicons-react";
+import {
+  LockIcon,
+  PersonIcon,
+  SearchIcon,
+  TrophyIcon,
+} from "@primer/octicons-react";
 import { gameDetailsContext } from "@renderer/context";
 import type { ComparedAchievements } from "@types";
 import { Link, ProgressBar } from "@renderer/components";
@@ -18,9 +23,14 @@ import { AchievementPanel } from "./achievement-panel";
 import { ComparedAchievementPanel } from "./compared-achievement-panel";
 import { RetroAchievementsConnectBanner } from "@renderer/components/retro-achievements-connect-banner/retro-achievements-connect-banner";
 import { tintFor } from "@renderer/pages/library/library-game-row";
+import { LibrarySelect } from "@renderer/pages/library/library-select";
+import {
+  hasRarity,
+  viewAchievements,
+  type AchievementFilter,
+  type AchievementSort,
+} from "./achievement-view";
 import "./achievements-content.scss";
-
-type AchievementFilter = "all" | "unlocked" | "locked";
 
 interface UserInfo {
   id: string;
@@ -141,14 +151,16 @@ export function AchievementsContent({
   const { userDetails, hasActiveSubscription } = useUserDetails();
   const { t } = useTranslation("achievement");
   const [filter, setFilter] = useState<AchievementFilter>("all");
+  const [sort, setSort] = useState<AchievementSort>("default");
+  const [query, setQuery] = useState("");
+  const sorts: AchievementSort[] = hasRarity(achievements ?? [])
+    ? ["default", "rarest", "name"]
+    : ["default", "name"];
   const unlockedCount = (achievements ?? []).filter((a) => a.unlocked).length;
   const totalCount = achievements?.length ?? 0;
   const shownAchievements = useMemo(
-    () =>
-      (achievements ?? []).filter((a) =>
-        filter === "all" ? true : a.unlocked === (filter === "unlocked")
-      ),
-    [achievements, filter]
+    () => viewAchievements(achievements ?? [], filter, sort, query),
+    [achievements, filter, sort, query]
   );
   useEffect(() => {
     dispatch(setHeaderTitle(gameTitle));
@@ -287,6 +299,27 @@ export function AchievementsContent({
                   <span className="achievements-filters__count">{count}</span>
                 </button>
               ))}
+              <div className="achievements-filters__tools">
+                <label className="achievements-filters__search">
+                  <SearchIcon size={14} />
+                  <input
+                    type="search"
+                    placeholder={t("search")}
+                    aria-label={t("search")}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </label>
+                <LibrarySelect
+                  value={sort}
+                  options={sorts.map((value) => ({
+                    value,
+                    label: t(`sort_${value}`),
+                  }))}
+                  onChange={(value) => setSort(value as AchievementSort)}
+                  ariaLabel={`${t("sort_label")}: ${t(`sort_${sort}`)}`}
+                />
+              </div>
             </div>
           </>
         )}
@@ -385,6 +418,11 @@ export function AchievementsContent({
           <>
             {SHOW_ACHIEVEMENT_POINTS && (
               <AchievementPanel achievements={achievements!} />
+            )}
+            {totalCount > 0 && shownAchievements.length === 0 && (
+              <p className="achievements-filters__empty" role="status">
+                {t("no_matches")}
+              </p>
             )}
             <AchievementList achievements={shownAchievements} />
           </>

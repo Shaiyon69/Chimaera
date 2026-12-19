@@ -27,6 +27,7 @@ export function AchievementList({
     src: string;
     alt: string;
   } | null>(null);
+  const [revealed, setRevealed] = useState<string[]>([]);
 
   return (
     <ul className="achievements__list">
@@ -61,7 +62,18 @@ export function AchievementList({
                 </span>
               )}
             </h4>
-            <p>{achievement.description}</p>
+            {achievement.hiddenDescription &&
+            !revealed.includes(achievement.name) ? (
+              <button
+                type="button"
+                className="achievements__item-reveal"
+                onClick={() => setRevealed([...revealed, achievement.name])}
+              >
+                {t("reveal_description")}
+              </button>
+            ) : (
+              <p>{achievement.description ?? achievement.hiddenDescription}</p>
+            )}
             {achievement.unlocked ? (
               <span
                 className="achievements__item-status achievements__item-status--unlocked"
@@ -84,6 +96,11 @@ export function AchievementList({
               <span className="achievements__item-status">
                 <LockIcon size={12} />
                 {t("locked")}
+              </span>
+            )}
+            {achievement.globalUnlockPercentage != null && (
+              <span className="achievements__item-rarity">
+                {t("rarity", { percent: achievement.globalUnlockPercentage })}
               </span>
             )}
           </div>
