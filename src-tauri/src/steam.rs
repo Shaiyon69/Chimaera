@@ -1328,7 +1328,8 @@ async fn linked_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session,
 }
 
 /// fetchLibrary + mergeFamilyLibrary: owned games, the family library, and the best playtime of each.
-async fn fetch_library(session: &Session, cancel: &AtomicBool) -> Result<Vec<LibraryGame>, Error> {
+/// The flag is false when the family library failed to load, so its games are missing from the list.
+async fn fetch_library(session: &Session, cancel: &AtomicBool) -> Result<(Vec<LibraryGame>, bool), Error> {
     let owned = with_retry("library", cancel, || {
         api_get(session, "IPlayerService/GetOwnedGames/v1/", vec![("include_appinfo", "1".into()), ("include_played_free_games", "1".into())], true)
     })
@@ -1352,6 +1353,7 @@ async fn fetch_library(session: &Session, cancel: &AtomicBool) -> Result<Vec<Lib
         }
     };
     let mut family = Vec::new();
+    let mut complete = true;
     match with_retry("family group", cancel, || api_get(session, "IFamilyGroupsService/GetFamilyGroupForUser/v1/", Vec::new(), false)).await.map(|p| family_group_id(&p)) {
         Ok(Some(group)) => {
             let shared = with_retry("family library", cancel, || {
@@ -1384,17 +1386,23 @@ async fn fetch_library(session: &Session, cancel: &AtomicBool) -> Result<Vec<Lib
                     }
                 }
                 Err(e) if e.is_abort() => return Err(e),
-                Err(e) => eprintln!("[steam] family library unavailable: {e:?}"),
+                Err(e) => {
+                    eprintln!("[steam] family library unavailable: {e:?}");
+                    complete = false;
+                }
             }
         }
         Ok(None) => eprintln!("[steam] no family group"),
         Err(e) if e.is_abort() => return Err(e),
-        Err(e) => eprintln!("[steam] family library unavailable: {e:?}"),
+        Err(e) => {
+            eprintln!("[steam] family library unavailable: {e:?}");
+            complete = false;
+        }
     }
     let merged = merge_owned_and_family(owned, family, &playtime);
     let games: Vec<LibraryGame> = merged.iter().filter(|g| !is_skipped_title(&g.name)).cloned().collect();
     eprintln!("[steam] library: {} games, {} skipped titles", games.len(), merged.len() - games.len());
-    Ok(games)
+    Ok((games, complete))
 }
 
 /// fetchAchievements: community unlocks of every played game, 8 at a time, merged into the local store.
@@ -1473,7 +1481,7 @@ async fn run(app: &AppHandle, run_id: &str, cancel: &Arc<AtomicBool>) -> Result<
     if !session.has_community_login {
         return Err(Error::Message(SESSION_REQUIRED));
     }
-    let games = fetch_library(&session, cancel).await?;
+    let (games, complete) = fetch_library(&session, cancel).await?;
     check(cancel)?;
     let ids: Vec<String> = games.iter().map(|g| g.app_id.clone()).collect();
     let art = fetch_store_art(cancel, &ids).await?;
@@ -1483,8 +1491,9 @@ async fn run(app: &AppHandle, run_id: &str, cancel: &Arc<AtomicBool>) -> Result<
     {
         let store = app.state::<Store>();
         merge_library(&store, &games, &art).map_err(Error::Transport)?;
-        // An empty library is far likelier a bad response than a cleared account.
-        if !games.is_empty() {
+        // An empty library is far likelier a bad response than a cleared account, and without the
+        // family library its games would look removed.
+        if complete && !games.is_empty() {
             hide_removed(&store, &games.iter().map(|g| game_key("steam", &g.app_id)).collect()).map_err(Error::Transport)?;
         }
     }
