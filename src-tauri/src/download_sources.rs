@@ -55,10 +55,17 @@ pub async fn sync(store: &Store, version: &str) -> Result<(), String> {
     let ids: Vec<&str> = existing.iter().filter_map(|(_, s)| s["id"].as_str()).collect();
     let request = json!({ "method": "post", "url": "/download-sources/sync", "data": { "ids": ids }, "options": { "needsAuth": false } });
     let response = hydra_api::call(store, version, &request).await?;
+    store_synced(store, &response)
+}
+
+/// Merges onto the current records: a source removed while the request ran stays removed.
+fn store_synced(store: &Store, response: &Value) -> Result<(), String> {
     for synced in response.as_array().into_iter().flatten() {
         let Some(id) = synced["id"].as_str() else { continue };
-        let current = existing.iter().find(|(_, s)| s["id"] == id).map_or(&Value::Null, |(_, s)| s);
-        store.put(SUBLEVEL, id, &merge(current, synced))?;
+        let current = store.get(SUBLEVEL, id)?;
+        if !current.is_null() {
+            store.put(SUBLEVEL, id, &merge(&current, synced))?;
+        }
     }
     Ok(())
 }
@@ -98,6 +105,14 @@ mod tests {
     fn sync_keeps_local_fields() {
         let merged = merge(&json!({ "id": "a", "isRemote": true, "createdAt": "x", "name": "old" }), &json!({ "id": "a", "name": "new" }));
         assert_eq!(merged, json!({ "id": "a", "isRemote": true, "createdAt": "x", "name": "new" }));
+    }
+
+    #[test]
+    fn sync_does_not_restore_a_removed_source() {
+        let s = store();
+        s.put(SUBLEVEL, "a", &json!({ "id": "a", "isRemote": true })).unwrap();
+        store_synced(&s, &json!([{ "id": "a", "name": "A" }, { "id": "gone", "name": "B" }])).unwrap();
+        assert_eq!(list(&s).unwrap(), json!([{ "id": "a", "isRemote": true, "name": "A" }]));
     }
 
     #[test]
