@@ -44,7 +44,7 @@ fn prefers_hidden_on_game_start(app: &AppHandle) -> bool {
     app.state::<Store>().get("", "userPreferences").ok().is_some_and(|p| p["hideToTrayOnGameStart"].as_bool() == Some(true))
 }
 
-fn focus_main(app: &AppHandle) {
+pub fn focus_main(app: &AppHandle) {
     if crate::big_picture::focus_if_open(app) {
         return;
     }

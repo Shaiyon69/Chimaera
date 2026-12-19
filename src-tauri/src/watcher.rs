@@ -192,6 +192,7 @@ fn tick(app: &AppHandle, running: &HashSet<String>, pids: &HashSet<u32>, was_idl
     let sessions = app.state::<Sessions>();
     let now = Instant::now();
     let games = store.entries("games")?;
+    crate::tray::refresh(app, &games);
     let mut credited = credited_keys(&games, running);
     // Classics games have no exe of their own: their emulator's PID stands in.
     credited.extend(app.state::<crate::classics_launch::EmulatorPids>().alive(pids));

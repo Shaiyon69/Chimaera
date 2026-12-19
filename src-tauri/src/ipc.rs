@@ -979,7 +979,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             let result = if maximized { window.unmaximize() } else { window.maximize() };
             result.map(|_| Value::Null).map_err(|e| e.to_string())
         }
-        // shortcut: closes outright; the Electron build can hide to the tray instead, which arrives with the tray in milestone 1.
+        // The window's close handler hides it to the tray when the user wants that.
         "closeMainWindow" => window.close().map(|_| Value::Null).map_err(|e| e.to_string()),
         "isMainWindowMaximized" => window.is_maximized().map(|m| json!(m)).map_err(|e| e.to_string()),
         _ => {

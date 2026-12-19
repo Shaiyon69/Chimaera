@@ -26,7 +26,7 @@ fn native_strings() {
     use serde_json::{Map, Value};
     // (namespace, keys); None takes the whole namespace.
     const WANTED: &[(&str, Option<&[&str]>)] =
-        &[("notifications", None), ("achievement", None), ("game_details", Some(&["backup_from", "automatic_backup_from"]))];
+        &[("notifications", None), ("system_tray", None), ("achievement", None), ("game_details", Some(&["backup_from", "automatic_backup_from"]))];
     println!("cargo:rerun-if-changed=../src/locales");
     let mut all = Map::new();
     for entry in std::fs::read_dir("../src/locales").expect("src/locales").flatten() {
