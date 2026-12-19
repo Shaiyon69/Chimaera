@@ -11,6 +11,7 @@ use crate::store::Store;
 
 pub struct Location {
     pub config_root: PathBuf,
+    pub hdd0: PathBuf,
 }
 
 fn read_optional(file: &Path) -> Result<Option<String>, ()> {
@@ -61,8 +62,8 @@ pub fn validate(root: &Path) -> Option<Location> {
     if config.as_deref().is_some_and(|c| serde_yaml::from_str::<serde_yaml::Value>(c).is_err()) {
         return None;
     }
-    real_path(&vfs_hdd0(&config_root, vfs.as_deref())?).filter(|p| p.is_dir())?;
-    Some(Location { config_root })
+    let hdd0 = real_path(&vfs_hdd0(&config_root, vfs.as_deref())?).filter(|p| p.is_dir())?;
+    Some(Location { config_root, hdd0 })
 }
 
 /// resolveRpcs3ConfigRootStatus.
@@ -96,6 +97,20 @@ pub fn resolve(executable: Option<&str>, selected: Option<&str>) -> (Value, Opti
         }
         _ => (status("ambiguous", &candidates, None), None),
     }
+}
+
+/// resolveRpcs3HomeRoots: the dev_hdd0 folders to read trophies from. Without a picked root, all of them.
+pub fn hdd0_folders(executable: Option<&str>, selected: Option<&str>) -> Vec<PathBuf> {
+    if let Some(location) = resolve(executable, selected).1 {
+        return vec![location.hdd0];
+    }
+    if selected.is_some_and(|s| !s.is_empty()) {
+        return Vec::new();
+    }
+    let mut folders: Vec<PathBuf> = rpcs3_config_roots(executable).iter().filter_map(|root| validate(root)).map(|l| l.hdd0).collect();
+    folders.sort();
+    folders.dedup();
+    folders
 }
 
 pub fn status(store: &Store) -> Result<Value, String> {

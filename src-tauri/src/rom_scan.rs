@@ -705,6 +705,7 @@ pub fn param_sfo_value(data: &[u8], wanted: &str) -> Option<String> {
 }
 
 const ISO_SECTOR: u64 = 2048;
+const ISO_DIR_CAP: u32 = 256 * 1024;
 
 struct IsoEntry {
     name: String,
@@ -742,21 +743,37 @@ fn find_iso_entry<'a>(entries: &'a [IsoEntry], name: &str) -> Option<&'a IsoEntr
     entries.iter().find(|e| e.name != "." && e.name != ".." && e.name.eq_ignore_ascii_case(name))
 }
 
-/// extractTitleIdFromIso: PS3_GAME/PARAM.SFO through the ISO9660 tree.
-pub fn ps3_iso_title_id(path: &Path) -> Option<String> {
-    let mut file = File::open(path).ok()?;
-    let pvd = read_up_to(&mut file, 16 * ISO_SECTOR, ISO_SECTOR as usize)?;
+fn iso_extent(file: &mut File, entry: &IsoEntry, cap: u32) -> Option<Vec<u8>> {
+    read_up_to(file, u64::from(entry.lba) * ISO_SECTOR, entry.size.min(cap) as usize)
+}
+
+/// What PS3_GAME holds, through the ISO9660 tree.
+fn ps3_iso_game_entries(file: &mut File) -> Option<Vec<IsoEntry>> {
+    let pvd = read_up_to(file, 16 * ISO_SECTOR, ISO_SECTOR as usize)?;
     if pvd.len() < 190 || pvd[0] != 1 || &pvd[1..6] != b"CD001" {
         return None;
     }
-    let mut extent = |lba: u32, size: u32, cap: u32| read_up_to(&mut file, u64::from(lba) * ISO_SECTOR, size.min(cap) as usize);
-    let root = extent(le32(&pvd, 158), le32(&pvd, 166), 256 * 1024)?;
-    let root_entries = iso_dir_records(&root);
+    let root = IsoEntry { name: String::new(), lba: le32(&pvd, 158), size: le32(&pvd, 166), is_dir: true };
+    let root_entries = iso_dir_records(&iso_extent(file, &root, ISO_DIR_CAP)?);
     let game = find_iso_entry(&root_entries, "PS3_GAME").filter(|e| e.is_dir)?;
-    let game_dir = extent(game.lba, game.size, 256 * 1024)?;
-    let game_entries = iso_dir_records(&game_dir);
-    let sfo = find_iso_entry(&game_entries, "PARAM.SFO").filter(|e| !e.is_dir)?;
-    param_sfo_value(&extent(sfo.lba, sfo.size, 1024 * 1024)?, "TITLE_ID")
+    Some(iso_dir_records(&iso_extent(file, game, ISO_DIR_CAP)?))
+}
+
+/// extractTitleIdFromIso: the title id in PS3_GAME/PARAM.SFO.
+pub fn ps3_iso_title_id(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let entries = ps3_iso_game_entries(&mut file)?;
+    let sfo = find_iso_entry(&entries, "PARAM.SFO").filter(|e| !e.is_dir)?;
+    param_sfo_value(&iso_extent(&mut file, sfo, 1024 * 1024)?, "TITLE_ID")
+}
+
+/// listIsoPs3TrophyDirNames: the folders in PS3_GAME/TROPDIR; None when the disc cannot be read.
+pub fn ps3_iso_trophy_sets(path: &Path) -> Option<Vec<String>> {
+    let mut file = File::open(path).ok()?;
+    let entries = ps3_iso_game_entries(&mut file)?;
+    let Some(sets) = find_iso_entry(&entries, "TROPDIR").filter(|e| e.is_dir) else { return Some(Vec::new()) };
+    let sets = iso_dir_records(&iso_extent(&mut file, sets, ISO_DIR_CAP)?);
+    Some(sets.into_iter().filter(|e| e.is_dir && e.name != "." && e.name != "..").map(|e| e.name).collect())
 }
 
 pub(crate) fn ps3_pkg_title_id(path: &Path) -> Option<String> {

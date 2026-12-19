@@ -59,7 +59,7 @@ pub fn retroarch_platform(platform: &str) -> Option<&'static str> {
     RULES.iter().find(|(re, _)| re.is_match(&p)).map(|(_, platform)| *platform)
 }
 
-fn is_ps3_platform(platform: &str) -> bool {
+pub(crate) fn is_ps3_platform(platform: &str) -> bool {
     static PS3: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)playstation\s*3|\bps3\b").unwrap());
     PS3.is_match(platform)
 }

@@ -94,7 +94,8 @@ export function Sidebar() {
   const { formatDateTime } = useDate();
   const { numberFormatter } = useFormat();
   const achievementsCount = achievements?.length ?? 0;
-  const localAchievements = !!findBundledGame({ shop, objectId })?.achievements;
+  const localAchievements =
+    shop === "launchbox" || !!findBundledGame({ shop, objectId })?.achievements;
   const shouldRenderAchievementsSection =
     ((!!userDetails || localAchievements) && achievementsCount > 0) ||
     (shop === "launchbox" &&

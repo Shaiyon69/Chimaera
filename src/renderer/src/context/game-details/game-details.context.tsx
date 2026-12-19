@@ -164,9 +164,14 @@ export function GameDetailsContextProvider({
           setIsLoading(false);
         }
 
-        // A bundled game's local trophy list needs no Hydra account. Custom games
-        // can have achievements too (a chosen Steam appid, or a GOG/Epic sync).
-        if (userDetails || findBundledGame({ shop, objectId })?.achievements) {
+        // A bundled game's local trophy list and a PS3 game's from RPCS3 need no
+        // Hydra account. Custom games can have achievements too (a chosen Steam
+        // appid, or a GOG/Epic sync).
+        if (
+          userDetails ||
+          shop === "launchbox" ||
+          findBundledGame({ shop, objectId })?.achievements
+        ) {
           const achievementUpdateCount = achievementUpdateCountRef.current;
           const isStaleAchievementResult = () =>
             abortController.signal.aborted ||
@@ -423,7 +428,6 @@ export function GameDetailsContextProvider({
       objectId,
       shop,
       (achievements) => {
-        if (!userDetails) return;
         achievementUpdateCountRef.current += 1;
         setAchievements(achievements);
       }
@@ -432,7 +436,7 @@ export function GameDetailsContextProvider({
     return () => {
       unsubscribe();
     };
-  }, [objectId, shop, userDetails]);
+  }, [objectId, shop]);
 
   useEffect(() => {
     if (shop === "custom") return;

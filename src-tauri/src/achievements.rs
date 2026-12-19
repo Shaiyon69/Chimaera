@@ -89,6 +89,12 @@ pub async fn catalogue(app: &AppHandle, shop: &str, object_id: &str, fresh: bool
             Err(error) => eprintln!("[achievements] Steam catalogue for {key} failed: {error}"),
         }
     }
+    if shop == "launchbox" && cached_list().is_empty() && !matches!(&response, Ok(Value::Array(list)) if !list.is_empty()) {
+        let set = crate::rpcs3_trophies::catalogue(&store, &key);
+        if !set.is_empty() {
+            response = Ok(Value::Array(set));
+        }
+    }
     match response {
         Ok(Value::Array(list)) if !list.is_empty() => {
             let _ = store.put(CATALOGUE, &key, &json!({ "language": lang, "achievements": list, "updatedAt": now_ms() }));
@@ -274,7 +280,10 @@ pub fn user_achievements(catalogue: &[Value], unlocked: &[Value], preferences: &
                     }
                     if a["hidden"].as_bool().unwrap_or(false) && !show_hidden {
                         if let Some(map) = a.as_object_mut() {
-                            map.remove("description");
+                            // Kept apart so only a page that asks first can show it.
+                            if let Some(text) = map.remove("description").filter(|d| d.as_str().is_some_and(|d| !d.is_empty())) {
+                                map.insert("hiddenDescription".into(), text);
+                            }
                         }
                     }
                 }
@@ -446,7 +455,11 @@ pub fn spawn(app: AppHandle) {
             })
             .await
             .unwrap_or_default();
-            for (shop, id, (steam_unlocks, other_unlocks)) in found {
+            let trophy_app = app.clone();
+            let trophies = tauri::async_runtime::spawn_blocking(move || crate::rpcs3_trophies::changed(&trophy_app.state::<Store>())).await.unwrap_or_default();
+            let trophies = trophies.into_iter().map(|(shop, id, unlocks)| (shop, id, (unlocks, Vec::new())));
+            // An RPCS3 file holds years of history too, so it is split like the Steam client's.
+            for (shop, id, (steam_unlocks, other_unlocks)) in found.into_iter().chain(trophies) {
                 let (history, earned_now) = split_at(steam_unlocks, started);
                 for (unlocks, popup) in [(history, false), (earned_now, true)] {
                     if let Err(error) = merge(&app, &shop, &id, &unlocks, !first, popup).await {
@@ -529,7 +542,9 @@ pub async fn reset(app: &AppHandle, shop: &str, object_id: &str) -> Result<(), S
     // Every grouped copy: their unlocks merge into this record, so leftovers would come back.
     let group = group_for(&app.state::<Store>(), &key);
     let app_id = group.app_id.as_deref().unwrap_or(object_id);
-    let files = achievement_files::game_files(&roots(app, &group.prefixes), app_id, &group.exes, None);
+    // A LaunchBox id is also some other game's Steam appid, whose files must stay.
+    let files = if shop == "launchbox" { Vec::new() } else { achievement_files::game_files(&roots(app, &group.prefixes), app_id, &group.exes, None) };
+    crate::rpcs3_trophies::reset(&app.state::<Store>(), &game);
     let watcher = app.state::<AchievementWatcher>();
     {
         let mut mtimes = lock(&watcher.mtimes);
@@ -700,6 +715,7 @@ mod tests {
         let names: Vec<&str> = list.as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["new", "old", "locked", "hidden"]);
         assert!(list[3].get("description").is_none());
+        assert_eq!(list[3]["hiddenDescription"], "secret");
         assert_eq!(list[3]["icongray"], "i");
         assert_eq!(list[2]["description"], "d");
     }

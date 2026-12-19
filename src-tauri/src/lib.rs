@@ -5,6 +5,7 @@
 mod achievement_files;
 mod achievement_popup;
 mod achievements;
+mod keep_awake;
 #[cfg(target_os = "linux")]
 mod layer_shell;
 mod artwork;
@@ -68,6 +69,7 @@ mod retroarch;
 mod rich_presence;
 mod rom_scan;
 mod rpcs3_root;
+mod rpcs3_trophies;
 mod shop_details;
 mod shortcuts;
 mod steam;
@@ -78,6 +80,7 @@ mod torrent;
 mod torrenting;
 mod trackers;
 mod transfer;
+mod tray;
 mod updater;
 mod watcher;
 mod webview_memory;
@@ -219,6 +222,7 @@ pub fn run() {
             achievements::spawn(app.handle().clone());
             app.manage(downloads::Downloads::default());
             downloads::spawn(app.handle().clone());
+            keep_awake::spawn(app.handle().clone());
             app.manage(steam::SteamSync::default());
             app.manage(gog::GogSync::default());
             app.manage(epic::EpicSync::default());
@@ -229,9 +233,15 @@ pub fn run() {
             // draws its own title bar and window buttons.
             let args: Vec<String> = std::env::args().collect();
             let launch_big_picture = big_picture::should_launch_in(&app.state::<store::Store>(), &args);
+            if let Err(error) = tray::create(app.handle()) {
+                eprintln!("[tray] unavailable: {error}");
+            }
+            // Started with the computer and asked to stay out of the way.
+            let start_hidden = args.iter().any(|a| a == misc::HIDDEN_ARG);
+            let start_in_tray = start_hidden && tray::is_shown(app.handle());
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("tauri.html".into()))
                 .title("Chimaera")
-                .visible(!launch_big_picture)
+                .visible(!launch_big_picture && !start_in_tray)
                 .inner_size(1200.0, 860.0)
                 .min_inner_size(1024.0, 600.0)
                 .decorations(false)
@@ -247,14 +257,22 @@ pub fn run() {
                         if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
                             webview_memory::refresh(&app);
                         }
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            if tray::hides_on_close(&app) {
+                                if let Some(main) = app.get_webview_window("main") {
+                                    api.prevent_close();
+                                    let _ = main.hide();
+                                    webview_memory::refresh(&app);
+                                }
+                            }
+                        }
                     }
                 });
             if launch_big_picture {
                 big_picture::open(app.handle())?;
             }
-            // Started with Windows and asked to stay out of the way.
-            // shortcut: minimized, not hidden to the tray; the tray icon is not ported yet.
-            if args.iter().any(|a| a == misc::HIDDEN_ARG) {
+            // No tray to bring it back from: keep it on the taskbar.
+            if start_hidden && !start_in_tray {
                 if let Some(main) = app.get_webview_window("main") {
                     let _ = main.minimize();
                 }
