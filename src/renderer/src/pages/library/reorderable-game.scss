@@ -1,0 +1,46 @@
+.reorderable-game {
+  position: relative;
+  min-width: 0;
+
+  &--dragging {
+    opacity: 0.4;
+  }
+
+  // The drop line: where the dragged game will land.
+  &--before::after,
+  &--after::after {
+    content: "";
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    border-radius: 3px;
+    background: #7fa7e0;
+    pointer-events: none;
+  }
+
+  &--before::after {
+    left: -8px;
+  }
+
+  &--after::after {
+    right: -8px;
+  }
+
+  &--list#{&}--before::after,
+  &--list#{&}--after::after {
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 3px;
+  }
+
+  &--list#{&}--before::after {
+    bottom: auto;
+  }
+
+  &--list#{&}--after::after {
+    top: auto;
+  }
+}

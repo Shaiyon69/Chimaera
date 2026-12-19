@@ -196,6 +196,16 @@ async function renderLibrary(
     "@renderer/components/sidebar/sidebar-adding-custom-game-modal": {
       SidebarAddingCustomGameModal: () => null,
     },
+    "./library-order": {
+      applyLibraryOrder: (games: TestGame[]) => games,
+      moveInOrder: (ids: string[]) => ids,
+      readLibraryOrders: () => ({}),
+      saveLibraryOrders: noop,
+    },
+    "./reorderable-game": {
+      ReorderableGame: ({ children }: { children: React.ReactNode }) =>
+        children,
+    },
     "./view-options": { ViewOptions: () => null, VIEW_MODES: ["list"] },
     "./filter-options": { FilterOptions: () => null },
     "./platform-filter": { PlatformFilter: () => null },

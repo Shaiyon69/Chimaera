@@ -8,7 +8,8 @@ export type SortOption =
   | "most_played"
   | "achievements"
   | "installed_first"
-  | "title_desc";
+  | "title_desc"
+  | "custom";
 
 interface FilterOptionsProps {
   sortBy: SortOption;
@@ -29,6 +30,7 @@ export function FilterOptions({
     { value: "achievements", label: t("sort_achievements") },
     { value: "installed_first", label: t("sort_installed_first") },
     { value: "title_desc", label: t("sort_title_desc") },
+    { value: "custom", label: t("sort_custom") },
   ];
   const current = options.find((option) => option.value === sortBy);
 

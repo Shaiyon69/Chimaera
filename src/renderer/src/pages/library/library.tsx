@@ -50,6 +50,13 @@ import { LibraryContinueCard } from "./library-continue-card";
 import { LibraryRecentGames } from "./library-recent-games";
 import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
 import { FilterOptions, SortOption } from "./filter-options";
+import { ReorderableGame } from "./reorderable-game";
+import {
+  applyLibraryOrder,
+  moveInOrder,
+  readLibraryOrders,
+  saveLibraryOrders,
+} from "./library-order";
 import type { LibraryCategory } from "./category-filter";
 import { PlatformFilter } from "./platform-filter";
 import { GenreFilter } from "./genre-filter";
@@ -119,6 +126,7 @@ const SORT_OPTIONS: SortOption[] = [
   "achievements",
   "installed_first",
   "title_desc",
+  "custom",
 ];
 
 export default function Library() {
@@ -200,6 +208,20 @@ export default function Library() {
 
     return "title_asc";
   });
+  const [customOrders, setCustomOrders] = useState(readLibraryOrders);
+  const [draggedGameId, setDraggedGameId] = useState<string | null>(null);
+
+  // A dragged card scrolled out of the virtual list never gets its own dragend.
+  useEffect(() => {
+    if (!draggedGameId) return;
+    const clear = () => setDraggedGameId(null);
+    window.addEventListener("dragend", clear);
+    window.addEventListener("drop", clear);
+    return () => {
+      window.removeEventListener("dragend", clear);
+      window.removeEventListener("drop", clear);
+    };
+  }, [draggedGameId]);
   const [gameContextMenu, setGameContextMenu] = useState<{
     game: LibraryGame | null;
     visible: boolean;
@@ -519,10 +541,20 @@ export default function Library() {
     userDetails,
   ]);
 
-  const sortedLibrary = useMemo(
-    () => sortLibraryGames(library, sortBy),
-    [library, sortBy]
+  // Each collection keeps its own order.
+  const orderScope = selectedCollectionId ?? "all";
+  const isCustomOrder = sortBy === "custom";
+  const sortGames = useCallback(
+    (games: LibraryGame[]) => {
+      const sorted = sortLibraryGames(games, sortBy);
+      return isCustomOrder
+        ? applyLibraryOrder(sorted, customOrders[orderScope])
+        : sorted;
+    },
+    [sortBy, isCustomOrder, customOrders, orderScope]
   );
+
+  const sortedLibrary = useMemo(() => sortGames(library), [library, sortGames]);
 
   const { platforms: uniquePlatforms, hasSteamGames } = useMemo(
     () =>
@@ -544,7 +576,7 @@ export default function Library() {
     let filtered =
       selectedCollectionId === HIDDEN_COLLECTION_ID
         ? userDetails
-          ? sortLibraryGames(hiddenGames, sortBy)
+          ? sortGames(hiddenGames)
           : []
         : sortedLibrary;
 
@@ -602,7 +634,7 @@ export default function Library() {
     sortedLibrary,
     hiddenGames,
     userDetails,
-    sortBy,
+    sortGames,
     deferredSearchQuery,
     selectedCollectionId,
     effectiveCategory,
@@ -614,6 +646,33 @@ export default function Library() {
     selectedGenres,
     genresByGame,
   ]);
+
+  const handleMoveGame = useCallback(
+    (id: string, targetId: string) => {
+      const all =
+        selectedCollectionId === HIDDEN_COLLECTION_ID
+          ? sortGames(hiddenGames)
+          : sortedLibrary;
+      const next = {
+        ...customOrders,
+        [orderScope]: moveInOrder(
+          all.map((game) => game.id),
+          id,
+          targetId
+        ),
+      };
+      setCustomOrders(next);
+      saveLibraryOrders(next);
+    },
+    [
+      selectedCollectionId,
+      hiddenGames,
+      sortedLibrary,
+      sortGames,
+      customOrders,
+      orderScope,
+    ]
+  );
 
   useEffect(() => {
     if (uniquePlatforms.length === 0 || selectedPlatforms.length === 0) return;
@@ -1077,28 +1136,44 @@ export default function Library() {
                     gap: isListView ? 0 : `${GAP}px`,
                   }}
                 >
-                  {rows[virtualRow.index].map((game) =>
-                    isListView ? (
+                  {rows[virtualRow.index].map((game, column) => {
+                    const key = `${game.shop}-${game.objectId}`;
+                    const view = isListView ? (
                       <LibraryGameRow
-                        key={`${game.shop}-${game.objectId}`}
+                        key={key}
                         game={game}
                         onContextMenu={handleOpenContextMenu}
                       />
                     ) : viewMode === "large" ? (
                       <LibraryGameCardLarge
-                        key={`${game.shop}-${game.objectId}`}
+                        key={key}
                         game={game}
                         onContextMenu={handleOpenContextMenu}
                       />
                     ) : (
                       <LibraryGameCard
-                        key={`${game.shop}-${game.objectId}`}
+                        key={key}
                         game={game}
                         mini={viewMode === "mini"}
                         onContextMenu={handleOpenContextMenu}
                       />
-                    )
-                  )}
+                    );
+                    if (!isCustomOrder) return view;
+                    return (
+                      <ReorderableGame
+                        key={key}
+                        id={game.id}
+                        index={virtualRow.index * columnsCount + column}
+                        columns={columnsCount}
+                        games={filteredLibrary}
+                        draggedId={draggedGameId}
+                        onDrag={setDraggedGameId}
+                        onMove={handleMoveGame}
+                      >
+                        {view}
+                      </ReorderableGame>
+                    );
+                  })}
                 </div>
               ))}
             </div>
