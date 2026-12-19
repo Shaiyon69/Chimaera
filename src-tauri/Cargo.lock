@@ -816,6 +816,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chd",
+ "chrono",
  "crc32fast",
  "discord-rich-presence",
  "encoding_rs",

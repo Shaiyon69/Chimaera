@@ -73,6 +73,25 @@ impl ChatStore {
             .map_err(|e| e.to_string())?;
         sealed.map(|s| self.key.open(kind, key, &s).map_err(|_| format!("Chat storage row {kind}/{key} is damaged"))).transpose()
     }
+
+    pub fn delete(&self, kind: &str, key: &str) -> Result<(), String> {
+        self.conn
+            .lock()
+            .map_err(|_| "Chat storage lock poisoned")?
+            .execute("DELETE FROM sealed WHERE kind = ?1 AND key = ?2", params![kind, key])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Every value of one kind, in no particular order.
+    pub fn list(&self, kind: &str) -> Result<Vec<Vec<u8>>, String> {
+        let rows: Vec<(String, Vec<u8>)> = {
+            let conn = self.conn.lock().map_err(|_| "Chat storage lock poisoned")?;
+            let mut stmt = conn.prepare("SELECT key, value FROM sealed WHERE kind = ?1").map_err(|e| e.to_string())?;
+            stmt.query_map(params![kind], |r| Ok((r.get(0)?, r.get(1)?))).and_then(Iterator::collect).map_err(|e| e.to_string())?
+        };
+        rows.into_iter().map(|(key, s)| self.key.open(kind, &key, &s).map_err(|_| format!("Chat storage row {kind}/{key} is damaged"))).collect()
+    }
 }
 
 #[cfg(test)]

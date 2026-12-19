@@ -3,6 +3,13 @@
 
 #[cfg(test)]
 mod fake;
+pub mod files;
+pub mod history;
+pub mod import;
+pub mod peer;
+pub mod receive;
+pub mod restore;
+pub mod send;
 pub mod server;
 pub mod setup;
 pub mod store;
@@ -10,7 +17,7 @@ pub mod store;
 mod tests;
 
 use serde_json::{Value, json};
-use server::Rest;
+use server::{Rest, Server};
 use shaiyon_keys::{KeyVault, OsStore};
 use std::path::Path;
 use store::ChatStore;
@@ -31,15 +38,181 @@ pub async fn status(data_dir: &Path, token: &str) -> Result<Value, String> {
 }
 
 /// Returns the recovery code, once.
-pub async fn setup(data_dir: &Path, token: &str, device_name: &str) -> Result<Value, String> {
-    let name = device_name.trim();
+fn device_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
     if !(1..=60).contains(&name.chars().count()) {
         return Err("Device name must be 1 to 60 characters".into());
     }
+    Ok(name)
+}
+
+pub async fn setup(data_dir: &Path, token: &str, device_name: &str) -> Result<Value, String> {
+    let name = self::device_name(device_name)?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    // The old P-256 keys go into the recovery backup so DMs from before stay readable.
-    let old = KeyVault::new(OsStore).load(&server.user).map_err(|e| e.to_string())?;
-    let old_keys = old.private.into_iter().chain(old.legacy).map(|k| serde_json::to_string(&k).map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
-    setup::setup(&server, &store, &server.user, name, old_keys).await.map(Value::String)
+    setup::setup(&server, &store, &server.user, name, old_keys(&server.user)?).await.map(Value::String)
+}
+
+/// The old P-256 keys go into the recovery backup so DMs from before stay readable.
+fn old_keys(uid: &str) -> Result<Vec<String>, String> {
+    let old = KeyVault::new(OsStore).load(uid).map_err(|e| e.to_string())?;
+    old.private.into_iter().chain(old.legacy).map(|k| serde_json::to_string(&k).map_err(|e| e.to_string())).collect()
+}
+
+/// A new recovery code; the old one stops working.
+pub async fn new_code(data_dir: &Path, token: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    setup::new_code(&server, &store, &server.user, old_keys(&server.user)?).await.map(Value::String)
+}
+
+pub async fn restore(data_dir: &Path, token: &str, code: &str, device_name: &str) -> Result<Value, String> {
+    let name = self::device_name(device_name)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    restore::restore(&server, &store, &KeyVault::new(OsStore), &server.user, code, name).await.map(|_| Value::Null)
+}
+
+pub async fn devices(data_dir: &Path, token: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    restore::devices(&server, &store, &server.user).await.map(|d| json!(d))
+}
+
+pub async fn remove_device(data_dir: &Path, token: &str, id: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    restore::remove_device(&server, &store, &server.user, id).await.map(|_| Value::Null)
+}
+
+/// Goes into a REST filter, so only a UUID is let through.
+fn room_id(room: &str) -> Result<String, String> {
+    uuid::Uuid::parse_str(room).map(|u| u.to_string()).map_err(|_| "Unknown chat".into())
+}
+
+/// Goes into a REST filter, so only a UUID is let through.
+fn peer_id(peer: &str) -> Result<String, String> {
+    uuid::Uuid::parse_str(peer).map(|u| u.to_string()).map_err(|_| "Unknown person".into())
+}
+
+/// `{ ready, verified, keyChanged, blocked }` for the chat with `peer`.
+pub async fn peer_ready(data_dir: &Path, token: &str, peer: &str) -> Result<Value, String> {
+    let peer = peer_id(peer)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    peer::peer(&server, &store, &peer).await.map(|p| json!(p))
+}
+
+pub async fn safety_number(data_dir: &Path, token: &str, peer: &str) -> Result<Value, String> {
+    let peer = peer_id(peer)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    peer::number(&server, &store, &server.user, &peer).await.map(Value::String)
+}
+
+/// `number` is the safety number the user compared; None takes the mark away.
+pub async fn verify(data_dir: &Path, token: &str, peer: &str, number: Option<&str>) -> Result<Value, String> {
+    let peer = peer_id(peer)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    peer::verify(&server, &store, &server.user, &peer, number).await.map(|_| Value::Null)
+}
+
+pub async fn accept_key(data_dir: &Path, token: &str, peer: &str) -> Result<Value, String> {
+    let peer = peer_id(peer)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    peer::accept_key(&server, &store, &peer).await.map(|_| Value::Null)
+}
+
+pub async fn send(data_dir: &Path, token: &str, room: &str, content: Value) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let content = serde_json::from_value(content).map_err(|_| "Malformed message")?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    send::send(&server, &store, &server.user, &room, content).await.map(|s| json!(s))
+}
+
+/// Returns the IDs of the rooms whose history changed.
+pub async fn sync(data_dir: &Path, token: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    receive::sync(&server, &store).await.map(|rooms| json!(rooms))
+}
+
+/// Copies every old DM room into local history. Needs only the old keys, not a new-format
+/// device, so it runs before the chat tables exist. Returns how many rooms were copied now.
+pub async fn import_all(data_dir: &Path, token: &str) -> Result<Value, String> {
+    let server = Rest::new(token).await?;
+    let keys = KeyVault::new(OsStore).load(&server.user).map_err(|e| e.to_string())?;
+    let mut copied = 0;
+    for room in server.my_rooms().await? {
+        let room = room_id(&room)?;
+        // Per room, so sends and syncs can run between rooms.
+        let _busy = BUSY.lock().await;
+        let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &OsStore)?;
+        copied += usize::from(import::import(&server, &store, &server.user, &room, &keys).await?);
+    }
+    Ok(json!(copied))
+}
+
+/// Messages per history page; the renderer's `MESSAGE_PAGE_SIZE` must match.
+const PAGE: usize = 100;
+
+/// Up to `PAGE` messages before `before` (milliseconds since the epoch), oldest first.
+pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Option<i64>) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    if before.is_none() {
+        // First open in the new format: bring the old DMs over, once.
+        let keys = KeyVault::new(OsStore).load(&server.user).map_err(|e| e.to_string())?;
+        import::import(&server, &store, &server.user, &room, &keys).await?;
+    }
+    let mut messages = history::page(&store, &room, before, PAGE)?;
+    if messages.len() < PAGE {
+        // Scrolled past what this PC holds: fill the room in from the backup, once.
+        history::backfill(&server, &store, &room).await?;
+        messages = history::page(&store, &room, before, PAGE)?;
+    }
+    Ok(Value::Array(messages.iter().map(files::for_renderer).collect()))
+}
+
+/// `image` is `{ data (base64), mime, name, caption, replyTo? }`.
+pub async fn send_image(data_dir: &Path, token: &str, room: &str, image: Value) -> Result<Value, String> {
+    use base64::Engine;
+    let room = room_id(room)?;
+    let field = |k: &str| image[k].as_str().unwrap_or_default().to_string();
+    let data = field("data");
+    // Checked before decoding so a huge string is not copied again.
+    if data.len() > files::MAX_IMAGE_BYTES / 3 * 4 + 4 {
+        return Err("Image is too large".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Malformed image")?;
+    let reply_to = image["replyTo"].as_str().map(String::from);
+    let image_in = files::Image { bytes, mime: field("mime"), name: field("name") };
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    files::send_image(&server, &store, &server.user, &room, image_in, field("caption"), reply_to).await.map(|s| json!(s))
+}
+
+/// `{ mime, data (base64) }` of one image in a stored message.
+pub async fn file(data_dir: &Path, token: &str, room: &str, message: &str, index: usize) -> Result<Value, String> {
+    use base64::Engine;
+    let room = room_id(room)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    let (mime, bytes) = files::open_file(&server, &store, &room, message, index).await?;
+    Ok(json!({ "mime": mime, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+}
+
+/// Writes the recovery code to a file the user picks. Only a well-formed code is written, so the
+/// renderer cannot use this to put other text on disk.
+pub fn save_code(app: &tauri::AppHandle, code: &str) -> Result<Value, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let code = shaiyon_ratchet::RecoveryCode::parse(code).map_err(|_| "Not a recovery code")?;
+    let picked = app.dialog().file().set_file_name("chimaera-recovery-code.txt").add_filter("Text", &["txt"]).blocking_save_file();
+    let Some(dest) = picked.and_then(|p| p.into_path().ok()) else { return Ok(json!(false)) };
+    std::fs::write(&dest, format!("Chimaera chat recovery code\n\n{code}\n")).map_err(|e| e.to_string())?;
+    Ok(json!(true))
 }

@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use shaiyon_ratchet::{AccountKey, BackupKey, Contact, Device, RecoveryCode, RecoverySecrets};
 
 /// One-time keys uploaded per batch. The server allows 100 per device.
-const KEY_BATCH: usize = 50;
+pub const KEY_BATCH: usize = 50;
 pub const NEEDS_RECOVERY: &str = "Chat encryption is already set up on another device. Enter your recovery code.";
 
 pub fn load<T: DeserializeOwned>(store: &ChatStore, kind: &str, key: &str) -> Result<Option<T>, String> {
@@ -29,6 +29,17 @@ pub fn load_device(store: &ChatStore) -> Result<Option<Device>, String> {
 
 pub fn save_device(store: &ChatStore, device: &Device) -> Result<(), String> {
     store.put("self", "device", device.save().as_bytes())
+}
+
+/// A fresh fallback key and a batch of one-time keys. State is saved before the upload,
+/// so a failed upload is retried with the same keys.
+pub async fn publish_keys<S: Server>(server: &S, store: &ChatStore, device: &mut Device) -> Result<(), String> {
+    device.rotate_fallback_key();
+    let keys = device.new_keys(KEY_BATCH);
+    save_device(store, device)?;
+    server.upload_keys(&device.public().id, &keys).await?;
+    device.keys_published();
+    save_device(store, device)
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -93,12 +104,7 @@ pub async fn setup<S: Server>(server: &S, store: &ChatStore, uid: &str, name: &s
         Some(_) => return Err(NEEDS_RECOVERY.into()),
     }
 
-    device.rotate_fallback_key();
-    let keys = device.new_keys(KEY_BATCH);
-    save_device(store, &device)?;
-    server.upload_keys(&me.id, &keys).await?;
-    device.keys_published();
-    save_device(store, &device)?;
+    publish_keys(server, store, &mut device).await?;
 
     let mut own = Contact::own(uid, &account);
     own.list_version = 1;
@@ -108,5 +114,18 @@ pub async fn setup<S: Server>(server: &S, store: &ChatStore, uid: &str, name: &s
 
     save(store, "contact", uid, &own)?;
     store.put("self", "done", b"1")?;
+    Ok(code.to_string())
+}
+
+/// Replaces the recovery backup under a new code, so the old code stops working.
+pub async fn new_code<S: Server>(server: &S, store: &ChatStore, uid: &str, old_keys: Vec<String>) -> Result<String, String> {
+    if store.get("self", "done")?.is_none() {
+        return Err(super::restore::NOT_SET_UP.into());
+    }
+    let account_key: AccountKey = load(store, "self", "account")?.ok_or(super::restore::NOT_SET_UP)?;
+    let backup_key: BackupKey = load(store, "self", "backup")?.ok_or(super::restore::NOT_SET_UP)?;
+    let code = RecoveryCode::new().map_err(|e| e.to_string())?;
+    let sealed = code.seal(uid, &RecoverySecrets { account_key, backup_key, old_keys }).map_err(|e| e.to_string())?;
+    server.put_recovery(&STANDARD.encode(sealed)).await?;
     Ok(code.to_string())
 }

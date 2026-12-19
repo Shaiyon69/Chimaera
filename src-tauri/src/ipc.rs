@@ -116,6 +116,25 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "clearMessappKey" => messapp_keys::clear(arg_str(args, 0).unwrap_or_default()).await.map(|_| Value::Null),
         "chatStatus" => chat::status(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatSetup" => chat::setup(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
+        "chatNewRecoveryCode" => chat::new_code(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
+        "chatRestore" => chat::restore(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
+        "chatDevices" => chat::devices(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
+        "chatRemoveDevice" => chat::remove_device(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
+        "chatSend" => chat::send(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default()).await,
+        "chatSendImage" => chat::send_image(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default()).await,
+        "chatFile" => chat::file(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
+        "chatImportAll" => chat::import_all(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
+        "chatSync" => chat::sync(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
+        "chatHistory" => chat::history_page(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).and_then(Value::as_i64)).await,
+        "chatPeerReady" => chat::peer_ready(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
+        "chatSafetyNumber" => chat::safety_number(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
+        "chatVerify" => chat::verify(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).await,
+        "chatAcceptKey" => chat::accept_key(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
+        "chatSaveRecoveryCode" => {
+            // The save dialog blocks until the user answers.
+            let (app, code) = (app.clone(), arg_str(args, 0).unwrap_or_default().to_string());
+            tauri::async_runtime::spawn_blocking(move || chat::save_code(&app, &code)).await.map_err(|e| e.to_string())?
+        }
         // The compare route is another user's Hydra data, which local mode always blocks (same error as Electron).
         "getComparedUnlockedAchievements" => Err("user not logged in".into()),
         "getRetroAchievementsAchievements" => retro_achievements::get_achievements(app, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).and_then(Value::as_i64)).await,

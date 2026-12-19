@@ -80,3 +80,651 @@ async fn a_setup_cut_short_resumes_with_the_same_keys() {
     assert_eq!((list.version, list.account_key, list.devices.clone()), (1, first.account_key, first.devices));
     assert!(RecoveryCode::parse(&code).is_ok());
 }
+
+mod restore {
+    use super::*;
+    use crate::chat::restore::{DeviceInfo, WRONG_CODE, devices, remove_device, restore};
+    use crate::chat::setup::load_device;
+    use shaiyon_keys::{E2eeKeys, KeyVault};
+    use shaiyon_ratchet::{Context, Device};
+    use std::collections::HashMap;
+
+    async fn first_pc(world: &Arc<World>, old_keys: Vec<String>) -> (Pc, String) {
+        let ana = pc("ana");
+        let code = setup(&Fake::new("ana", world), &ana.store, "ana", "Desktop", old_keys).await.unwrap();
+        (ana, code)
+    }
+
+    #[tokio::test]
+    async fn a_wiped_pc_restores_and_reads_a_message_sent_after() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let old = shaiyon_crypto::generate_keypair();
+        let legacy = shaiyon_crypto::generate_keypair();
+        let (_desktop, code) = first_pc(&world, vec![serde_json::to_string(&old).unwrap(), serde_json::to_string(&legacy).unwrap()]).await;
+
+        let laptop = pc("ana");
+        let vault = KeyVault::new(MemoryStore::default());
+        restore(&server, &laptop.store, &vault, "ana", &code.to_lowercase(), "Laptop").await.unwrap();
+
+        let list = world.lists.lock().unwrap()["ana"].clone();
+        assert_eq!((list.version, list.devices.len()), (2, 2));
+        assert!(status(&server, &laptop.store, "ana").await.unwrap().registered);
+        assert_eq!(vault.load("ana").unwrap(), E2eeKeys { public: Some(old.public()), private: Some(old), legacy: vec![legacy] });
+
+        // Someone else writes to the restored device with one of the keys it uploaded.
+        let me = load_device(&laptop.store).unwrap().unwrap();
+        let target = Contact::review(None, "ana", &list).unwrap().devices.into_iter().find(|d| d.id() == me.public().id).unwrap();
+        let key = world.keys.lock().unwrap()[target.id()].iter().find(|k| !k.fallback).unwrap().clone();
+        let mut bob = Device::new("bob", "bob-pc");
+        let bob_list = shaiyon_ratchet::AccountKey::new().sign_devices("bob", 1, vec![bob.public()]);
+        let bob_device = Contact::review(None, "bob", &bob_list).unwrap().devices.remove(0);
+        let context = Context { room: "room", message: "m1" };
+        let envelopes = bob.encrypt(std::slice::from_ref(&target), &HashMap::from([(target.id().to_string(), key)]), context, b"hi").unwrap();
+
+        let mut me = load_device(&laptop.store).unwrap().unwrap();
+        assert_eq!(me.decrypt(&bob_device, Context { room: "room", message: "m1" }, &envelopes[0]).unwrap(), b"hi");
+    }
+
+    #[tokio::test]
+    async fn a_new_code_restores_and_the_old_one_stops_working() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let (desktop, old) = first_pc(&world, vec![]).await;
+        let new = crate::chat::setup::new_code(&server, &desktop.store, "ana", vec![]).await.unwrap();
+        assert_ne!(new, old);
+
+        let laptop = pc("ana");
+        let vault = KeyVault::new(MemoryStore::default());
+        assert_eq!(restore(&server, &laptop.store, &vault, "ana", &old, "Laptop").await.unwrap_err(), WRONG_CODE);
+        restore(&server, &laptop.store, &vault, "ana", &new, "Laptop").await.unwrap();
+        assert_eq!(world.lists.lock().unwrap()["ana"].devices.len(), 2);
+
+        let fresh = pc("ana");
+        assert!(crate::chat::setup::new_code(&server, &fresh.store, "ana", vec![]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_wrong_code_changes_nothing() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        first_pc(&world, vec![]).await;
+        let other = RecoveryCode::new().unwrap().to_string();
+
+        let laptop = pc("ana");
+        let vault = KeyVault::new(MemoryStore::default());
+        for code in [other.as_str(), "not a code"] {
+            assert_eq!(restore(&server, &laptop.store, &vault, "ana", code, "Laptop").await.unwrap_err(), WRONG_CODE);
+        }
+        assert_eq!(world.lists.lock().unwrap()["ana"].version, 1);
+        assert_eq!(world.devices.lock().unwrap().len(), 1);
+        assert!(laptop.store.get("self", "account").unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn restore_keeps_a_vault_that_has_a_key() {
+        let world = Arc::new(World::default());
+        let old = shaiyon_crypto::generate_keypair();
+        let (_desktop, code) = first_pc(&world, vec![serde_json::to_string(&old).unwrap()]).await;
+
+        let vault = KeyVault::new(MemoryStore::default());
+        let newer = E2eeKeys { public: None, private: Some(shaiyon_crypto::generate_keypair()), legacy: vec![] };
+        vault.save("ana", &newer).unwrap();
+        restore(&Fake::new("ana", &world), &pc("ana").store, &vault, "ana", &code, "Laptop").await.unwrap();
+        assert_eq!(vault.load("ana").unwrap(), newer);
+    }
+
+    #[tokio::test]
+    async fn restore_retries_once_when_another_device_published_first() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let (_desktop, code) = first_pc(&world, vec![]).await;
+        world.stale_next_publish.store(true, Ordering::SeqCst);
+
+        restore(&server, &pc("ana").store, &KeyVault::new(MemoryStore::default()), "ana", &code, "Laptop").await.unwrap();
+        assert_eq!(world.lists.lock().unwrap()["ana"].devices.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn devices_lists_names_and_removal_publishes_a_new_list() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let (desktop, code) = first_pc(&world, vec![]).await;
+        let laptop = pc("ana");
+        restore(&server, &laptop.store, &KeyVault::new(MemoryStore::default()), "ana", &code, "Laptop").await.unwrap();
+
+        let mut seen = devices(&server, &desktop.store, "ana").await.unwrap();
+        seen.sort_by(|a, b| a.name.cmp(&b.name));
+        let laptop_id = load_device(&laptop.store).unwrap().unwrap().public().id;
+        let desktop_id = load_device(&desktop.store).unwrap().unwrap().public().id;
+        assert_eq!(
+            seen,
+            [
+                DeviceInfo { id: desktop_id.clone(), name: "Desktop".into(), current: true },
+                DeviceInfo { id: laptop_id.clone(), name: "Laptop".into(), current: false },
+            ]
+        );
+
+        assert!(remove_device(&server, &desktop.store, "ana", &desktop_id).await.is_err());
+        remove_device(&server, &desktop.store, "ana", &laptop_id).await.unwrap();
+        let list = world.lists.lock().unwrap()["ana"].clone();
+        assert_eq!((list.version, list.devices.len()), (3, 1));
+        assert!(!world.devices.lock().unwrap().iter().any(|d| d.1 == laptop_id));
+        assert!(remove_device(&server, &desktop.store, "ana", &laptop_id).await.is_err());
+    }
+}
+
+mod send {
+    use super::*;
+    use crate::chat::history::{self, Message};
+    use crate::chat::restore::restore;
+    use crate::chat::send::{KEY_CHANGED, Sent, send};
+    use crate::chat::setup::{load, load_device, save, save_device};
+    use shaiyon_keys::KeyVault;
+    use shaiyon_ratchet::{AccountKey, BackupKey, Content, Context};
+
+    /// Ana on a desktop and a laptop, Bob on one PC, in one DM.
+    pub(super) async fn people(world: &Arc<World>) -> (Pc, Pc, Pc) {
+        let desktop = pc("ana");
+        let code = setup(&Fake::new("ana", world), &desktop.store, "ana", "Desktop", vec![]).await.unwrap();
+        let laptop = pc("ana");
+        restore(&Fake::new("ana", world), &laptop.store, &KeyVault::new(MemoryStore::default()), "ana", &code, "Laptop").await.unwrap();
+        let bob = pc("bob");
+        setup(&Fake::new("bob", world), &bob.store, "bob", "PC", vec![]).await.unwrap();
+        world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into(), "bob".into()]);
+        (desktop, laptop, bob)
+    }
+
+    pub(super) fn text(text: &str) -> Content {
+        Content::Message { text: text.into(), reply_to: None, files: vec![], spoiler: false }
+    }
+
+    /// Takes this PC's mail and decrypts it, as a receiving device would.
+    fn read(world: &World, pc: &Pc) -> Vec<(String, Content)> {
+        let mut device = load_device(&pc.store).unwrap().unwrap();
+        let me = device.public().id;
+        let mail: Vec<_> = {
+            let mut all = world.mail.lock().unwrap();
+            let (mine, rest) = std::mem::take(&mut *all).into_iter().partition(|m| m.envelope.to_device == me);
+            *all = rest;
+            mine
+        };
+        let out = mail
+            .iter()
+            .map(|m| {
+                let list = world.lists.lock().unwrap()[&m.from_user].clone();
+                let from = Contact::review(None, &m.from_user, &list).unwrap().devices.into_iter().find(|d| d.id() == m.from_device).unwrap();
+                let plain = device.decrypt(&from, Context { room: &m.room, message: &m.message }, &m.envelope).unwrap();
+                (m.message.clone(), Content::from_bytes(&plain).unwrap())
+            })
+            .collect();
+        save_device(&pc.store, &device).unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn a_message_reaches_every_other_device_of_both_people() {
+        let world = Arc::new(World::default());
+        let (desktop, laptop, bob) = people(&world).await;
+
+        let sent = send(&Fake::new("ana", &world), &desktop.store, "ana", "r1", text("hi bob")).await.unwrap();
+        assert!(!sent.key_changed);
+        assert_eq!(world.mail.lock().unwrap().len(), 2);
+        assert_eq!(read(&world, &bob), [(sent.message_id.clone(), text("hi bob"))]);
+        assert_eq!(read(&world, &laptop), [(sent.message_id.clone(), text("hi bob"))]);
+        assert_eq!(*world.messages.lock().unwrap(), std::slice::from_ref(&sent.message_id));
+
+        let stored = history::get(&desktop.store, "r1", &sent.message_id).unwrap().unwrap();
+        assert_eq!((stored.from_user.as_str(), stored.text.as_str()), ("ana", "hi bob"));
+        let (user, message, room, body) = world.backups.lock().unwrap()[0].clone();
+        let key: BackupKey = load(&laptop.store, "self", "backup").unwrap().unwrap();
+        assert_eq!((user.as_str(), room.as_str()), ("ana", "r1"));
+        let backed: serde_json::Value = serde_json::from_slice(&key.open(&room, &message, &STANDARD.decode(body).unwrap()).unwrap()).unwrap();
+        assert_eq!((&backed["from"], &backed["at"], &backed["content"]), (&"ana".into(), &stored.at.into(), &serde_json::to_value(text("hi bob")).unwrap()));
+
+        // A reply, on the sessions Bob now has with both of Ana's devices.
+        let reply = send(&Fake::new("bob", &world), &bob.store, "bob", "r1", text("hi ana")).await.unwrap();
+        assert_eq!(read(&world, &desktop), [(reply.message_id.clone(), text("hi ana"))]);
+        assert_eq!(read(&world, &laptop), [(reply.message_id, text("hi ana"))]);
+    }
+
+    #[tokio::test]
+    async fn edits_and_reactions_go_out_without_a_message_row_and_update_history() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let first = send(&ana, &desktop.store, "ana", "r1", text("helo")).await.unwrap();
+        let edit = Content::Edit { target: first.message_id.clone(), text: "hello".into() };
+        send(&ana, &desktop.store, "ana", "r1", edit.clone()).await.unwrap();
+        let react = Content::Reaction { target: first.message_id.clone(), emoji: "👍".into(), remove: false };
+        send(&ana, &desktop.store, "ana", "r1", react.clone()).await.unwrap();
+
+        assert_eq!(world.messages.lock().unwrap().len(), 1);
+        let got: Vec<Content> = read(&world, &bob).into_iter().map(|(_, c)| c).collect();
+        assert_eq!(got, [text("helo"), edit, react]);
+        let Message { text, edited, reactions, .. } = history::get(&desktop.store, "r1", &first.message_id).unwrap().unwrap();
+        assert_eq!((text.as_str(), edited, reactions["👍"].clone()), ("hello", true, vec!["ana".to_string()]));
+    }
+
+    #[tokio::test]
+    async fn a_stale_list_is_read_again_once() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+
+        world.stale_sends.store(1, Ordering::SeqCst);
+        let sent = send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap();
+        assert_eq!(read(&world, &bob), [(sent.message_id, text("one"))]);
+        world.mail.lock().unwrap().clear();
+
+        world.stale_sends.store(2, Ordering::SeqCst);
+        assert!(send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap_err().starts_with("PT409"));
+        assert!(world.mail.lock().unwrap().is_empty());
+    }
+
+    /// Bob's account key is swapped, as a hostile server would.
+    pub(super) fn swap_bob_key(world: &World) {
+        let mut lists = world.lists.lock().unwrap();
+        let old = lists["bob"].clone();
+        lists.insert("bob".into(), AccountKey::new().sign_devices("bob", old.version + 1, old.devices));
+    }
+
+    #[tokio::test]
+    async fn a_verified_key_change_refuses_to_send() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap();
+        let mut bob: Contact = load(&desktop.store, "contact", "bob").unwrap().unwrap();
+        bob.verified = true;
+        save(&desktop.store, "contact", "bob", &bob).unwrap();
+        world.mail.lock().unwrap().clear();
+
+        swap_bob_key(&world);
+        assert_eq!(send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap_err(), KEY_CHANGED);
+        assert!(world.mail.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unverified_key_change_sends_and_flags_the_chat() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap();
+
+        swap_bob_key(&world);
+        let Sent { key_changed, .. } = send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap();
+        assert!(key_changed);
+        assert!(send(&ana, &desktop.store, "ana", "r1", text("three")).await.unwrap().key_changed);
+    }
+}
+
+mod receive {
+    use super::send::{people, text};
+    use super::*;
+    use crate::chat::history::{self, Message, page};
+    use crate::chat::receive::sync;
+    use crate::chat::send::send;
+    use crate::chat::setup::{load, save};
+    use shaiyon_ratchet::{AccountKey, Content};
+
+    fn texts(pc: &Pc) -> Vec<String> {
+        page(&pc.store, "r1", None, 50).unwrap().into_iter().map(|m| m.text).collect()
+    }
+
+    #[tokio::test]
+    async fn mail_read_out_of_order_lands_in_history_and_leaves_the_server() {
+        let world = Arc::new(World::default());
+        let (desktop, laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        for t in ["one", "two", "three"] {
+            send(&ana, &desktop.store, "ana", "r1", text(t)).await.unwrap();
+        }
+        // The server hands the mail over newest first.
+        for (i, m) in world.mail.lock().unwrap().iter_mut().rev().enumerate() {
+            m.id = i as i64 + 1;
+        }
+
+        assert_eq!(sync(&Fake::new("bob", &world), &bob.store).await.unwrap(), ["r1"]);
+        assert_eq!(texts(&bob), ["three", "two", "one"]);
+        sync(&Fake::new("ana", &world), &laptop.store).await.unwrap();
+        assert_eq!(texts(&laptop).len(), 3);
+        assert!(world.mail.lock().unwrap().is_empty());
+        assert!(sync(&Fake::new("bob", &world), &bob.store).await.unwrap().is_empty());
+
+        let older = page(&bob.store, "r1", None, 2).unwrap();
+        assert_eq!(older.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["two", "one"]);
+        assert_eq!(texts_before(&bob, older[0].at), ["three"]);
+
+        // Bob answers on the sessions the read started.
+        send(&Fake::new("bob", &world), &bob.store, "bob", "r1", text("hey")).await.unwrap();
+        sync(&ana, &desktop.store).await.unwrap();
+        assert_eq!(texts(&desktop).last().unwrap(), "hey");
+    }
+
+    fn texts_before(pc: &Pc, at: i64) -> Vec<String> {
+        page(&pc.store, "r1", Some(at), 50).unwrap().into_iter().map(|m| m.text).collect()
+    }
+
+    #[tokio::test]
+    async fn a_damaged_envelope_is_asked_for_once_and_resent() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let sent = send(&ana, &desktop.store, "ana", "r1", text("hi")).await.unwrap();
+        for m in world.mail.lock().unwrap().iter_mut().filter(|m| m.envelope.to_user == "bob") {
+            let mut body = m.envelope.body.clone().into_bytes();
+            let i = body.len() / 2;
+            body[i] = if body[i] == b'A' { b'B' } else { b'A' };
+            m.envelope.body = String::from_utf8(body).unwrap();
+        }
+
+        assert_eq!(sync(&bob_server, &bob.store).await.unwrap(), ["r1"]);
+        let held = page(&bob.store, "r1", None, 50).unwrap();
+        assert_eq!((held.len(), held[0].failed, held[0].id.as_str()), (1, true, sent.message_id.as_str()));
+        let asks = |world: &World| world.mail.lock().unwrap().iter().filter(|m| m.envelope.kind == 2).count();
+        assert_eq!(asks(&world), 1);
+
+        sync(&ana, &desktop.store).await.unwrap();
+        assert_eq!(asks(&world), 0);
+        sync(&bob_server, &bob.store).await.unwrap();
+        let Message { text, failed, .. } = history::get(&bob.store, "r1", &sent.message_id).unwrap().unwrap();
+        assert_eq!((text.as_str(), failed), ("hi", false));
+        // Answered once: a repeated request gets nothing.
+        assert!(world.mail.lock().unwrap().iter().all(|m| m.envelope.to_user != "bob"));
+    }
+
+    #[tokio::test]
+    async fn edits_and_reactions_update_both_sides() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let first = send(&ana, &desktop.store, "ana", "r1", text("helo")).await.unwrap().message_id;
+        send(&ana, &desktop.store, "ana", "r1", Content::Edit { target: first.clone(), text: "hello".into() }).await.unwrap();
+        send(&ana, &desktop.store, "ana", "r1", Content::Reaction { target: first.clone(), emoji: "👍".into(), remove: false }).await.unwrap();
+        sync(&bob_server, &bob.store).await.unwrap();
+        send(&bob_server, &bob.store, "bob", "r1", Content::Reaction { target: first.clone(), emoji: "🎉".into(), remove: false }).await.unwrap();
+        sync(&ana, &desktop.store).await.unwrap();
+
+        for pc in [&bob, &desktop] {
+            let m = history::get(&pc.store, "r1", &first).unwrap().unwrap();
+            assert_eq!((m.text.as_str(), m.edited), ("hello", true));
+            assert_eq!((m.reactions["👍"].clone(), m.reactions["🎉"].clone()), (vec!["ana".to_string()], vec!["bob".to_string()]));
+        }
+        assert_eq!(texts(&bob), ["hello"]);
+    }
+
+    #[tokio::test]
+    async fn a_verified_senders_new_key_leaves_the_mail_unread() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap();
+        sync(&bob_server, &bob.store).await.unwrap();
+        let mut contact: Contact = load(&bob.store, "contact", "ana").unwrap().unwrap();
+        contact.verified = true;
+        save(&bob.store, "contact", "ana", &contact).unwrap();
+        send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap();
+        {
+            let mut lists = world.lists.lock().unwrap();
+            let old = lists["ana"].clone();
+            lists.insert("ana".into(), AccountKey::new().sign_devices("ana", old.version + 1, old.devices));
+        }
+
+        assert!(sync(&bob_server, &bob.store).await.unwrap().is_empty());
+        assert_eq!(texts(&bob), ["one"]);
+        assert!(world.mail.lock().unwrap().iter().any(|m| m.envelope.to_user == "bob"));
+    }
+
+    #[tokio::test]
+    async fn sync_tops_up_one_time_keys_below_half() {
+        let world = Arc::new(World::default());
+        let (_desktop, _laptop, bob) = people(&world).await;
+        let id = crate::chat::setup::load_device(&bob.store).unwrap().unwrap().public().id;
+        let count = |world: &World| world.keys.lock().unwrap()[&id].iter().filter(|k| !k.fallback).count();
+        world.keys.lock().unwrap().get_mut(&id).unwrap().drain(..30);
+        sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
+        assert_eq!(count(&world), 70);
+        // At or above half, nothing is uploaded.
+        sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
+        assert_eq!(count(&world), 70);
+    }
+}
+
+mod backup {
+    use super::send::{people, text};
+    use super::*;
+    use crate::chat::history::{backfill, page};
+    use crate::chat::receive::sync;
+    use crate::chat::send::send;
+    use crate::chat::setup::{load, save};
+    use shaiyon_ratchet::{BackupKey, Content};
+
+    fn history(pc: &Pc) -> Vec<(String, String, bool, Vec<String>)> {
+        let all = page(&pc.store, "r1", None, 50).unwrap();
+        all.into_iter().map(|m| (m.from_user, m.text, m.edited, m.reactions.into_keys().collect())).collect()
+    }
+
+    #[tokio::test]
+    async fn a_restored_pc_gets_both_sides_of_the_chat_from_the_backup() {
+        let world = Arc::new(World::default());
+        let (desktop, laptop, bob) = people(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let one = send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap().message_id;
+        sync(&bob_server, &bob.store).await.unwrap();
+        send(&bob_server, &bob.store, "bob", "r1", text("two")).await.unwrap();
+        send(&bob_server, &bob.store, "bob", "r1", Content::Reaction { target: one.clone(), emoji: "👍".into(), remove: false }).await.unwrap();
+        send(&ana, &desktop.store, "ana", "r1", Content::Edit { target: one.clone(), text: "uno".into() }).await.unwrap();
+        send(&ana, &desktop.store, "ana", "r1", Content::Edit { target: one, text: "eins".into() }).await.unwrap();
+        sync(&ana, &desktop.store).await.unwrap();
+        let want = vec![("ana".into(), "eins".into(), true, vec!["👍".into()]), ("bob".into(), "two".into(), false, vec![])];
+        assert_eq!(history(&desktop), want);
+
+        // A wiped PC holds only the backup key the recovery code gives back.
+        let wiped = pc("ana");
+        let key: BackupKey = load(&desktop.store, "self", "backup").unwrap().unwrap();
+        save(&wiped.store, "self", "backup", &key).unwrap();
+        backfill(&ana, &wiped.store, "r1").await.unwrap();
+        assert_eq!(history(&wiped), want);
+
+        // A PC that read everything live gains nothing twice, and no old edit is replayed.
+        sync(&ana, &laptop.store).await.unwrap();
+        backfill(&ana, &laptop.store, "r1").await.unwrap();
+        assert_eq!(history(&laptop), want);
+        // One row per message and person: the laptop's copies of rows Ana has are not added again.
+        let rows = |user: &str| world.backups.lock().unwrap().iter().filter(|b| b.0 == user).count();
+        assert_eq!((rows("ana"), rows("bob")), (5, 3));
+    }
+
+    #[tokio::test]
+    async fn a_backup_upload_that_fails_is_tried_again_on_the_next_sync() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let bob_server = Fake::new("bob", &world);
+        send(&Fake::new("ana", &world), &desktop.store, "ana", "r1", text("hi")).await.unwrap();
+        // Bob counts as outside the room for one sync, so the upload is refused.
+        world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into()]);
+        assert!(sync(&bob_server, &bob.store).await.is_err());
+        assert_eq!(history(&bob).len(), 1);
+        world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into(), "bob".into()]);
+        sync(&bob_server, &bob.store).await.unwrap();
+        assert!(world.backups.lock().unwrap().iter().any(|b| b.0 == "bob"));
+        assert!(bob.store.list("backup_due").unwrap().is_empty());
+    }
+}
+
+mod peer {
+    use super::send::{people, swap_bob_key, text};
+    use super::*;
+    use crate::chat::peer::{NUMBER_CHANGED, Peer, accept_key, number, peer, verify};
+    use crate::chat::send::{KEY_CHANGED, send};
+
+    #[tokio::test]
+    async fn peer_state_follows_the_key_notice_and_verification() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        assert_eq!(peer(&ana, &desktop.store, "carol").await.unwrap(), Peer::default());
+        assert_eq!(peer(&ana, &desktop.store, "bob").await.unwrap(), Peer { ready: true, ..Peer::default() });
+
+        // Both sides see the same number, and verifying needs the one on screen.
+        let shown = number(&ana, &desktop.store, "ana", "bob").await.unwrap();
+        assert_eq!(number(&Fake::new("bob", &world), &bob.store, "bob", "ana").await.unwrap(), shown);
+        assert_eq!(verify(&ana, &desktop.store, "ana", "bob", Some("0")).await.unwrap_err(), NUMBER_CHANGED);
+        verify(&ana, &desktop.store, "ana", "bob", Some(&shown)).await.unwrap();
+        assert!(peer(&ana, &desktop.store, "bob").await.unwrap().verified);
+
+        // A verified key changes: blocked until accepted, then unverified and free to send.
+        swap_bob_key(&world);
+        assert!(peer(&ana, &desktop.store, "bob").await.unwrap().blocked);
+        assert_eq!(send(&ana, &desktop.store, "ana", "r1", text("hi")).await.unwrap_err(), KEY_CHANGED);
+        assert_ne!(number(&ana, &desktop.store, "ana", "bob").await.unwrap(), shown);
+        accept_key(&ana, &desktop.store, "bob").await.unwrap();
+        assert_eq!(peer(&ana, &desktop.store, "bob").await.unwrap(), Peer { ready: true, ..Peer::default() });
+        send(&ana, &desktop.store, "ana", "r1", text("hi")).await.unwrap();
+
+        // An unverified change only flags the chat; verifying the new number clears it.
+        swap_bob_key(&world);
+        assert_eq!(peer(&ana, &desktop.store, "bob").await.unwrap(), Peer { ready: true, key_changed: true, ..Peer::default() });
+        let new = number(&ana, &desktop.store, "ana", "bob").await.unwrap();
+        verify(&ana, &desktop.store, "ana", "bob", Some(&new)).await.unwrap();
+        assert_eq!(peer(&ana, &desktop.store, "bob").await.unwrap(), Peer { ready: true, verified: true, ..Peer::default() });
+        verify(&ana, &desktop.store, "ana", "bob", None).await.unwrap();
+        assert!(!peer(&ana, &desktop.store, "bob").await.unwrap().verified);
+    }
+}
+
+mod files {
+    use super::send::people;
+    use super::*;
+    use crate::chat::files::{Image, for_renderer, open_file, send_image};
+    use crate::chat::history::page;
+    use crate::chat::receive::sync;
+
+    fn png() -> Image {
+        Image { bytes: b"\x89PNG fake pixels".to_vec(), mime: "image/png".into(), name: "cat.png".into() }
+    }
+
+    #[tokio::test]
+    async fn an_image_reaches_the_other_person_and_opens() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let sent = send_image(&ana, &desktop.store, "ana", "r1", png(), "look".into(), None).await.unwrap();
+
+        // The server only ever holds the sealed bytes.
+        let stored = world.files.lock().unwrap().values().next().cloned().unwrap();
+        assert!(!stored.windows(4).any(|w| w == b"fake"));
+
+        let bob_server = Fake::new("bob", &world);
+        sync(&bob_server, &bob.store).await.unwrap();
+        let message = page(&bob.store, "r1", None, 50).unwrap().pop().unwrap();
+        assert_eq!((message.id.as_str(), message.text.as_str(), message.spoiler), (sent.message_id.as_str(), "look", true));
+        let (mime, bytes) = open_file(&bob_server, &bob.store, "r1", &sent.message_id, 0).await.unwrap();
+        assert_eq!((mime.as_str(), bytes), ("image/png", png().bytes));
+
+        // The renderer gets name, type and size, never the key or where it lives.
+        let shown = for_renderer(&message);
+        assert_eq!(shown["files"][0]["name"], "cat.png");
+        assert!(shown["files"][0].get("key").is_none() && shown["files"][0].get("path").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_send_that_fails_removes_the_upload() {
+        let world = Arc::new(World::default());
+        let ana = pc("ana");
+        let server = Fake::new("ana", &world);
+        setup(&server, &ana.store, "ana", "PC", vec![]).await.unwrap();
+        // Bob never set up the new format, so the message cannot go out.
+        world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into(), "bob".into()]);
+        assert!(send_image(&server, &ana.store, "ana", "r1", png(), String::new(), None).await.is_err());
+        assert!(world.files.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn other_types_and_huge_files_are_refused() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let svg = Image { mime: "image/svg+xml".into(), ..png() };
+        assert!(send_image(&ana, &desktop.store, "ana", "r1", svg, String::new(), None).await.is_err());
+        let huge = Image { bytes: vec![0; crate::chat::files::MAX_IMAGE_BYTES + 1], ..png() };
+        assert!(send_image(&ana, &desktop.store, "ana", "r1", huge, String::new(), None).await.is_err());
+        assert!(world.files.lock().unwrap().is_empty());
+    }
+}
+
+mod import {
+    use super::*;
+    use crate::chat::history;
+    use crate::chat::import::import;
+    use crate::chat::files::open_file;
+    use crate::chat::server::{OldAttachment, OldReaction, OldRow};
+    use shaiyon_crypto::{derive_shared, encrypt_bytes, encrypt_text, generate_keypair};
+    use shaiyon_keys::E2eeKeys;
+
+    fn row(id: &str, from: &str, content: String, at: &str) -> OldRow {
+        OldRow { id: id.into(), profile_id: from.into(), content, created_at: at.into(), ..Default::default() }
+    }
+
+    #[tokio::test]
+    async fn old_dms_from_every_app_are_copied_once() {
+        let world = Arc::new(World::default());
+        world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into(), "bob".into()]);
+        let (ana_key, bob_key, lost) = (generate_keypair(), generate_keypair(), generate_keypair());
+        world.old_keys.lock().unwrap().insert("bob".into(), serde_json::to_string(&bob_key.public()).unwrap());
+        let seal = |text: &str| serde_json::to_string(&encrypt_text(&derive_shared(&bob_key, &ana_key.public()).unwrap(), text)).unwrap();
+        let mut stamped = encrypt_text(&derive_shared(&ana_key, &bob_key.public()).unwrap(), "with keys");
+        stamped.spub = Some(ana_key.public());
+        stamped.tpub = Some(bob_key.public());
+        let mut reply = row("m2", "ana", serde_json::to_string(&stamped).unwrap(), "2026-01-01T00:00:02+00:00");
+        reply.reply_to_message_id = Some("m1".into());
+        reply.is_edited = Some(true);
+        reply.message_reactions = vec![OldReaction { profile_id: "bob".into(), emoji: "👍".into() }];
+        let mut photo = row("m3", "bob", "plain".into(), "2026-01-01T00:00:03.5+00:00");
+        let mut blob = serde_json::to_value(encrypt_bytes(&derive_shared(&bob_key, &ana_key.public()).unwrap(), b"png bytes")).unwrap();
+        blob["type"] = "image/png".into();
+        world.files.lock().unwrap().insert("bob/r1/a1.json".into(), serde_json::to_vec(&blob).unwrap());
+        let attachment = |url: &str| OldAttachment { file_url: url.into(), file_type: "encrypted:image/png".into(), file_name: "cat.png".into(), is_spoiler: true };
+        // The second is gone from storage: it stays behind as a note, not an error.
+        photo.message_attachments = vec![attachment("https://x.supabase.co/storage/v1/object/public/chat-attachments/bob/r1/a1.json"), attachment("bob/r1/gone.json")];
+        let unreadable = serde_json::to_string(&encrypt_text(&derive_shared(&lost, &bob_key.public()).unwrap(), "x")).unwrap();
+        world.old.lock().unwrap().insert(
+            "r1".into(),
+            vec![row("m1", "bob", seal("hi from messapp"), "2026-01-01T00:00:01+00:00"), reply, photo, row("m4", "bob", unreadable, "2026-01-01T00:00:04+00:00")],
+        );
+        let ana = pc("ana");
+        let keys = E2eeKeys { private: Some(ana_key.clone()), public: Some(ana_key.public()), legacy: vec![] };
+
+        assert!(import(&Fake::new("ana", &world), &ana.store, "ana", "r1", &keys).await.unwrap());
+
+        let page = history::page(&ana.store, "r1", None, 10).unwrap();
+        let texts: Vec<&str> = page.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["hi from messapp", "with keys", "plain", ""]);
+        assert_eq!(page[0].at, 1_767_225_601_000);
+        assert_eq!(page[1].reply_to.as_deref(), Some("m1"));
+        assert!(page[1].edited);
+        assert_eq!(page[1].reactions["👍"], ["bob"]);
+        assert_eq!(page[2].old_photos, 1);
+        assert_eq!((page[2].files[0].name.as_str(), page[2].files[0].spoiler), ("cat.png", true));
+        let (mime, bytes) = open_file(&Fake::new("ana", &world), &ana.store, "r1", "m3", 0).await.unwrap();
+        assert_eq!((mime.as_str(), bytes.as_slice()), ("image/png", b"png bytes".as_slice()));
+        // Another message cannot point at the copy.
+        assert!(open_file(&Fake::new("ana", &world), &ana.store, "r1", "m2", 0).await.is_err());
+        assert!(page[3].failed);
+
+        // Once per room: a later change on the server is not copied again.
+        world.old.lock().unwrap().get_mut("r1").unwrap().push(row("m5", "bob", "late".into(), "2026-01-01T00:00:05+00:00"));
+        assert!(!import(&Fake::new("ana", &world), &ana.store, "ana", "r1", &keys).await.unwrap());
+        assert_eq!(history::page(&ana.store, "r1", None, 10).unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn without_an_old_key_nothing_is_copied_or_marked() {
+        let world = Arc::new(World::default());
+        world.old.lock().unwrap().insert("r1".into(), vec![row("m1", "bob", "hi".into(), "2026-01-01T00:00:01+00:00")]);
+        let ana = pc("ana");
+        assert!(!import(&Fake::new("ana", &world), &ana.store, "ana", "r1", &E2eeKeys::default()).await.unwrap());
+        assert!(ana.store.get("imported", "r1").unwrap().is_none());
+    }
+}
