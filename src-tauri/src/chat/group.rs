@@ -4,7 +4,7 @@
 use super::history;
 use super::restore::NOT_SET_UP;
 use super::send::{Sent, encrypt_and_deliver, review_members};
-use super::server::{GROUP_BATCH, GroupCursor, GroupOut, GroupRow, Member, Outgoing, Server, SessionBackup};
+use super::server::{BACKUP_BATCH, GROUP_BATCH, GroupCursor, GroupOut, GroupRow, Member, Outgoing, Server, SessionBackup};
 use super::setup::{load, load_device, save};
 use super::store::ChatStore;
 use base64::Engine;
@@ -129,14 +129,7 @@ pub async fn take_key<S: Server>(server: &S, store: &ChatStore, from: &TrustedDe
     }
     let backup: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
     keep_inbound(server, store, &backup, context.room, &inbound).await?;
-    let mut changed = false;
-    for row in store.list("group_wait")? {
-        let (room, row): (String, GroupRow) = serde_json::from_slice(&row).map_err(|_| "Group waiting row is malformed")?;
-        if room == context.room && inbound_key(&row.sender_device, &row.session) == id {
-            changed |= open_row(store, &room, &row)?;
-        }
-    }
-    Ok(changed)
+    open_waiting(store, context.room, &id)
 }
 
 pub async fn members<S: Server>(server: &S, room: &str) -> Result<Vec<Member>, String> {
@@ -170,7 +163,8 @@ pub async fn sync<S: Server>(server: &S, store: &ChatStore, room: &str) -> Resul
         return Err(NOT_SET_UP.into());
     }
     let me = load_device(store)?.ok_or(NOT_SET_UP)?.public().id;
-    let mut changed = sync_system(server, store, room).await?;
+    let mut changed = restore_sessions(server, store, room).await?;
+    changed |= sync_system(server, store, room).await?;
     let mut cursor: GroupCursor = load(store, "group_cursor", room)?;
     loop {
         let rows = server.group_messages(room, &cursor).await?;
@@ -188,6 +182,55 @@ pub async fn sync<S: Server>(server: &S, store: &ChatStore, room: &str) -> Resul
             return Ok(changed);
         }
     }
+}
+
+/// Once per room: merges this user's backed-up sessions into this PC's, so a wiped or new PC
+/// reads the group's old messages. Group history is not in the DM backup.
+async fn restore_sessions<S: Server>(server: &S, store: &ChatStore, room: &str) -> Result<bool, String> {
+    if store.get("group_restored", room)?.is_some() {
+        return Ok(false);
+    }
+    let backup: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
+    let mut changed = false;
+    let mut offset = 0;
+    loop {
+        let rows = server.group_sessions(room, offset).await?;
+        for row in &rows {
+            // A row that will not open, or names another room or session, is skipped, not fatal.
+            let opened = STANDARD.decode(&row.body).ok().and_then(|b| backup.open_session(room, &row.session_id, &b).ok());
+            let Some(mut inbound) = opened.and_then(|p| InboundGroup::import(&p).ok()) else { continue };
+            if inbound.session_id() != row.session_id || inbound.owner_device() != row.owner_device {
+                continue;
+            }
+            let id = inbound_key(&row.owner_device, &row.session_id);
+            if let Some(mut old) = load_inbound(store, &id)? {
+                if old.merge(inbound).is_err() {
+                    continue;
+                }
+                inbound = old;
+            }
+            store.put("group_in", &id, inbound.save().as_bytes())?;
+            changed |= open_waiting(store, room, &id)?;
+        }
+        if rows.len() < BACKUP_BATCH {
+            break;
+        }
+        offset += rows.len();
+    }
+    store.put("group_restored", room, b"1")?;
+    Ok(changed)
+}
+
+/// Opens the rows of `room` that waited for session `id`.
+fn open_waiting(store: &ChatStore, room: &str, id: &str) -> Result<bool, String> {
+    let mut changed = false;
+    for row in store.list("group_wait")? {
+        let (r, row): (String, GroupRow) = serde_json::from_slice(&row).map_err(|_| "Group waiting row is malformed")?;
+        if r == room && inbound_key(&row.sender_device, &row.session) == id {
+            changed |= open_row(store, &r, &row)?;
+        }
+    }
+    Ok(changed)
 }
 
 async fn sync_system<S: Server>(server: &S, store: &ChatStore, room: &str) -> Result<bool, String> {

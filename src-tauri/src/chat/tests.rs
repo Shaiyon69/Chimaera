@@ -935,6 +935,32 @@ mod group {
     }
 
     #[tokio::test]
+    async fn a_wiped_pc_reads_old_group_messages_from_the_session_backup() {
+        let world = Arc::new(World::default());
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let desktop = pc("ana");
+        let code = setup(&ana, &desktop.store, "ana", "Desktop", vec![]).await.unwrap();
+        let bob = pc("bob");
+        setup(&bob_server, &bob.store, "bob", "PC", vec![]).await.unwrap();
+        world.befriend("ana", "bob");
+        let room = create(&ana, &desktop.store, "Squad", &["bob".into()]).await.unwrap();
+        send(&ana, &desktop.store, "ana", &room, text("hi")).await.unwrap();
+        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        send(&bob_server, &bob.store, "bob", &room, text("yo")).await.unwrap();
+        crate::chat::receive::sync(&ana, &desktop.store).await.unwrap();
+        crate::chat::group::sync(&ana, &desktop.store, &room).await.unwrap();
+
+        // No Olm mail reaches the wiped PC: both keys come from Ana's session backup.
+        let wiped = pc("ana");
+        crate::chat::restore::restore(&ana, &wiped.store, &shaiyon_keys::KeyVault::new(MemoryStore::default()), "ana", &code, "Wiped").await.unwrap();
+        assert!(crate::chat::group::sync(&ana, &wiped.store, &room).await.unwrap());
+        assert_eq!(shown(&wiped, &room), [("hi".into(), false, false), ("yo".into(), false, false)]);
+        // Read once: the next sync fetches no sessions and changes nothing.
+        assert!(!crate::chat::group::sync(&ana, &wiped.store, &room).await.unwrap());
+    }
+
+    #[tokio::test]
     async fn after_someone_leaves_the_next_send_starts_a_new_session() {
         let world = Arc::new(World::default());
         let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
