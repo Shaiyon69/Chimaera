@@ -13,14 +13,28 @@ import { useTranslation } from "react-i18next";
 import { Tooltip } from "react-tooltip";
 import cn from "classnames";
 
-import { useUserDetails } from "@renderer/hooks";
+import {
+  ClockIcon,
+  ColumnsIcon,
+  DownloadIcon,
+  FileZipIcon,
+} from "@primer/octicons-react";
+import { useAppSelector, useUserDetails } from "@renderer/hooks";
 import { useDmInbox } from "@renderer/pages/friends/messapp/use-dm-inbox";
 import { useUnreadPeers } from "@renderer/pages/friends/messapp/unread";
 import { routes } from "../sidebar/routes";
+import { dockDownloadState } from "./download-state";
 import "./nav-dock.scss";
 
 // Movement past this many pixels turns a press into a drag; a smaller wobble stays a click.
 const DRAG_THRESHOLD_PX = 4;
+
+const DOWNLOAD_ICONS = {
+  downloading: DownloadIcon,
+  extracting: FileZipIcon,
+  paused: ColumnsIcon,
+  queued: ClockIcon,
+};
 
 type Indicator = { top: number; height: number; tint: string } | null;
 
@@ -32,6 +46,15 @@ export function NavDock() {
   const { t: tMessapp } = useTranslation("messapp");
   const { userDetails } = useUserDetails();
   const hasUnread = useUnreadPeers().size > 0;
+  const { lastPacket, extraction } = useAppSelector((state) => state.download);
+  const downloadLibrary = useAppSelector(
+    (state) => state.library.downloadLibrary
+  );
+  const downloads = dockDownloadState(
+    downloadLibrary.flatMap((game) => game.download ?? []),
+    lastPacket,
+    extraction
+  );
 
   const dockRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -184,6 +207,33 @@ export function NavDock() {
     </button>
   );
 
+  const downloadsLabel = () => {
+    if (!downloads) return t("downloads");
+    const { kind, percent, count } = downloads;
+    if (kind === "paused" || kind === "queued")
+      return t(`dock_${kind}`, { count });
+    const status =
+      percent === null ? t("dock_preparing") : t(`dock_${kind}`, { percent });
+    return count ? t("dock_waiting", { status, count }) : status;
+  };
+
+  const downloadsBadge = () => {
+    if (!downloads) return null;
+    const { kind, percent, count } = downloads;
+    const Icon = DOWNLOAD_ICONS[kind];
+    const isLive = kind === "downloading" || kind === "extracting";
+    return (
+      <span
+        className={cn("nav-dock__status", { "nav-dock__status--live": isLive })}
+        aria-hidden="true"
+      >
+        {/* The button is already a download arrow, so only the other states need an icon. */}
+        {(kind !== "downloading" || percent === null) && <Icon size={10} />}
+        {isLive ? percent !== null && `${percent}%` : count}
+      </span>
+    );
+  };
+
   return (
     <nav
       ref={dockRef}
@@ -215,16 +265,18 @@ export function NavDock() {
         .map(({ nameKey, path, render, tint }) =>
           dockButton(
             path,
-            t(nameKey),
+            path === "/downloads" ? downloadsLabel() : t(nameKey),
             render(),
             tint,
-            path === "/friends" && hasUnread && (
-              <span
-                className="nav-dock__badge"
-                role="img"
-                aria-label={tMessapp("unread")}
-              />
-            )
+            path === "/downloads"
+              ? downloadsBadge()
+              : path === "/friends" && hasUnread && (
+                  <span
+                    className="nav-dock__badge"
+                    role="img"
+                    aria-label={tMessapp("unread")}
+                  />
+                )
           )
         )}
       <Tooltip id={tooltipId} place="right" hidden={isDragging} />
