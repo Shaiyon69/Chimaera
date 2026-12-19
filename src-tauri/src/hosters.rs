@@ -36,7 +36,6 @@ const DATANODES_LABEL: &str = "datanodes";
 /// `window.open` stays native: Cloudflare's Turnstile check fails when it is replaced.
 const DATANODES_POPUP_PREFIX: &str = "datanodes-popup-";
 const ARCHIVE_ORG_INVALID: &str = "download_error_archive_org_invalid_file_url";
-const CHROME_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const GOFILE_MIRROR: &str = "https://gofilecdn.eu.cc";
 const ROOTZ_URL: &str = "https://www.rootz.so";
 
@@ -200,7 +199,7 @@ async fn gofile(uri: &str) -> Result<String, String> {
     let url = format!("{GOFILE_MIRROR}/{}", utf8_percent_encode(&id, COMPONENT));
     let response = client(Duration::from_secs(5))?
         .get(&url)
-        .header("user-agent", CHROME_USER_AGENT)
+        .header("user-agent", USER_AGENT)
         .header("accept", "*/*")
         .header("range", "bytes=0-0")
         .send()
@@ -660,7 +659,7 @@ async fn rootz(uri: &str) -> Result<String, String> {
     let request_error = |status: u16, body: &Value| -> String {
         body["error"].as_str().map(str::to_string).unwrap_or_else(|| if status == 404 { "File not found".into() } else { format!("Request failed with status code {status}") })
     };
-    let page = http.get(&page_url).header("user-agent", CHROME_USER_AGENT).header("accept", "text/html").send().await.map_err(|e| e.to_string())?;
+    let page = http.get(&page_url).header("user-agent", USER_AGENT).header("accept", "text/html").send().await.map_err(|e| e.to_string())?;
     let status = page.status().as_u16();
     let html = page.text().await.map_err(|e| e.to_string())?;
     if status >= 400 {
@@ -670,7 +669,7 @@ async fn rootz(uri: &str) -> Result<String, String> {
     let api = format!("{ROOTZ_URL}/api/files/download-by-short?shortId={}", utf8_percent_encode(id, COMPONENT));
     let response = http
         .get(api)
-        .header("user-agent", CHROME_USER_AGENT)
+        .header("user-agent", USER_AGENT)
         .header("accept", "application/json")
         .header("referer", &page_url)
         .header("x-page-token", token)
