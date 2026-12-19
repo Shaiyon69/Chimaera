@@ -1,0 +1,124 @@
+//! Local chat state in `chat-<user id>.db`. Every value is sealed with a key kept in the
+//! OS keyring, so the file alone reads as noise. Keys and ratchet state must never be logged.
+
+use rusqlite::{Connection, OptionalExtension, params};
+use shaiyon_keys::SecretStore;
+use shaiyon_ratchet::BackupKey;
+use std::path::Path;
+use std::sync::Mutex;
+
+/// A random AES-256-GCM key. `BackupKey` is reused only for its seal with bound place;
+/// this key is never uploaded or shared with the backup.
+type LocalKey = BackupKey;
+
+pub struct ChatStore {
+    conn: Mutex<Connection>,
+    key: LocalKey,
+}
+
+fn key_name(uid: &str) -> String {
+    format!("chat-db:{uid}")
+}
+
+impl ChatStore {
+    pub fn open(path: &Path, uid: &str, secrets: &dyn SecretStore) -> Result<Self, String> {
+        Self::init(Connection::open(path).map_err(|e| e.to_string())?, uid, secrets)
+    }
+
+    fn init(conn: Connection, uid: &str, secrets: &dyn SecretStore) -> Result<Self, String> {
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS sealed (
+               kind TEXT NOT NULL,
+               key TEXT NOT NULL,
+               value BLOB NOT NULL,
+               PRIMARY KEY (kind, key)
+             );",
+        )
+        .map_err(|e| e.to_string())?;
+        let key = match secrets.get(&key_name(uid)).map_err(|e| e.to_string())? {
+            Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Chat storage key is damaged".to_string())?,
+            None => {
+                let rows: i64 = conn.query_row("SELECT COUNT(*) FROM sealed", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+                // A fresh key would orphan the rows for good; let the caller restore instead.
+                if rows > 0 {
+                    return Err("Chat storage key is missing from the keyring".into());
+                }
+                let key = LocalKey::new().map_err(|e| e.to_string())?;
+                let bytes = serde_json::to_vec(&key).map_err(|e| e.to_string())?;
+                secrets.set(&key_name(uid), &bytes).map_err(|e| e.to_string())?;
+                key
+            }
+        };
+        Ok(Self { conn: Mutex::new(conn), key })
+    }
+
+    pub fn put(&self, kind: &str, key: &str, plain: &[u8]) -> Result<(), String> {
+        let sealed = self.key.seal(kind, key, plain).map_err(|e| e.to_string())?;
+        self.conn
+            .lock()
+            .map_err(|_| "Chat storage lock poisoned")?
+            .execute("INSERT OR REPLACE INTO sealed (kind, key, value) VALUES (?1, ?2, ?3)", params![kind, key, sealed])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn get(&self, kind: &str, key: &str) -> Result<Option<Vec<u8>>, String> {
+        let sealed: Option<Vec<u8>> = self
+            .conn
+            .lock()
+            .map_err(|_| "Chat storage lock poisoned")?
+            .query_row("SELECT value FROM sealed WHERE kind = ?1 AND key = ?2", params![kind, key], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        sealed.map(|s| self.key.open(kind, key, &s).map_err(|_| format!("Chat storage row {kind}/{key} is damaged"))).transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::fake::Dir;
+    use shaiyon_keys::MemoryStore;
+
+    fn file() -> (Dir, std::path::PathBuf) {
+        let dir = Dir::new();
+        let path = dir.0.join("chat.db");
+        (dir, path)
+    }
+
+    #[test]
+    fn values_read_back_after_reopen_and_are_not_plain_on_disk() {
+        let (_dir, path) = file();
+        let secrets = MemoryStore::default();
+        ChatStore::open(&path, "u1", &secrets).unwrap().put("device", "state", b"secret ratchet").unwrap();
+        let store = ChatStore::open(&path, "u1", &secrets).unwrap();
+        assert_eq!(store.get("device", "state").unwrap().unwrap(), b"secret ratchet");
+        assert_eq!(store.get("device", "other").unwrap(), None);
+        let raw = std::fs::read(&path).unwrap();
+        assert!(!raw.windows(14).any(|w| w == b"secret ratchet"));
+    }
+
+    #[test]
+    fn moved_or_altered_rows_fail() {
+        let (_dir, path) = file();
+        let secrets = MemoryStore::default();
+        let store = ChatStore::open(&path, "u1", &secrets).unwrap();
+        store.put("contact", "a", b"alice").unwrap();
+        let conn = store.conn.lock().unwrap();
+        conn.execute("INSERT INTO sealed SELECT kind, 'b', value FROM sealed WHERE key = 'a'", []).unwrap();
+        conn.execute("UPDATE sealed SET value = CAST(value || x'00' AS BLOB) WHERE key = 'a'", []).unwrap();
+        drop(conn);
+        assert!(store.get("contact", "b").is_err());
+        assert!(store.get("contact", "a").is_err());
+    }
+
+    #[test]
+    fn a_lost_keyring_key_never_makes_a_new_one_over_old_rows() {
+        let (_dir, path) = file();
+        ChatStore::open(&path, "u1", &MemoryStore::default()).unwrap().put("device", "state", b"x").unwrap();
+        let fresh = MemoryStore::default();
+        assert!(ChatStore::open(&path, "u1", &fresh).is_err());
+        assert_eq!(fresh.get(&key_name("u1")).unwrap(), None);
+    }
+}

@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::launch::LauncherStatuses;
 use crate::store::{assert_renderer_access, Store};
 use crate::watcher::Sessions;
-use crate::{achievement_popup, achievements, artwork, big_picture, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, memcard_saves, messapp_keys, misc, notifications, optiscaler, processed_image, profile, proton, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
+use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, memcard_saves, messapp_keys, misc, notifications, optiscaler, processed_image, profile, proton, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
 use crate::data_location::DataDir;
 
 /// Changes on every launch; the renderer clears session-scoped localStorage when it does.
@@ -114,6 +114,8 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "saveMessappKey" => messapp_keys::save(arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await.map(Value::Bool),
         "loadMessappKey" => messapp_keys::load(arg_str(args, 0).unwrap_or_default()).await.map(|k| json!(k)),
         "clearMessappKey" => messapp_keys::clear(arg_str(args, 0).unwrap_or_default()).await.map(|_| Value::Null),
+        "chatStatus" => chat::status(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
+        "chatSetup" => chat::setup(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         // The compare route is another user's Hydra data, which local mode always blocks (same error as Electron).
         "getComparedUnlockedAchievements" => Err("user not logged in".into()),
         "getRetroAchievementsAchievements" => retro_achievements::get_achievements(app, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).and_then(Value::as_i64)).await,

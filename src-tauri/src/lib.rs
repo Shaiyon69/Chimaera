@@ -49,6 +49,7 @@ mod live_games;
 mod library;
 mod memcard_saves;
 mod memory_card;
+mod chat;
 mod messapp_keys;
 mod profile;
 mod save_backups;

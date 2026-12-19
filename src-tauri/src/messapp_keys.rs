@@ -6,13 +6,13 @@ use serde_json::{Value, json};
 use shaiyon_crypto::Jwk;
 use shaiyon_keys::{E2eeKeys, KeyVault, OsStore, SecretStore};
 
-const MESSAPP_URL: &str = "https://boxhdygkyopixoejztuk.supabase.co";
-const MESSAPP_PUBLISHABLE_KEY: &str = "sb_publishable_DAB7bLq6qy7r9bdWu8empA_ED55mzMa";
+pub(crate) const MESSAPP_URL: &str = "https://boxhdygkyopixoejztuk.supabase.co";
+pub(crate) const MESSAPP_PUBLISHABLE_KEY: &str = "sb_publishable_DAB7bLq6qy7r9bdWu8empA_ED55mzMa";
 /// Where Chimaera kept the private key before the shared vault; moved over on first load.
 const OLD_SERVICE: &str = "chimaera";
 
 /// The renderer is untrusted, so the user id comes from Supabase, never from the caller.
-async fn verify_session(access_token: &str) -> Result<String, String> {
+pub(crate) async fn verify_session(access_token: &str) -> Result<String, String> {
     if access_token.is_empty() {
         return Err("Missing access token".into());
     }
