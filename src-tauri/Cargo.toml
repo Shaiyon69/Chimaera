@@ -46,10 +46,9 @@ roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 # shaiyon-core is private: locally git's credential manager fetches it, CI rewrites the URL to SSH with a deploy key.
-# shortcut: branch until shaiyon-ratchet is tagged; switch all three to tag v0.5.0 before merging to main.
-shaiyon-crypto = { git = "https://github.com/Shaiyon69/shaiyon-core", branch = "feat/ratchet" }
-shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", branch = "feat/ratchet" }
-shaiyon-ratchet = { git = "https://github.com/Shaiyon69/shaiyon-core", branch = "feat/ratchet" }
+shaiyon-crypto = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
+shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
+shaiyon-ratchet = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
 chd = "0.4.0"
 flate2 = "1.1.10"
 regex = "1.13.1"
