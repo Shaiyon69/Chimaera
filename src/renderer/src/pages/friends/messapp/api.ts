@@ -374,6 +374,17 @@ export const subscribeToRoom = (
 };
 
 /** Every new Chimaera message in any of my rooms, for unread tracking. */
+const envelopeListeners = new Set<() => void>();
+
+/** New-format chat envelopes arrive on the inbox's `user:` channel. realtime-js keeps one
+ * channel per topic, so other listeners share it instead of joining it a second time. */
+export const onChatEnvelopes = (listener: () => void) => {
+  envelopeListeners.add(listener);
+  return () => {
+    envelopeListeners.delete(listener);
+  };
+};
+
 export const subscribeToInbox = (
   userId: string,
   onMessage: (message: DmMessage & { dm_room_id: string }) => void
@@ -381,6 +392,9 @@ export const subscribeToInbox = (
   const channel = messapp
     .channel(`user:${userId}`, { config: { private: true } })
     .on("broadcast", { event: "dm_activity" }, onInsert(onMessage))
+    .on("broadcast", { event: "chat_envelopes" }, () => {
+      for (const listener of envelopeListeners) listener();
+    })
     .subscribe();
 
   return () => {

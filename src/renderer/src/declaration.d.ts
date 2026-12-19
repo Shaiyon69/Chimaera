@@ -98,6 +98,62 @@ import type {
   ExtractionFailure,
 } from "@types";
 
+// The chat channels' shapes, global like the rest of window.electron.
+declare global {
+  interface ChatStatus {
+    registered: boolean;
+    deviceId: string | null;
+    needsRecovery: boolean;
+  }
+
+  interface ChatDeviceInfo {
+    id: string;
+    name: string;
+    current: boolean;
+  }
+
+  /** Mirrors shaiyon-ratchet's `Content`; Rust validates it. */
+  type ChatContent =
+    | { type: "message"; text: string; reply_to?: string; spoiler?: boolean }
+    | { type: "edit"; target: string; text: string }
+    | { type: "reaction"; target: string; emoji: string; remove?: boolean };
+
+  interface ChatMessage {
+    id: string;
+    fromUser: string;
+    /** Milliseconds since the Unix epoch. */
+    at: number;
+    text: string;
+    replyTo?: string;
+    spoiler: boolean;
+    edited: boolean;
+    /** Would not decrypt; the resend replaces it. */
+    failed: boolean;
+    /** Emoji to the users who reacted with it. */
+    reactions: Record<string, string[]>;
+    /** Absent when there are none. Keys stay in Rust. */
+    files?: ChatFileInfo[];
+    /** Images on an old-format DM that could not be copied. */
+    oldPhotos?: number;
+  }
+
+  interface ChatFileInfo {
+    name: string;
+    mime: string;
+    size: number;
+    spoiler: boolean;
+  }
+
+  interface ChatPeer {
+    /** Has the new format set up. */
+    ready: boolean;
+    verified: boolean;
+    keyChanged: boolean;
+    /** Verified before and the key changed: sending waits for a choice. */
+    blocked: boolean;
+  }
+}
+
 export interface DriveInfo {
   root: string;
   label: string;
@@ -458,6 +514,64 @@ declare global {
       accessToken: string
     ) => Promise<{ private: JsonWebKey; legacy: JsonWebKey[] } | null>;
     clearMessappKey: (accessToken: string) => Promise<void>;
+    chatStatus: (accessToken: string) => Promise<ChatStatus>;
+    /** Returns the recovery code, shown once and never stored. */
+    chatSetup: (accessToken: string, deviceName: string) => Promise<string>;
+    chatRestore: (
+      accessToken: string,
+      code: string,
+      deviceName: string
+    ) => Promise<void>;
+    /** Replaces the recovery backup; the old code stops working. */
+    chatNewRecoveryCode: (accessToken: string) => Promise<string>;
+    /** False when the user cancels the save dialog. */
+    chatSaveRecoveryCode: (code: string) => Promise<boolean>;
+    chatDevices: (accessToken: string) => Promise<ChatDeviceInfo[]>;
+    chatRemoveDevice: (accessToken: string, deviceId: string) => Promise<void>;
+    chatSend: (
+      accessToken: string,
+      roomId: string,
+      content: ChatContent
+    ) => Promise<{ messageId: string; keyChanged: boolean }>;
+    /** The IDs of the rooms whose history changed. */
+    /** Copies every old DM into this PC's local history; returns the rooms copied now. */
+    chatImportAll: (accessToken: string) => Promise<number>;
+    chatSync: (accessToken: string) => Promise<string[]>;
+    /** Up to 100 messages before `before` (ms), oldest first. */
+    chatHistory: (
+      accessToken: string,
+      roomId: string,
+      before?: number
+    ) => Promise<ChatMessage[]>;
+    chatPeerReady: (accessToken: string, peerId: string) => Promise<ChatPeer>;
+    chatSafetyNumber: (accessToken: string, peerId: string) => Promise<string>;
+    /** `number` is the one the user compared; null removes the verification. */
+    chatVerify: (
+      accessToken: string,
+      peerId: string,
+      number: string | null
+    ) => Promise<void>;
+    chatAcceptKey: (accessToken: string, peerId: string) => Promise<void>;
+    /** Rust encrypts and uploads the image; its key never comes back here. */
+    chatSendImage: (
+      accessToken: string,
+      roomId: string,
+      image: {
+        /** Base64 of the prepared image. */
+        data: string;
+        mime: string;
+        name: string;
+        caption: string;
+        replyTo?: string;
+      }
+    ) => Promise<{ messageId: string; keyChanged: boolean }>;
+    /** The decrypted file `index` of a stored message, as base64. */
+    chatFile: (
+      accessToken: string,
+      roomId: string,
+      messageId: string,
+      index: number
+    ) => Promise<{ mime: string; data: string }>;
     getGraphicsOverview: (
       games: { shop: GameShop; objectId: string }[]
     ) => Promise<

@@ -1,0 +1,85 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Button } from "@renderer/components";
+import { logger } from "@renderer/logger";
+
+import { chatToken, restoreE2ee, useE2eePhase } from "../messapp/e2ee-chat";
+import { Devices } from "./devices";
+import { LinkDevice } from "./link-device";
+import { RecoveryCodeModal } from "./recovery-code-modal";
+import "./security.scss";
+
+/** Settings > Privacy: the devices that read your chats, and the recovery code. */
+export function ChatPrivacy() {
+  const { t } = useTranslation("chat_security");
+  const phase = useE2eePhase();
+  const [devices, setDevices] = useState<ChatDeviceInfo[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [makingCode, setMakingCode] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setDevices(await window.electron.chatDevices(await chatToken()));
+      setFailed(false);
+    } catch (err) {
+      logger.error("Failed to load chat devices", err);
+      setFailed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (phase === "ready") void load();
+  }, [phase, load]);
+
+  if (phase === "off") return null;
+
+  if (phase === "recover") {
+    return (
+      <section className="settings-profile-data__section chat-security">
+        <LinkDevice onRecover={restoreE2ee} />
+      </section>
+    );
+  }
+
+  const remove = async (id: string) => {
+    try {
+      await window.electron.chatRemoveDevice(await chatToken(), id);
+    } catch (err) {
+      logger.error("Failed to remove chat device", err);
+      setFailed(true);
+    }
+    await load();
+  };
+
+  return (
+    <>
+      <section className="settings-profile-data__section chat-security">
+        <Devices devices={devices} onRemove={(id) => void remove(id)} />
+        {failed && (
+          <p className="chat-security__text" role="alert">
+            {t("load_failed")}
+          </p>
+        )}
+      </section>
+
+      <section className="settings-profile-data__section">
+        <h3>{t("recovery_code")}</h3>
+        <p>{t("new_code_description")}</p>
+        <div>
+          <Button
+            theme="outline"
+            disabled={phase !== "ready"}
+            onClick={() => setMakingCode(true)}
+          >
+            {t("new_code")}
+          </Button>
+        </div>
+        <RecoveryCodeModal
+          visible={makingCode}
+          onClose={() => setMakingCode(false)}
+        />
+      </section>
+    </>
+  );
+}

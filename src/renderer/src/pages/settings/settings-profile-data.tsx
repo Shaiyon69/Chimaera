@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Avatar, Button, TextField } from "@renderer/components";
 import { useToast, useUserDetails } from "@renderer/hooks";
+import { ChatPrivacy } from "@renderer/pages/friends/security/chat-privacy";
 
 import "./settings-profile-data.scss";
 
@@ -121,6 +122,8 @@ export function SettingsProfileData() {
           </Button>
         </div>
       </section>
+
+      <ChatPrivacy />
 
       <section className="settings-profile-data__section">
         <h3>{t("profile_data_playtime")}</h3>

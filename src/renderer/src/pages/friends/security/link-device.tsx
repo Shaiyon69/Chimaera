@@ -8,16 +8,12 @@ const isCompleteCode = (input: string) =>
   /^[0-9A-TV-Z]{32}$/i.test(input.replace(/[\s-]/g, ""));
 
 interface LinkDeviceProps {
-  /** The numbers an existing device shows too. */
-  matchCode: string[];
   onRecover: (code: string) => Promise<void>;
 }
 
-/** A signed-in device that can't read messages yet: approve it elsewhere, or use the code. */
-export function LinkDevice({
-  matchCode,
-  onRecover,
-}: Readonly<LinkDeviceProps>) {
+/** A signed-in device that can't read messages yet: unlock it with the recovery code. */
+// Approving from another device comes back in milestone 4 (link_approve_* strings kept).
+export function LinkDevice({ onRecover }: Readonly<LinkDeviceProps>) {
   const { t } = useTranslation("chat_security");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -33,8 +29,10 @@ export function LinkDevice({
     setError(null);
     try {
       await onRecover(code);
-    } catch {
-      setError(t("code_wrong"));
+    } catch (err) {
+      setError(
+        String(err).includes("WRONG_CODE") ? t("code_wrong") : String(err)
+      );
     } finally {
       setBusy(false);
     }
@@ -46,19 +44,6 @@ export function LinkDevice({
         <h2>{t("link_title")}</h2>
         <p>{t("link_description")}</p>
       </div>
-
-      <section className="chat-security__section">
-        <h3>{t("link_approve_title")}</h3>
-        <p className="chat-security__text">{t("link_approve_description")}</p>
-        <div className="chat-security__match">
-          {matchCode.map((number, index) => (
-            <span key={`${index}-${number}`}>{number}</span>
-          ))}
-        </div>
-        <p className="chat-security__text" role="status">
-          {t("link_waiting")}
-        </p>
-      </section>
 
       <form className="chat-security__section" onSubmit={submit}>
         <h3>{t("link_code_title")}</h3>

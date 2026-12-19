@@ -25,8 +25,9 @@ interface MessageToolbarProps {
   onReact: (emoji: string) => void;
   onCopy: () => void;
   onEdit: () => void;
-  onHide: () => void;
-  onUnsend: () => void;
+  /** Left out where hiding or unsending is not supported yet (the new chat format). */
+  onHide?: () => void;
+  onUnsend?: () => void;
 }
 
 // Outside the component: an inline ref would take the focus again on every render.
@@ -143,13 +144,14 @@ export function MessageToolbar({
           {
             label: t("hide_message"),
             icon: <EyeClosedIcon size={16} />,
-            onClick: onHide,
+            show: Boolean(onHide),
+            onClick: () => onHide?.(),
           },
           {
             label: t("unsend"),
             icon: <TrashIcon size={16} />,
-            show: mine,
-            onClick: onUnsend,
+            show: mine && Boolean(onUnsend),
+            onClick: () => onUnsend?.(),
           },
         ]}
       >

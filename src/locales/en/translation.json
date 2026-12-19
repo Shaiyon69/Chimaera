@@ -2852,6 +2852,8 @@
     "message_placeholder": "Write a message",
     "send": "Send",
     "unreadable": "Message can't be decrypted on this device",
+    "old_photos_one": "A photo from before couldn't be copied here, open it in MessApp",
+    "old_photos_other": "{{count}} photos from before couldn't be copied here, open them in MessApp",
     "unlocking": "Unlocking...",
     "no_results": "No one found with that name",
     "loading_messages": "Loading messages...",
@@ -2928,10 +2930,11 @@
     "online": "Online",
     "playing_time": "Playing {{game}} · {{time}}",
     "signed_out": "Not signed in",
-    "signed_out_hint": "Sign in with your Messapp account from the profile button above Home.",
+    "signed_out_hint": "Sign in with your Messapp account from the profile button at the top right, next to Settings.",
     "playing_now": "Playing now",
     "offline": "Offline",
-    "e2ee_badge": "End-to-end encrypted"
+    "e2ee_badge": "End-to-end encrypted",
+    "verify_encryption": "Verify encryption"
   },
   "whats_new": {
     "title": "What's new in v{{version}}",
@@ -3060,7 +3063,7 @@
     "recovery_stored": "I saved the code somewhere safe",
     "continue": "Continue",
     "link_title": "Unlock messages on this device",
-    "link_description": "You're signed in, but this device can't read your messages yet. Choose one of the two ways below.",
+    "link_description": "You're signed in, but this device can't read your messages yet. Enter your recovery code to unlock them.",
     "link_approve_title": "Approve from another device",
     "link_approve_description": "Open Chimaera on a device you already use. Approve this one if it shows the same numbers.",
     "link_waiting": "Waiting for approval...",
@@ -3091,12 +3094,22 @@
     "verify": "Numbers match",
     "unverify": "Remove verification",
     "verified": "You verified {{name}}",
-    "key_changed_title": "{{name}}'s safety number changed",
-    "key_changed_description": "This happens when someone sets up their account's encryption again. Compare the new number to be sure it's them.",
+    "key_changed_line": "{{name}}'s safety number changed.",
     "key_blocked_title": "Sending is paused: {{name}}'s safety number changed",
     "key_blocked_description": "You verified {{name}} before, and the number is different now. Compare it again before you send anything.",
     "compare": "Compare number",
-    "dismiss": "Dismiss",
-    "send_anyway": "Send without checking"
+    "ok": "OK",
+    "accept_key": "Accept new number",
+    "backup_title": "Back up your chats",
+    "backup_description": "Save a recovery code so you can read your chats on a new PC.",
+    "backup_action": "Get recovery code",
+    "unlock_banner_title": "Unlock your chats on this PC",
+    "unlock_banner_description": "Enter your recovery code to read your messages here.",
+    "unlock_banner_action": "Enter recovery code",
+    "not_now": "Not now",
+    "code_making": "Making your recovery code...",
+    "code_failed": "Couldn't make a recovery code. Check your connection and try again.",
+    "load_failed": "Couldn't load your devices. Check your connection and try again.",
+    "peer_not_ready": "{{name}} hasn't turned on the new chat format yet. Messages can start once they do."
   }
 }

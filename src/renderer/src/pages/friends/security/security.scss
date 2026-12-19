@@ -6,49 +6,6 @@
   flex-direction: column;
   min-height: 0;
 
-  // Dev-only bar; goes away with security-preview.tsx.
-  &__preview {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    padding-bottom: calc(globals.$spacing-unit * 1.5);
-    border-bottom: 0.5px solid var(--line);
-
-    button {
-      display: flex;
-      align-items: center;
-      min-height: 28px;
-      padding: 0 10px;
-      border: 0;
-      border-radius: 999px;
-      background: transparent;
-      color: var(--muted);
-      cursor: pointer;
-      font: inherit;
-      font-size: globals.$small-font-size;
-
-      &:hover {
-        background-color: var(--fill);
-      }
-
-      &[aria-pressed="true"] {
-        background-color: var(--fill-hover);
-        color: var(--text);
-        font-weight: 600;
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
-      }
-
-      &:last-child {
-        margin-left: auto;
-      }
-    }
-  }
-
   &__scroll {
     flex: 1;
     min-height: 0;
@@ -212,6 +169,51 @@
       > svg {
         color: var(--warn);
       }
+    }
+  }
+
+  // Sits on top of the chat column; gold key marks the one thing to do.
+  &__banner {
+    display: flex;
+    align-items: center;
+    gap: calc(globals.$spacing-unit * 1.5);
+    margin-bottom: calc(globals.$spacing-unit * 2);
+    padding: calc(globals.$spacing-unit * 1.5) calc(globals.$spacing-unit * 2);
+    border-radius: var(--radius);
+    background-color: var(--fill);
+    box-shadow: var(--rim);
+
+    > svg {
+      flex-shrink: 0;
+      color: #e8c77d;
+    }
+  }
+
+  &__banner-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+  }
+
+  &__banner-close {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--muted);
+
+    &:hover,
+    &:focus-visible {
+      background-color: #2a2a2a;
+      color: #e0e0e0;
     }
   }
 }

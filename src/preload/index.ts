@@ -881,6 +881,45 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("loadMessappKey", accessToken),
   clearMessappKey: (accessToken: string) =>
     ipcRenderer.invoke("clearMessappKey", accessToken),
+  /* Chat encryption (new format): Rust holds every key; only plain text crosses. */
+  chatStatus: (accessToken: string) =>
+    ipcRenderer.invoke("chatStatus", accessToken),
+  chatSetup: (accessToken: string, deviceName: string) =>
+    ipcRenderer.invoke("chatSetup", accessToken, deviceName),
+  chatRestore: (accessToken: string, code: string, deviceName: string) =>
+    ipcRenderer.invoke("chatRestore", accessToken, code, deviceName),
+  chatNewRecoveryCode: (accessToken: string) =>
+    ipcRenderer.invoke("chatNewRecoveryCode", accessToken),
+  chatSaveRecoveryCode: (code: string) =>
+    ipcRenderer.invoke("chatSaveRecoveryCode", code),
+  chatDevices: (accessToken: string) =>
+    ipcRenderer.invoke("chatDevices", accessToken),
+  chatRemoveDevice: (accessToken: string, deviceId: string) =>
+    ipcRenderer.invoke("chatRemoveDevice", accessToken, deviceId),
+  chatSend: (accessToken: string, roomId: string, content: unknown) =>
+    ipcRenderer.invoke("chatSend", accessToken, roomId, content),
+  chatImportAll: (accessToken: string) =>
+    ipcRenderer.invoke("chatImportAll", accessToken),
+  chatSync: (accessToken: string) =>
+    ipcRenderer.invoke("chatSync", accessToken),
+  chatHistory: (accessToken: string, roomId: string, before?: number) =>
+    ipcRenderer.invoke("chatHistory", accessToken, roomId, before),
+  chatPeerReady: (accessToken: string, peerId: string) =>
+    ipcRenderer.invoke("chatPeerReady", accessToken, peerId),
+  chatSafetyNumber: (accessToken: string, peerId: string) =>
+    ipcRenderer.invoke("chatSafetyNumber", accessToken, peerId),
+  chatVerify: (accessToken: string, peerId: string, number: string | null) =>
+    ipcRenderer.invoke("chatVerify", accessToken, peerId, number),
+  chatAcceptKey: (accessToken: string, peerId: string) =>
+    ipcRenderer.invoke("chatAcceptKey", accessToken, peerId),
+  chatSendImage: (accessToken: string, roomId: string, image: unknown) =>
+    ipcRenderer.invoke("chatSendImage", accessToken, roomId, image),
+  chatFile: (
+    accessToken: string,
+    roomId: string,
+    messageId: string,
+    index: number
+  ) => ipcRenderer.invoke("chatFile", accessToken, roomId, messageId, index),
   getGraphicsOverview: (games: { shop: GameShop; objectId: string }[]) =>
     ipcRenderer.invoke("getGraphicsOverview", games),
   getGameUpscalers: (shop: GameShop, objectId: string) =>

@@ -18,6 +18,8 @@ import {
   XIcon,
   LockIcon,
   PaperAirplaneIcon,
+  ShieldCheckIcon,
+  InfoIcon,
 } from "@primer/octicons-react";
 import { tintFor } from "../library/library-game-row";
 
@@ -25,6 +27,7 @@ import {
   Avatar,
   Button,
   ConfirmationModal,
+  Modal,
   TextField,
 } from "@renderer/components";
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
@@ -34,6 +37,7 @@ import {
   deleteMessage,
   fetchMessageById,
   fetchMessages,
+  onChatEnvelopes,
   openDm,
   removeFriendship,
   sendMessage,
@@ -70,8 +74,25 @@ import {
   groupReactions,
   nextReaction,
   withReaction,
-  type MessageReaction,
 } from "./messapp/reactions-core";
+import {
+  E2EE_FLAG,
+  chatToken,
+  restoreE2ee,
+  startE2ee,
+  useE2eePhase,
+} from "./messapp/e2ee-chat";
+import {
+  fileIndex,
+  mergeLines,
+  toBase64,
+  toChatLine,
+  type ChatLine,
+} from "./messapp/e2ee-lines";
+import { KeyNotice } from "./security/key-notice";
+import { LinkDevice } from "./security/link-device";
+import { SafetyNumber } from "./security/safety-number";
+import "./security/security.scss";
 import { MessageToolbar } from "./message-toolbar";
 import { SpoilerImage } from "./spoiler-image";
 
@@ -97,19 +118,6 @@ const UNLOCK_ERROR_KEYS = {
   network: "network_error",
   unknown: "action_failed",
 } as const;
-
-interface ChatLine {
-  id: string;
-  mine: boolean;
-  text: string | null;
-  createdAt: string;
-  attachments: MessageAttachment[];
-  replyToId: string | null;
-  edited: boolean;
-  reactions: MessageReaction[];
-  /** Set only on text sent from here that the server hasn't confirmed. */
-  status?: "sending" | "failed";
-}
 
 /** What the composer is attached to, if anything. */
 interface Composing {
@@ -189,6 +197,7 @@ export function ChatPanel({
   onActivity,
 }: Readonly<ChatPanelProps>) {
   const { t } = useTranslation("messapp");
+  const { t: ts } = useTranslation("chat_security");
   const playtime = playtimeLabel(presence.playing?.startedAt, useMinuteClock());
   const [lines, setLines] = useState<ChatLine[]>([]);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -204,6 +213,34 @@ export function ChatPanel({
   const [peerTyping, setPeerTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // The new format takes over once both people have a device, and stays (spec decision 10):
+  // a server that hides the friend's devices then locks the composer instead of downgrading.
+  // The new format reads and sends through Rust, which holds every key.
+  const e2eeKey = `${E2EE_FLAG}:${peer.id}`;
+  const phase = useE2eePhase();
+  const [e2ee, setE2ee] = useState(() => localStorage.getItem(e2eeKey) === "1");
+  useEffect(() => {
+    if (phase !== "ready" || e2ee) return;
+    let cancelled = false;
+    (async () => {
+      const state = await window.electron.chatPeerReady(
+        await chatToken(),
+        peer.id
+      );
+      if (cancelled || !state.ready) return;
+      localStorage.setItem(e2eeKey, "1");
+      setE2ee(true);
+    })().catch((err) =>
+      logger.error("Failed to check the friend's devices", err)
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, e2ee, e2eeKey, peer.id]);
+  const e2eeReady = e2ee && phase === "ready";
+  const [peerState, setPeerState] = useState<ChatPeer | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [composing, setComposing] = useState<Composing | null>(null);
   const [confirming, setConfirming] = useState<{
     action: "hide" | "unsend";
@@ -310,11 +347,43 @@ export function ChatPanel({
   );
 
   const loadImage = useCallback(
-    (attachment: MessageAttachment, mine: boolean) =>
-      keyring
+    async (attachment: MessageAttachment, mine: boolean) => {
+      if (e2ee) {
+        if (!roomId) return null;
+        // Rust downloads and decrypts; only the plain image crosses over.
+        const file = await window.electron.chatFile(
+          await chatToken(),
+          roomId,
+          attachment.message_id,
+          fileIndex(attachment)
+        );
+        const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+        return URL.createObjectURL(new Blob([bytes], { type: file.mime }));
+      }
+      return keyring
         ? loadAttachmentImage(attachment, keyring, mine, peerKey)
-        : Promise.resolve(null),
-    [keyring, peerKey]
+        : null;
+    },
+    [e2ee, roomId, keyring, peerKey]
+  );
+
+  const loadPeer = useCallback(async () => {
+    setPeerState(
+      await window.electron.chatPeerReady(await chatToken(), peer.id)
+    );
+  }, [peer.id]);
+
+  const loadLatest = useCallback(
+    async (room: string) => {
+      const page = await window.electron.chatHistory(await chatToken(), room);
+      setLines((current) =>
+        mergeLines(
+          current,
+          page.map((m) => toChatLine(m, userId))
+        )
+      );
+    },
+    [userId]
   );
 
   const clearPending = useCallback(() => {
@@ -327,7 +396,7 @@ export function ChatPanel({
   useEffect(() => clearPending, [clearPending]);
 
   useEffect(() => {
-    if (!keyring) return;
+    if (e2ee ? !e2eeReady : !keyring) return;
 
     let cancelled = false;
     let unsubscribe = () => {};
@@ -341,17 +410,33 @@ export function ChatPanel({
     (async () => {
       try {
         const room = await openDm(peer.id);
-        const rows = await fetchMessages(room);
-        const history = await toLines(rows);
+        let history: ChatLine[];
+        let full: boolean;
+        if (e2ee) {
+          await window.electron.chatSync(await chatToken());
+          await loadPeer();
+          const page = await window.electron.chatHistory(
+            await chatToken(),
+            room
+          );
+          history = page.map((m) => toChatLine(m, userId));
+          full = page.length === MESSAGE_PAGE_SIZE;
+        } else {
+          const rows = await fetchMessages(room);
+          history = await toLines(rows);
+          full = rows.length === MESSAGE_PAGE_SIZE;
+        }
         if (cancelled) return;
 
         setRoomId(room);
         setLines(history);
-        setHasOlder(rows.length === MESSAGE_PAGE_SIZE);
+        setHasOlder(full);
 
+        // The new format's messages come through chatSync; the room still carries typing.
         const channel = subscribeToRoom(
           room,
           async (message) => {
+            if (e2ee) return;
             const attachments = await fetchAttachments([message.id]).catch(
               () => []
             );
@@ -393,7 +478,7 @@ export function ChatPanel({
           },
           async (id, deleted) => {
             // Also fires for rows from Messapp, which this chat doesn't list.
-            if (cancelled || !lineIdsRef.current.has(id)) return;
+            if (cancelled || e2ee || !lineIdsRef.current.has(id)) return;
 
             if (deleted) {
               dropLine(id);
@@ -438,8 +523,12 @@ export function ChatPanel({
       unsubscribe();
     };
   }, [
+    e2ee,
+    e2eeReady,
     keyring,
     peer.id,
+    userId,
+    loadPeer,
     toLine,
     toLines,
     appendLine,
@@ -449,6 +538,38 @@ export function ChatPanel({
     t,
     reloadKey,
   ]);
+
+  // New envelopes come through the inbox's channel; focus catches anything it missed.
+  useEffect(() => {
+    if (!e2eeReady || !roomId) return;
+    const sync = () => {
+      void (async () => {
+        const changed = await window.electron.chatSync(await chatToken());
+        if (!changed.includes(roomId)) return;
+        await loadLatest(roomId);
+        setPeerTyping(false);
+        onActivity?.();
+      })().catch((err) => logger.error("Chat sync failed", err));
+    };
+    const stop = onChatEnvelopes(sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      stop();
+      window.removeEventListener("focus", sync);
+    };
+  }, [e2eeReady, roomId, loadLatest, onActivity]);
+
+  useEffect(() => {
+    // No number until they have an account key; the dialog says so instead.
+    if (!verifying || !peerState?.ready) return;
+    (async () =>
+      setSafetyNumber(
+        await window.electron.chatSafetyNumber(await chatToken(), peer.id)
+      ))().catch((err) => {
+      logger.error("Failed to load safety number", err);
+      setError(t("action_failed"));
+    });
+  }, [verifying, peerState?.ready, peer.id, t]);
 
   const visibleLines = useMemo(
     () =>
@@ -475,7 +596,7 @@ export function ChatPanel({
 
   // Images finish loading, and bars open above the composer, after the jump to the
   // newest message, so follow every size change until the user scrolls up.
-  const unlocked = keyring !== null;
+  const unlocked = e2ee ? e2eeReady : keyring !== null;
   useEffect(() => {
     const el = messagesRef.current;
     if (!el || !linesRef.current) return;
@@ -503,15 +624,28 @@ export function ChatPanel({
     setLoadingOlder(true);
     setError(null);
     try {
-      const rows = await fetchMessages(roomId, lines[0].createdAt);
-      const older = await toLines(rows);
+      let older: ChatLine[];
+      let full: boolean;
+      if (e2ee) {
+        const page = await window.electron.chatHistory(
+          await chatToken(),
+          roomId,
+          Date.parse(lines[0].createdAt)
+        );
+        older = page.map((m) => toChatLine(m, userId));
+        full = page.length === MESSAGE_PAGE_SIZE;
+      } else {
+        const rows = await fetchMessages(roomId, lines[0].createdAt);
+        older = await toLines(rows);
+        full = rows.length === MESSAGE_PAGE_SIZE;
+      }
 
       prependFromRef.current = messagesRef.current?.scrollHeight ?? null;
       setLines((current) => {
         const seen = new Set(current.map((l) => l.id));
         return [...older.filter((l) => !seen.has(l.id)), ...current];
       });
-      setHasOlder(rows.length === MESSAGE_PAGE_SIZE);
+      setHasOlder(full);
     } catch (err) {
       setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
     } finally {
@@ -530,7 +664,7 @@ export function ChatPanel({
   };
 
   // Checked first so nobody unlocks a chat that can't be read, and the friend is named either way.
-  if (!peerKey) {
+  if (!e2ee && !peerKey) {
     return (
       <div className="friends__thread">
         <h3 className="friends__title">{shownName(peer)}</h3>
@@ -538,7 +672,64 @@ export function ChatPanel({
       </div>
     );
   }
-  if (!keyring) return <UnlockForm onUnlock={onUnlock} />;
+  if (!e2ee && !keyring) return <UnlockForm onUnlock={onUnlock} />;
+
+  // The old format seals in the renderer with the unlocked keyring.
+  const sealText = async (text: string) => {
+    if (!keyring || !peerKey) throw new Error("Chat is locked");
+    return encryptDm(keyring, peerKey, text);
+  };
+
+  // Every send in the new format; a verified friend's new key pauses it until the notice is answered.
+  const sendE2ee = async (
+    send: (
+      token: string,
+      room: string
+    ) => Promise<{ messageId: string; keyChanged: boolean }>
+  ) => {
+    if (!roomId) throw new Error("No room");
+    try {
+      const sent = await send(await chatToken(), roomId);
+      if (sent.keyChanged) await loadPeer();
+      return sent;
+    } catch (err) {
+      if (String(err).includes("KEY_CHANGED")) {
+        await loadPeer().catch(() => {});
+      }
+      throw err;
+    }
+  };
+
+  const acceptKey = async () => {
+    try {
+      await window.electron.chatAcceptKey(await chatToken(), peer.id);
+      await loadPeer();
+    } catch (err) {
+      logger.error("Failed to accept key", err);
+      setError(t("action_failed"));
+    }
+  };
+
+  const setVerified = async (verified: boolean) => {
+    try {
+      await window.electron.chatVerify(
+        await chatToken(),
+        peer.id,
+        verified ? safetyNumber : null
+      );
+    } catch (err) {
+      // The key changed while the number was on screen: show the new one.
+      logger.error("Failed to verify", err);
+      setError(t("action_failed"));
+      setSafetyNumber(
+        await window.electron.chatSafetyNumber(await chatToken(), peer.id)
+      );
+    }
+    await loadPeer();
+  };
+
+  const composerLocked =
+    e2ee && (!peerState?.ready || Boolean(peerState?.blocked));
 
   // One path for the picker, paste and drop; prepareImage rejects anything unsupported.
   const attachFile = async (file: File) => {
@@ -599,7 +790,17 @@ export function ChatPanel({
     setSending(true);
     setError(null);
     try {
-      await updateMessage(line.id, await encryptDm(keyring, peerKey, text));
+      if (e2ee) {
+        await sendE2ee((token, room) =>
+          window.electron.chatSend(token, room, {
+            type: "edit",
+            target: line.id,
+            text,
+          })
+        );
+      } else {
+        await updateMessage(line.id, await sealText(text));
+      }
       patchLine(line.id, { text, edited: true });
       stopComposing();
       onActivity?.();
@@ -615,7 +816,25 @@ export function ChatPanel({
     const next = nextReaction(line.reactions, userId, emoji);
     setError(null);
     try {
-      await setReaction(userId, line.id, next);
+      if (e2ee) {
+        // One reaction each, as in the old format: take the old one back first.
+        const current = line.reactions.find(
+          (r) => r.profile_id === userId
+        )?.emoji;
+        const send = (emoji: string, remove: boolean) =>
+          sendE2ee((token, room) =>
+            window.electron.chatSend(token, room, {
+              type: "reaction",
+              target: line.id,
+              emoji,
+              remove,
+            })
+          );
+        if (current && current !== next) await send(current, true);
+        if (next) await send(next, false);
+      } else {
+        await setReaction(userId, line.id, next);
+      }
       setLines((current) =>
         current.map((l) =>
           l.id === line.id
@@ -699,10 +918,32 @@ export function ChatPanel({
     replyToId: string | null
   ) => {
     try {
+      if (e2ee) {
+        const sent = await sendE2ee((token, to) =>
+          window.electron.chatSend(token, to, {
+            type: "message",
+            text,
+            reply_to: replyToId ?? undefined,
+          })
+        );
+        setLines((current) =>
+          current.map((l) =>
+            l.id === tempId
+              ? { ...l, id: sent.messageId, status: undefined }
+              : l
+          )
+        );
+        onActivity?.();
+        // Sent already; the reload only swaps in the stored copy.
+        loadLatest(room).catch((err) =>
+          logger.error("Failed to reload chat", err)
+        );
+        return;
+      }
       const row = await sendMessage(
         userId,
         room,
-        await encryptDm(keyring, peerKey, text),
+        await sealText(text),
         false,
         replyToId
       );
@@ -762,16 +1003,31 @@ export function ChatPanel({
     setError(null);
 
     try {
-      const { message, attachment } = await sendImageMessage({
-        userId,
-        roomId,
-        keyring,
-        peerKey,
-        image: pending.image,
-        caption: text,
-        replyToId,
-      });
-      appendLine(await toLine(message, [attachment]));
+      if (e2ee) {
+        const { image } = pending;
+        await sendE2ee((token, room) =>
+          window.electron.chatSendImage(token, room, {
+            data: toBase64(image.bytes),
+            mime: image.type,
+            name: image.name,
+            caption: text,
+            replyTo: replyToId ?? undefined,
+          })
+        );
+        await loadLatest(roomId);
+      } else {
+        if (!keyring || !peerKey) throw new Error("Chat is locked");
+        const { message, attachment } = await sendImageMessage({
+          userId,
+          roomId,
+          keyring,
+          peerKey,
+          image: pending.image,
+          caption: text,
+          replyToId,
+        });
+        appendLine(await toLine(message, [attachment]));
+      }
       onActivity?.();
       clearPending();
       setDraft("");
@@ -808,6 +1064,145 @@ export function ChatPanel({
     });
   };
 
+  const header = (
+    <header className="friends__header">
+      <span className="friends__avatar">
+        {peer.avatar_url ? (
+          <Avatar size={52} src={peer.avatar_url} alt="" />
+        ) : (
+          <span
+            className="friends__letter friends__letter--large"
+            style={{
+              background: tintFor(shownName(peer))[0],
+              color: tintFor(shownName(peer))[1],
+            }}
+          >
+            {shownName(peer).trim().charAt(0).toUpperCase()}
+          </span>
+        )}
+        {presence.online && (
+          <span className="friends__online" title={t("online")} />
+        )}
+      </span>
+      <div className="friends__header-main">
+        <h3 className="friends__title">{shownName(peer)}</h3>
+        {presence.playing ? (
+          <button
+            type="button"
+            className="friends__playing"
+            onClick={() =>
+              navigate(
+                `/game/${presence.playing?.shop}/${presence.playing?.objectId}`
+              )
+            }
+          >
+            {presence.playing.iconUrl && (
+              <img
+                src={iconImage(presence.playing.iconUrl, 16)}
+                alt=""
+                width={16}
+              />
+            )}
+            <span>
+              {playtime
+                ? t("playing_time", {
+                    game: presence.playing.title,
+                    time: playtime,
+                  })
+                : t("playing", { game: presence.playing.title })}
+            </span>
+          </button>
+        ) : (
+          peer.status_text && (
+            <span className="friends__status">{peer.status_text}</span>
+          )
+        )}
+      </div>
+
+      <span
+        className="friends__e2ee"
+        role="img"
+        aria-label={t("e2ee_badge")}
+        title={t("e2ee_badge")}
+      >
+        <LockIcon size={14} />
+      </span>
+
+      <DropdownMenu
+        align="end"
+        items={[
+          {
+            label: t("verify_encryption"),
+            icon: <ShieldCheckIcon size={16} />,
+            show: e2eeReady,
+            onClick: () => setVerifying(true),
+          },
+          {
+            label: t("remove_friend_title"),
+            icon: <PersonIcon size={16} />,
+            onClick: () => setConfirmingRemove(true),
+          },
+        ]}
+      >
+        <button
+          type="button"
+          className="friends__menu"
+          aria-label={t("more_actions")}
+        >
+          <KebabHorizontalIcon size={16} />
+        </button>
+      </DropdownMenu>
+    </header>
+  );
+  const removeModal = (
+    <ConfirmationModal
+      visible={confirmingRemove}
+      title={t("remove_friend_title")}
+      descriptionText={t("remove_friend_confirm", { name: peer.username })}
+      onClose={() => setConfirmingRemove(false)}
+      onConfirm={removeFriend}
+      cancelButtonLabel={t("cancel")}
+      confirmButtonLabel={t("remove")}
+      confirmButtonTheme="danger"
+    />
+  );
+
+  if (e2ee && phase !== "ready") {
+    let step: React.ReactNode;
+    if (phase === "recover") {
+      step = <LinkDevice onRecover={restoreE2ee} />;
+    } else if (phase === "error") {
+      step = (
+        <div className="friends__hint" role="alert">
+          <p>{t("action_failed")}</p>
+          <Button theme="outline" onClick={() => void startE2ee()}>
+            {t("retry")}
+          </Button>
+        </div>
+      );
+    } else if (!error) {
+      step = (
+        <p className="friends__hint" role="status">
+          {t("loading_messages")}
+        </p>
+      );
+    }
+    return (
+      <div className="friends__thread">
+        {header}
+        <div className="chat-security">
+          <div className="chat-security__scroll">{step}</div>
+          {error && (
+            <p className="friends__error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        {removeModal}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`friends__thread ${dragging ? "friends__thread--dragging" : ""}`}
@@ -830,84 +1225,7 @@ export function ChatPanel({
         if (roomId && file) void attachFile(file);
       }}
     >
-      <header className="friends__header">
-        <span className="friends__avatar">
-          {peer.avatar_url ? (
-            <Avatar size={52} src={peer.avatar_url} alt="" />
-          ) : (
-            <span
-              className="friends__letter friends__letter--large"
-              style={{
-                background: tintFor(shownName(peer))[0],
-                color: tintFor(shownName(peer))[1],
-              }}
-            >
-              {shownName(peer).trim().charAt(0).toUpperCase()}
-            </span>
-          )}
-          {presence.online && (
-            <span className="friends__online" title={t("online")} />
-          )}
-        </span>
-        <div className="friends__header-main">
-          <h3 className="friends__title">{shownName(peer)}</h3>
-          {presence.playing ? (
-            <button
-              type="button"
-              className="friends__playing"
-              onClick={() =>
-                navigate(
-                  `/game/${presence.playing?.shop}/${presence.playing?.objectId}`
-                )
-              }
-            >
-              {presence.playing.iconUrl && (
-                <img
-                  src={iconImage(presence.playing.iconUrl, 16)}
-                  alt=""
-                  width={16}
-                />
-              )}
-              <span>
-                {playtime
-                  ? t("playing_time", {
-                      game: presence.playing.title,
-                      time: playtime,
-                    })
-                  : t("playing", { game: presence.playing.title })}
-              </span>
-            </button>
-          ) : (
-            peer.status_text && (
-              <span className="friends__status">{peer.status_text}</span>
-            )
-          )}
-        </div>
-
-        <span className="friends__e2ee">
-          <LockIcon size={12} />
-          {t("e2ee_badge")}
-        </span>
-
-        <DropdownMenu
-          align="end"
-          items={[
-            {
-              label: t("remove_friend_title"),
-              icon: <PersonIcon size={16} />,
-              onClick: () => setConfirmingRemove(true),
-            },
-          ]}
-        >
-          <button
-            type="button"
-            className="friends__menu"
-            aria-label={t("more_actions")}
-          >
-            <KebabHorizontalIcon size={16} />
-          </button>
-        </DropdownMenu>
-      </header>
+      {header}
 
       {dragging && (
         <div className="friends__drop" aria-hidden="true">
@@ -958,6 +1276,11 @@ export function ChatPanel({
                 <span key={index} className="skeleton" />
               ))}
             </div>
+          )}
+          {e2ee && peerState && !peerState.ready && (
+            <p className="friends__empty">
+              {ts("peer_not_ready", { name: shownName(peer) })}
+            </p>
           )}
           {!loading && !error && visibleLines.length === 0 && (
             <p className="friends__empty">
@@ -1021,6 +1344,11 @@ export function ChatPanel({
                           {t("unreadable")}
                         </span>
                       )}
+                      {line.oldPhotos ? (
+                        <span className="friends__bubble-unreadable">
+                          {t("old_photos", { count: line.oldPhotos })}
+                        </span>
+                      ) : null}
                     </div>
                   ) : (
                     images
@@ -1040,7 +1368,13 @@ export function ChatPanel({
                       onCopy={() => void copyText(line.text ?? "")}
                       onEdit={() => startEdit(line)}
                       onHide={() => setConfirming({ action: "hide", line })}
-                      onUnsend={() => setConfirming({ action: "unsend", line })}
+                      onUnsend={
+                        // shortcut: the new format has no unsend yet; hide still works. Add a
+                        // Content::Delete when the old format goes away.
+                        e2ee
+                          ? undefined
+                          : () => setConfirming({ action: "unsend", line })
+                      }
                     />
                   )}
                 </div>
@@ -1106,6 +1440,26 @@ export function ChatPanel({
               </div>
             );
           })}
+          {e2ee && peerState?.keyChanged && !peerState.blocked && (
+            <p className="friends__system" role="status">
+              <InfoIcon size={14} />
+              <span>{ts("key_changed_line", { name: shownName(peer) })}</span>
+              <button
+                type="button"
+                className="friends__link"
+                onClick={() => setVerifying(true)}
+              >
+                {ts("compare")}
+              </button>
+              <button
+                type="button"
+                className="friends__link"
+                onClick={() => void acceptKey()}
+              >
+                {ts("ok")}
+              </button>
+            </p>
+          )}
         </div>
       </div>
 
@@ -1145,6 +1499,14 @@ export function ChatPanel({
             {t("undo")}
           </button>
         </div>
+      )}
+
+      {e2ee && peerState?.blocked && (
+        <KeyNotice
+          name={shownName(peer)}
+          onCompare={() => setVerifying(true)}
+          onAccept={() => void acceptKey()}
+        />
       )}
 
       {composing && (
@@ -1205,7 +1567,9 @@ export function ChatPanel({
         <Button
           theme="outline"
           aria-label={t("attach_image")}
-          disabled={sending || !roomId || composing?.mode === "edit"}
+          disabled={
+            sending || !roomId || composerLocked || composing?.mode === "edit"
+          }
           onClick={() => fileInputRef.current?.click()}
         >
           <ImageIcon size={16} />
@@ -1217,6 +1581,7 @@ export function ChatPanel({
           aria-label={t("message_placeholder")}
           placeholder={t("message_placeholder")}
           value={draft}
+          disabled={composerLocked}
           onChange={(event) => {
             setDraft(event.target.value);
             if (composing?.mode === "edit") return;
@@ -1266,6 +1631,7 @@ export function ChatPanel({
           disabled={
             !roomId ||
             sending ||
+            composerLocked ||
             (!draft.trim() &&
               (composing?.mode === "edit"
                 ? !composing.line.attachments.length
@@ -1297,16 +1663,28 @@ export function ChatPanel({
           confirming?.action === "unsend" ? "danger" : "primary"
         }
       />
-      <ConfirmationModal
-        visible={confirmingRemove}
-        title={t("remove_friend_title")}
-        descriptionText={t("remove_friend_confirm", { name: peer.username })}
-        onClose={() => setConfirmingRemove(false)}
-        onConfirm={removeFriend}
-        cancelButtonLabel={t("cancel")}
-        confirmButtonLabel={t("remove")}
-        confirmButtonTheme="danger"
-      />
+      {removeModal}
+      <Modal
+        visible={verifying}
+        title={t("verify_encryption")}
+        onClose={() => setVerifying(false)}
+      >
+        {peerState && !peerState.ready ? (
+          <p className="friends__empty">
+            {ts("peer_not_ready", { name: shownName(peer) })}
+          </p>
+        ) : (
+          safetyNumber &&
+          peerState && (
+            <SafetyNumber
+              name={shownName(peer)}
+              number={safetyNumber}
+              verified={peerState.verified && !peerState.keyChanged}
+              onVerifiedChange={(verified) => void setVerified(verified)}
+            />
+          )
+        )}
+      </Modal>
     </div>
   );
 }

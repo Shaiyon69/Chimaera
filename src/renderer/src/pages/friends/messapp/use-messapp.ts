@@ -20,7 +20,7 @@ export const readFriendsCache = (userId: string): FriendRow[] => {
 // Supabase refreshes the access token in the background; reading it fresh
 // each time (rather than from a closure) keeps the main process's session
 // check from failing on a token that expired since the last render.
-const currentAccessToken = async () =>
+export const currentAccessToken = async () =>
   (await messapp.auth.getSession()).data.session?.access_token ?? null;
 
 export type FriendsStatus = "loading" | "ready" | "error";

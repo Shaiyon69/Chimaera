@@ -80,6 +80,7 @@ import {
 } from "./helpers";
 import { levelDBService } from "./services/leveldb.service";
 import { useMessappUserId } from "./pages/friends/messapp/use-messapp";
+import { useChatSetup } from "./pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "./pages/friends/messapp/presence";
 import { useLibrarySync } from "./pages/friends/messapp/library-sync";
 import { useRichPresence } from "./rich-presence";
@@ -164,6 +165,7 @@ export function App() {
   const presenceLines = useRichPresence();
   usePresenceBroadcast(messappUserId, presenceLines);
   useLibrarySync(messappUserId);
+  useChatSetup(messappUserId);
 
   const clearDownload = useCallback(
     () => dispatch(clearDownloadAction()),

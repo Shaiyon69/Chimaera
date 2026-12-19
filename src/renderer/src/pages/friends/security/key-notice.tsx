@@ -1,47 +1,40 @@
 import { useTranslation } from "react-i18next";
-import { AlertIcon, InfoIcon } from "@primer/octicons-react";
+import { AlertIcon } from "@primer/octicons-react";
 
 import { Button } from "@renderer/components";
 
 interface KeyNoticeProps {
   name: string;
-  /** The contact was verified before the change, so sending waits for the user. */
-  blocked: boolean;
   onCompare: () => void;
-  onDismiss: () => void;
+  onAccept: () => void;
 }
 
-/** Sits above the composer after a contact's account key changed. */
+/** Above the composer when a verified contact's key changed: sending waits for the user. */
+// An unverified contact's change is only a grey line in the thread (chat-panel).
 export function KeyNotice({
   name,
-  blocked,
   onCompare,
-  onDismiss,
+  onAccept,
 }: Readonly<KeyNoticeProps>) {
   const { t } = useTranslation("chat_security");
-  const Icon = blocked ? AlertIcon : InfoIcon;
 
   return (
     <div
-      className={`chat-security__notice ${blocked ? "chat-security__notice--blocked" : ""}`}
-      role={blocked ? "alert" : "status"}
+      className="chat-security__notice chat-security__notice--blocked"
+      role="alert"
     >
-      <Icon size={16} />
+      <AlertIcon size={16} />
       <div className="chat-security__section">
-        <h3>
-          {t(blocked ? "key_blocked_title" : "key_changed_title", { name })}
-        </h3>
+        <h3>{t("key_blocked_title", { name })}</h3>
         <p className="chat-security__text">
-          {t(blocked ? "key_blocked_description" : "key_changed_description", {
-            name,
-          })}
+          {t("key_blocked_description", { name })}
         </p>
         <div className="chat-security__actions">
-          <Button theme={blocked ? "primary" : "outline"} onClick={onCompare}>
+          <Button theme="primary" onClick={onCompare}>
             {t("compare")}
           </Button>
-          <Button theme="outline" onClick={onDismiss}>
-            {t(blocked ? "send_anyway" : "dismiss")}
+          <Button theme="outline" onClick={onAccept}>
+            {t("accept_key")}
           </Button>
         </div>
       </div>

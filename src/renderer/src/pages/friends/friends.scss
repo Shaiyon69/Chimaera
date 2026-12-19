@@ -16,11 +16,6 @@
     grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
   }
 
-  &--preview {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-  }
-
   &__sign-in,
   &__unlock {
     display: flex;
@@ -757,6 +752,19 @@
     font-weight: 600;
   }
 
+  // Grey line in the thread for a contact's key change (WhatsApp-style).
+  &__system {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: globals.$spacing-unit;
+    align-self: center;
+    margin: globals.$spacing-unit 0;
+    color: globals.$body-color;
+    font-size: globals.$small-font-size;
+  }
+
   &__send-state {
     display: flex;
     flex-wrap: wrap;
@@ -972,17 +980,14 @@
   }
 
   &__e2ee {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    display: grid;
+    place-items: center;
     flex-shrink: 0;
+    width: 30px;
     height: 30px;
-    padding: 0 12px;
-    border-radius: 999px;
+    border-radius: 50%;
     background: #2a2a2a;
     color: #adc6ff;
-    font-size: 12px;
-    font-weight: 600;
   }
 
   &__menu {
@@ -1037,5 +1042,12 @@
     border-radius: 50%;
     background: #adc6ff;
     color: #121212;
+
+    // Faded blue read as live; gray says it cannot send yet.
+    &:disabled {
+      background: var(--fill);
+      color: var(--muted);
+      opacity: 1;
+    }
   }
 }
