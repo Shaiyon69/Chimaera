@@ -1,8 +1,8 @@
-//! The MessApp Supabase tables from `20261216120000_chat_e2ee.sql`. The server checks who may
+//! The MessApp Supabase tables from `20261216120000_chat_e2ee.sql` and `20261219120000_chat_groups.sql`. The server checks who may
 //! write; it is never trusted for keys, signatures or lists (the crate checks those).
 
 use crate::messapp_keys::{MESSAPP_PUBLISHABLE_KEY, MESSAPP_URL};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shaiyon_ratchet::{DeviceList, Envelope, PublicDevice, SignedKey};
 use std::collections::HashMap;
@@ -48,6 +48,67 @@ pub const BACKUP_BATCH: usize = 500;
 
 /// Old-format rows fetched per read.
 pub const OLD_BATCH: usize = 500;
+
+/// Group rows fetched per read.
+pub const GROUP_BATCH: usize = 200;
+
+/// One `chat_send_group` call: a Megolm message, edit or reaction.
+pub struct GroupOut {
+    pub room: String,
+    pub message: String,
+    pub from_device: String,
+    pub session: String,
+    pub body: String,
+    /// A new message (a placeholder row in `messages`), not an edit or reaction.
+    pub visible: bool,
+}
+
+/// A row of `chat_group_messages`.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct GroupRow {
+    pub id: String,
+    pub profile_id: String,
+    pub sender_device: String,
+    pub session: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+/// A membership line from `messages.system`, written by the group functions in plain.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SystemLine {
+    /// `created`, `added`, `removed` or `left`.
+    pub kind: String,
+    #[serde(default)]
+    pub target: Option<String>,
+}
+
+/// A `messages` row that carries a `SystemLine`.
+#[derive(Clone, Deserialize)]
+pub struct SystemRow {
+    pub id: String,
+    pub profile_id: String,
+    pub created_at: String,
+    pub system: SystemLine,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Member {
+    #[serde(rename(deserialize = "profile_id"))]
+    pub id: String,
+    pub role: String,
+}
+
+/// Where a group read stopped: the last row's (created_at, id).
+pub type GroupCursor = Option<(String, String)>;
+
+/// A row of `chat_group_session_backup`: an `InboundGroup` sealed with the backup key.
+#[derive(Clone, Deserialize)]
+pub struct SessionBackup {
+    pub session_id: String,
+    pub owner_device: String,
+    pub body: String,
+}
 
 /// A DM in `messages` from before the new format, from any app.
 #[derive(Clone, Default, Deserialize)]
@@ -122,6 +183,21 @@ pub trait Server {
     async fn upload_file(&self, path: &str, bytes: Vec<u8>) -> Result<(), String>;
     async fn download_file(&self, path: &str) -> Result<Vec<u8>, String>;
     async fn remove_file(&self, path: &str) -> Result<(), String>;
+    /// A new group with the caller as admin. Returns its room ID.
+    async fn create_group(&self, name: &str, members: &[String]) -> Result<String, String>;
+    async fn add_members(&self, room: &str, members: &[String]) -> Result<(), String>;
+    async fn remove_member(&self, room: &str, member: &str) -> Result<(), String>;
+    async fn leave_group(&self, room: &str) -> Result<(), String>;
+    async fn send_group(&self, out: &GroupOut) -> Result<(), String>;
+    /// Up to `GROUP_BATCH` rows of `room` after `after`, oldest first.
+    async fn group_messages(&self, room: &str, after: &GroupCursor) -> Result<Vec<GroupRow>, String>;
+    /// Up to `GROUP_BATCH` membership lines after `after`, oldest first.
+    async fn group_system(&self, room: &str, after: &GroupCursor) -> Result<Vec<SystemRow>, String>;
+    async fn group_members(&self, room: &str) -> Result<Vec<Member>, String>;
+    /// Replaces a row with the same (session, owner device): a merged session may know more.
+    async fn put_group_session(&self, room: &str, backup: &SessionBackup) -> Result<(), String>;
+    /// Up to `BACKUP_BATCH` of this user's session rows for `room` from `offset`.
+    async fn group_sessions(&self, room: &str, offset: usize) -> Result<Vec<SessionBackup>, String>;
 }
 
 pub struct Rest {
@@ -349,5 +425,83 @@ impl Server for Rest {
 
     async fn remove_file(&self, path: &str) -> Result<(), String> {
         self.send(self.storage(reqwest::Method::DELETE, FILE_BUCKET).json(&json!({ "prefixes": [path] }))).await.map(|_| ())
+    }
+
+    async fn create_group(&self, name: &str, members: &[String]) -> Result<String, String> {
+        let room = self.rpc("chat_create_group", json!({ "p_name": name, "p_members": members })).await?;
+        room.as_str().map(Into::into).ok_or_else(|| "Server sent no group".into())
+    }
+
+    async fn add_members(&self, room: &str, members: &[String]) -> Result<(), String> {
+        self.rpc("chat_add_members", json!({ "p_room": room, "p_members": members })).await.map(drop)
+    }
+
+    async fn remove_member(&self, room: &str, member: &str) -> Result<(), String> {
+        self.rpc("chat_remove_member", json!({ "p_room": room, "p_member": member })).await.map(drop)
+    }
+
+    // A plain delete; the server's trigger writes the line and keeps an admin.
+    async fn leave_group(&self, room: &str) -> Result<(), String> {
+        let path = format!("dm_members?dm_room_id=eq.{room}&profile_id=eq.{}", self.user);
+        self.send(self.request(reqwest::Method::DELETE, &path)).await.map(drop)
+    }
+
+    async fn send_group(&self, out: &GroupOut) -> Result<(), String> {
+        let args = json!({
+            "p_room": out.room,
+            "p_message": out.message,
+            "p_from_device": out.from_device,
+            "p_session": out.session,
+            "p_body": out.body,
+            "p_visible": out.visible,
+        });
+        self.rpc("chat_send_group", args).await.map(drop)
+    }
+
+    async fn group_messages(&self, room: &str, after: &GroupCursor) -> Result<Vec<GroupRow>, String> {
+        let path = format!(
+            "chat_group_messages?select=id,profile_id,sender_device,session,body,created_at&dm_room_id=eq.{room}&order=created_at,id&limit={GROUP_BATCH}"
+        );
+        serde_json::from_value(self.send(after_cursor(self.request(reqwest::Method::GET, &path), after)).await?).map_err(|_| "Server sent malformed group messages".into())
+    }
+
+    async fn group_system(&self, room: &str, after: &GroupCursor) -> Result<Vec<SystemRow>, String> {
+        let path = format!("messages?select=id,profile_id,created_at,system&dm_room_id=eq.{room}&system=not.is.null&order=created_at,id&limit={GROUP_BATCH}");
+        serde_json::from_value(self.send(after_cursor(self.request(reqwest::Method::GET, &path), after)).await?).map_err(|_| "Server sent malformed membership lines".into())
+    }
+
+    async fn group_members(&self, room: &str) -> Result<Vec<Member>, String> {
+        let rows = self.send(self.request(reqwest::Method::GET, &format!("dm_members?select=profile_id,role&dm_room_id=eq.{room}&order=added_at"))).await?;
+        serde_json::from_value(rows).map_err(|_| "Server sent a malformed member list".into())
+    }
+
+    async fn put_group_session(&self, room: &str, backup: &SessionBackup) -> Result<(), String> {
+        let req = self
+            .request(reqwest::Method::POST, "chat_group_session_backup?on_conflict=profile_id,session_id,owner_device")
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .json(&json!({
+                "profile_id": self.user,
+                "dm_room_id": room,
+                "session_id": backup.session_id,
+                "owner_device": backup.owner_device,
+                "body": backup.body,
+            }));
+        self.send(req).await.map(drop)
+    }
+
+    async fn group_sessions(&self, room: &str, offset: usize) -> Result<Vec<SessionBackup>, String> {
+        let path = format!(
+            "chat_group_session_backup?select=session_id,owner_device,body&profile_id=eq.{}&dm_room_id=eq.{room}&order=created_at,session_id,owner_device&limit={BACKUP_BATCH}&offset={offset}",
+            self.user
+        );
+        serde_json::from_value(self.send(self.request(reqwest::Method::GET, &path)).await?).map_err(|_| "Server sent malformed session backups".into())
+    }
+}
+
+/// Keyset paging after (created_at, id). `.query` encodes the `+` in the timestamp's offset.
+fn after_cursor(req: reqwest::RequestBuilder, after: &GroupCursor) -> reqwest::RequestBuilder {
+    match after {
+        Some((at, id)) => req.query(&[("or", format!("(created_at.gt.{at},and(created_at.eq.{at},id.gt.{id}))"))]),
+        None => req,
     }
 }

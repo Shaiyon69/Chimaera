@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod fake;
 pub mod files;
+pub mod group;
 pub mod history;
 pub mod import;
 pub mod peer;
@@ -131,6 +132,62 @@ pub async fn send(data_dir: &Path, token: &str, room: &str, content: Value) -> R
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
     send::send(&server, &store, &server.user, &room, content).await.map(|s| json!(s))
+}
+
+/// Returns the new group's room ID.
+pub async fn group_create(data_dir: &Path, token: &str, name: &str, members: Value) -> Result<Value, String> {
+    let members: Vec<String> = serde_json::from_value(members).map_err(|_| "Malformed member list")?;
+    let members = members.iter().map(|m| peer_id(m)).collect::<Result<Vec<_>, _>>()?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    group::create(&server, &store, name.trim(), &members).await.map(|room| json!(room))
+}
+
+pub async fn group_send(data_dir: &Path, token: &str, room: &str, content: Value) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let content = serde_json::from_value(content).map_err(|_| "Malformed message")?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    group::send(&server, &store, &server.user, &room, content).await.map(|s| json!(s))
+}
+
+pub async fn group_members(data_dir: &Path, token: &str, room: &str) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let _busy = BUSY.lock().await;
+    let (server, _store) = open(data_dir, token).await?;
+    group::members(&server, &room).await.map(|m| json!(m))
+}
+
+pub async fn group_add(data_dir: &Path, token: &str, room: &str, members: Value) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let members: Vec<String> = serde_json::from_value(members).map_err(|_| "Malformed member list")?;
+    let members = members.iter().map(|m| peer_id(m)).collect::<Result<Vec<_>, _>>()?;
+    let _busy = BUSY.lock().await;
+    let (server, _store) = open(data_dir, token).await?;
+    group::add(&server, &room, &members).await.map(|_| Value::Null)
+}
+
+pub async fn group_remove(data_dir: &Path, token: &str, room: &str, member: &str) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let member = peer_id(member)?;
+    let _busy = BUSY.lock().await;
+    let (server, _store) = open(data_dir, token).await?;
+    group::remove(&server, &room, &member).await.map(|_| Value::Null)
+}
+
+pub async fn group_leave(data_dir: &Path, token: &str, room: &str) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    group::leave(&server, &store, &room).await.map(|_| Value::Null)
+}
+
+/// Returns whether the group's history changed.
+pub async fn group_sync(data_dir: &Path, token: &str, room: &str) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    group::sync(&server, &store, &room).await.map(|changed| json!(changed))
 }
 
 /// Returns the IDs of the rooms whose history changed.

@@ -1,6 +1,9 @@
 //! An in-memory server with the migration's write rules, for tests.
 
-use super::server::{BACKUP_BATCH, MAIL_BATCH, Mail, OLD_BATCH, OldRow, OwnDevice, Outgoing, Server};
+use super::server::{
+    BACKUP_BATCH, GROUP_BATCH, GroupCursor, GroupOut, GroupRow, MAIL_BATCH, Mail, Member, OLD_BATCH, OldRow, OwnDevice, Outgoing, Server, SessionBackup, SystemLine,
+    SystemRow,
+};
 use shaiyon_ratchet::{DeviceList, PublicDevice, SignedKey};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
@@ -32,6 +35,88 @@ pub struct World {
     pub old: Mutex<HashMap<String, Vec<OldRow>>>,
     /// Old P-256 public key JSON by user.
     pub old_keys: Mutex<HashMap<String, String>>,
+    /// Accepted friendships, either direction.
+    pub friends: Mutex<Vec<(String, String)>>,
+    /// Group room ID to its admins. A room in here is a group.
+    pub admins: Mutex<HashMap<String, Vec<String>>>,
+    /// (room, line), oldest first.
+    pub system: Mutex<Vec<(String, SystemRow)>>,
+    /// (room, user) to when they joined, for the late-joiner read rule.
+    pub joined: Mutex<HashMap<(String, String), String>>,
+    /// Shared clock for `created_at` and `added_at`, sortable like the server's timestamps.
+    pub clock: AtomicUsize,
+    /// (room, row), oldest first.
+    pub group_rows: Mutex<Vec<(String, GroupRow)>>,
+    /// (user, room, row)
+    pub group_sessions: Mutex<Vec<(String, String, SessionBackup)>>,
+}
+
+/// Most people in one group, as the migration.
+const GROUP_MAX: usize = 50;
+
+impl World {
+    fn tick(&self) -> String {
+        format!("{:012}", self.clock.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+    }
+
+    fn line(&self, room: &str, actor: &str, kind: &str, target: Option<&str>) {
+        let row = SystemRow {
+            id: uuid::Uuid::new_v4().to_string(),
+            profile_id: actor.into(),
+            created_at: self.tick(),
+            system: SystemLine { kind: kind.into(), target: target.map(Into::into) },
+        };
+        self.system.lock().unwrap().push((room.into(), row));
+    }
+
+    fn join(&self, room: &str, user: &str) {
+        let at = self.tick();
+        self.joined.lock().unwrap().insert((room.into(), user.into()), at);
+    }
+
+    pub fn befriend(&self, a: &str, b: &str) {
+        self.friends.lock().unwrap().push((a.into(), b.into()));
+    }
+
+    fn check_addable(&self, actor: &str, target: &str) -> Result<(), String> {
+        let friends = self.friends.lock().unwrap();
+        if !friends.iter().any(|(a, b)| (a == actor && b == target) || (a == target && b == actor)) {
+            return Err("P0001: you can only add friends".into());
+        }
+        Ok(())
+    }
+
+    pub fn is_admin_for_test(&self, room: &str, user: &str) -> bool {
+        self.is_admin(room, user)
+    }
+
+    fn is_admin(&self, room: &str, user: &str) -> bool {
+        self.admins.lock().unwrap().get(room).is_some_and(|a| a.iter().any(|u| u == user))
+    }
+
+    fn member(&self, room: &str, user: &str) -> bool {
+        self.rooms.lock().unwrap().get(room).is_some_and(|m| m.iter().any(|u| u == user))
+    }
+
+    // The `chat_group_member_gone` trigger.
+    fn gone(&self, room: &str, actor: &str, who: &str) {
+        let mut rooms = self.rooms.lock().unwrap();
+        let mut admins = self.admins.lock().unwrap();
+        let members = rooms.get_mut(room).unwrap();
+        members.retain(|u| u != who);
+        let group_admins = admins.get_mut(room).unwrap();
+        group_admins.retain(|u| u != who);
+        if members.is_empty() {
+            rooms.remove(room);
+            admins.remove(room);
+            return;
+        }
+        if group_admins.is_empty() {
+            group_admins.push(members[0].clone());
+        }
+        drop((rooms, admins));
+        self.line(room, actor, if actor == who { "left" } else { "removed" }, Some(who));
+    }
 }
 
 pub struct Fake {
@@ -248,6 +333,144 @@ impl Server for Fake {
     async fn remove_file(&self, path: &str) -> Result<(), String> {
         self.world.files.lock().unwrap().remove(path);
         Ok(())
+    }
+
+    async fn create_group(&self, _name: &str, members: &[String]) -> Result<String, String> {
+        let mut others: Vec<String> = members.iter().filter(|m| **m != self.user).cloned().collect();
+        others.dedup();
+        if others.is_empty() {
+            return Err("P0001: add at least one friend".into());
+        }
+        if others.len() >= GROUP_MAX {
+            return Err("P0001: a group holds at most 50 people".into());
+        }
+        for m in &others {
+            self.world.check_addable(&self.user, m)?;
+        }
+        let room = uuid::Uuid::new_v4().to_string();
+        let mut all = vec![self.user.clone()];
+        all.extend(others);
+        for m in &all {
+            self.world.join(&room, m);
+        }
+        self.world.rooms.lock().unwrap().insert(room.clone(), all);
+        self.world.admins.lock().unwrap().insert(room.clone(), vec![self.user.clone()]);
+        self.world.line(&room, &self.user, "created", None);
+        Ok(room)
+    }
+
+    async fn add_members(&self, room: &str, members: &[String]) -> Result<(), String> {
+        if !self.world.is_admin(room, &self.user) {
+            return Err("P0001: only group admins can add people".into());
+        }
+        let new: Vec<&String> = members.iter().filter(|m| !self.world.member(room, m)).collect();
+        for m in &new {
+            self.world.check_addable(&self.user, m)?;
+        }
+        let mut rooms = self.world.rooms.lock().unwrap();
+        let list = rooms.get_mut(room).unwrap();
+        if list.len() + new.len() > GROUP_MAX {
+            return Err("P0001: a group holds at most 50 people".into());
+        }
+        list.extend(new.iter().map(|m| (*m).clone()));
+        drop(rooms);
+        for m in new {
+            self.world.join(room, m);
+            self.world.line(room, &self.user, "added", Some(m));
+        }
+        Ok(())
+    }
+
+    async fn remove_member(&self, room: &str, member: &str) -> Result<(), String> {
+        if !self.world.is_admin(room, &self.user) {
+            return Err("P0001: only group admins can remove people".into());
+        }
+        if member == self.user {
+            return Err("P0001: leave the group instead".into());
+        }
+        if !self.world.member(room, member) {
+            return Err("P0001: not a member of this group".into());
+        }
+        self.world.gone(room, &self.user, member);
+        Ok(())
+    }
+
+    async fn leave_group(&self, room: &str) -> Result<(), String> {
+        // A delete matching no row is not an error over REST.
+        if self.world.member(room, &self.user) && self.world.admins.lock().unwrap().contains_key(room) {
+            self.world.gone(room, &self.user, &self.user);
+        }
+        Ok(())
+    }
+
+    async fn send_group(&self, out: &GroupOut) -> Result<(), String> {
+        if !self.world.admins.lock().unwrap().contains_key(&out.room) || !self.world.member(&out.room, &self.user) {
+            return Err("P0001: not a member of this group".into());
+        }
+        if !self.world.devices.lock().unwrap().iter().any(|d| d.0 == self.user && d.1 == out.from_device && d.2) {
+            return Err("P0001: unknown sending device".into());
+        }
+        let mut rows = self.world.group_rows.lock().unwrap();
+        if rows.iter().any(|(_, r)| r.id == out.message) {
+            return Err("23505: duplicate key".into());
+        }
+        let row = GroupRow {
+            id: out.message.clone(),
+            profile_id: self.user.clone(),
+            sender_device: out.from_device.clone(),
+            session: out.session.clone(),
+            body: out.body.clone(),
+            created_at: self.world.tick(),
+        };
+        rows.push((out.room.clone(), row));
+        if out.visible {
+            self.world.messages.lock().unwrap().push(out.message.clone());
+        }
+        Ok(())
+    }
+
+    async fn group_messages(&self, room: &str, after: &GroupCursor) -> Result<Vec<GroupRow>, String> {
+        if !self.world.member(room, &self.user) {
+            return Ok(Vec::new());
+        }
+        // The read policy: only rows written since this user joined.
+        let joined = self.world.joined.lock().unwrap().get(&(room.to_string(), self.user.clone())).cloned().unwrap_or_default();
+        let rows = self.world.group_rows.lock().unwrap();
+        let newer = |r: &GroupRow| r.created_at >= joined && after.as_ref().is_none_or(|(at, id)| (&r.created_at, &r.id) > (at, id));
+        Ok(rows.iter().filter(|(rm, r)| rm == room && newer(r)).map(|(_, r)| r.clone()).take(GROUP_BATCH).collect())
+    }
+
+    async fn group_system(&self, room: &str, after: &GroupCursor) -> Result<Vec<SystemRow>, String> {
+        if !self.world.member(room, &self.user) {
+            return Ok(Vec::new());
+        }
+        let lines = self.world.system.lock().unwrap();
+        let newer = |r: &SystemRow| after.as_ref().is_none_or(|(at, id)| (&r.created_at, &r.id) > (at, id));
+        Ok(lines.iter().filter(|(rm, r)| rm == room && newer(r)).map(|(_, r)| r.clone()).take(GROUP_BATCH).collect())
+    }
+
+    async fn group_members(&self, room: &str) -> Result<Vec<Member>, String> {
+        if !self.world.member(room, &self.user) {
+            return Ok(Vec::new());
+        }
+        let admins = self.world.admins.lock().unwrap().get(room).cloned().unwrap_or_default();
+        let members = self.world.rooms.lock().unwrap().get(room).cloned().unwrap_or_default();
+        Ok(members.into_iter().map(|id| Member { role: if admins.contains(&id) { "admin" } else { "member" }.into(), id }).collect())
+    }
+
+    async fn put_group_session(&self, room: &str, backup: &SessionBackup) -> Result<(), String> {
+        if !self.world.member(room, &self.user) {
+            return Err("42501: row-level security".into());
+        }
+        let mut all = self.world.group_sessions.lock().unwrap();
+        all.retain(|(u, _, b)| !(*u == self.user && b.session_id == backup.session_id && b.owner_device == backup.owner_device));
+        all.push((self.user.clone(), room.into(), backup.clone()));
+        Ok(())
+    }
+
+    async fn group_sessions(&self, room: &str, offset: usize) -> Result<Vec<SessionBackup>, String> {
+        let all = self.world.group_sessions.lock().unwrap();
+        Ok(all.iter().filter(|(u, r, _)| *u == self.user && r == room).skip(offset).take(BACKUP_BATCH).map(|(_, _, b)| b.clone()).collect())
     }
 }
 

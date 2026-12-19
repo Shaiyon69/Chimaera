@@ -1,6 +1,6 @@
 //! Decrypted messages in the local store, one row per message under the kind `room:<id>`.
 
-use super::server::{BACKUP_BATCH, Server};
+use super::server::{BACKUP_BATCH, Server, SystemLine};
 use super::setup::{load, save};
 use super::store::ChatStore;
 use base64::Engine;
@@ -32,6 +32,9 @@ pub struct Message {
     /// Images on an old-format message that could not be copied (gone, or no key opens them).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub old_photos: usize,
+    /// A group membership line; `from_user` is who did it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<SystemLine>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -137,6 +140,7 @@ pub fn placeholder(store: &ChatStore, room: &str, id: &str, from_user: &str, at:
         failed: true,
         reactions: BTreeMap::new(),
         old_photos: 0,
+        system: None,
     };
     save(store, &kind(room), id, &message)
 }
@@ -166,6 +170,7 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 failed: false,
                 reactions: BTreeMap::new(),
                 old_photos: 0,
+                system: None,
             };
             save(store, &kind, id, &message)
         }

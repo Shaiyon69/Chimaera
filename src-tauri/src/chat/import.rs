@@ -152,6 +152,7 @@ fn to_message(row: &OldRow, text: Option<String>) -> Message {
         edited: row.is_edited.unwrap_or(false),
         reactions,
         old_photos: 0,
+        system: None,
     }
 }
 

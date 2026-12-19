@@ -72,15 +72,16 @@ pub async fn resend<S: Server>(server: &S, store: &ChatStore, room: &str, messag
         backup: None,
         visible: false,
     };
-    encrypt_and_deliver(server, store, &members, &mut out, &content.to_bytes(), Some(to.id())).await
+    encrypt_and_deliver(server, store, &members, &mut out, &content.to_bytes(), Some(&[to.id().to_string()])).await
 }
 
-async fn encrypt_and_deliver<S: Server>(server: &S, store: &ChatStore, members: &[String], out: &mut Outgoing, body: &[u8], only: Option<&str>) -> Result<(), String> {
+/// `only`: just these devices (a resend, or a group key). Every other device of the members otherwise.
+pub async fn encrypt_and_deliver<S: Server>(server: &S, store: &ChatStore, members: &[String], out: &mut Outgoing, body: &[u8], only: Option<&[String]>) -> Result<(), String> {
     let mut retried = false;
     loop {
         encrypt_for(server, store, members, out, body, only).await?;
         if only.is_some() && out.envelopes.is_empty() {
-            return Ok(()); // that device is gone or has no key left
+            return Ok(()); // those devices are gone or have no key left
         }
         match server.deliver(out).await {
             Ok(()) => return Ok(()),
@@ -119,15 +120,15 @@ pub fn review(store: &ChatStore, user: &str, list: &DeviceList) -> Result<Vec<Tr
     Ok(review.devices)
 }
 
-/// Claims keys where there is no session yet, and encrypts for every device, or only `only`.
+/// Claims keys where there is no session yet, and encrypts for every device, or only those in `only`.
 /// Device state is saved before the caller delivers.
-async fn encrypt_for<S: Server>(server: &S, store: &ChatStore, members: &[String], out: &mut Outgoing, body: &[u8], only: Option<&str>) -> Result<(), String> {
+async fn encrypt_for<S: Server>(server: &S, store: &ChatStore, members: &[String], out: &mut Outgoing, body: &[u8], only: Option<&[String]>) -> Result<(), String> {
     let mut device = load_device(store)?.ok_or(NOT_SET_UP)?;
     let me = device.public().id;
     let (versions, mut to) = review_members(server, store, members).await?;
     out.versions = versions;
     if let Some(only) = only {
-        to.retain(|d| d.id() == only && d.id() != me);
+        to.retain(|d| only.iter().any(|o| o == d.id()) && d.id() != me);
     }
 
     let need: Vec<(String, String)> = to.iter().filter(|d| d.id() != me && device.needs_key(d)).map(|d| (d.user().into(), d.id().into())).collect();

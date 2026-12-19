@@ -240,7 +240,7 @@ mod send {
     }
 
     /// Takes this PC's mail and decrypts it, as a receiving device would.
-    fn read(world: &World, pc: &Pc) -> Vec<(String, Content)> {
+    pub(super) fn read(world: &World, pc: &Pc) -> Vec<(String, Content)> {
         let mut device = load_device(&pc.store).unwrap().unwrap();
         let me = device.public().id;
         let mail: Vec<_> = {
@@ -726,5 +726,229 @@ mod import {
         let ana = pc("ana");
         assert!(!import(&Fake::new("ana", &world), &ana.store, "ana", "r1", &E2eeKeys::default()).await.unwrap());
         assert!(ana.store.get("imported", "r1").unwrap().is_none());
+    }
+}
+
+// The fake must hold the group rules of `20261219120000_chat_groups.sql`; later tests lean on it.
+#[tokio::test]
+async fn fake_server_keeps_the_group_rules() {
+    use super::server::{GroupOut, Server, SessionBackup};
+    let world = Arc::new(World::default());
+    let (ana, ben, cat) = (Fake::new("ana", &world), Fake::new("ben", &world), Fake::new("cat", &world));
+    world.befriend("ana", "ben");
+    world.befriend("cat", "ana");
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    assert!(ben.create_group("g", &ids(&["cat"])).await.unwrap_err().contains("only add friends"));
+    let room = ana.create_group("Squad", &ids(&["ben"])).await.unwrap();
+    assert!(ben.add_members(&room, &ids(&["cat"])).await.unwrap_err().contains("only group admins"));
+    ana.add_members(&room, &ids(&["cat"])).await.unwrap();
+
+    world.devices.lock().unwrap().push(("ben".into(), "b1".into(), true, "PC".into()));
+    let out = |id: &str| GroupOut { room: room.clone(), message: id.into(), from_device: "b1".into(), session: "s".into(), body: "c".into(), visible: id == "m1" };
+    for id in ["m1", "m2", "m3"] {
+        ben.send_group(&out(id)).await.unwrap();
+    }
+    assert!(ana.send_group(&GroupOut { from_device: "b1".into(), ..out("m4") }).await.unwrap_err().contains("unknown sending device"));
+    assert_eq!(*world.messages.lock().unwrap(), ["m1"]);
+    let first = cat.group_messages(&room, &None).await.unwrap();
+    let cursor = Some((first[0].created_at.clone(), first[0].id.clone()));
+    let rest: Vec<String> = cat.group_messages(&room, &cursor).await.unwrap().into_iter().map(|r| r.id).collect();
+    assert_eq!(rest, ["m2", "m3"]);
+
+    let backup = |body: &str| SessionBackup { session_id: "s".into(), owner_device: "b1".into(), body: body.into() };
+    ben.put_group_session(&room, &backup("old")).await.unwrap();
+    ben.put_group_session(&room, &backup("merged")).await.unwrap();
+    assert_eq!(ben.group_sessions(&room, 0).await.unwrap().iter().map(|b| b.body.as_str()).collect::<Vec<_>>(), ["merged"]);
+    assert!(ana.group_sessions(&room, 0).await.unwrap().is_empty());
+
+    ana.remove_member(&room, "ben").await.unwrap();
+    assert!(ben.group_messages(&room, &None).await.unwrap().is_empty());
+    assert!(ben.put_group_session(&room, &backup("x")).await.is_err());
+    ana.leave_group(&room).await.unwrap();
+    assert!(world.is_admin_for_test(&room, "cat"));
+    cat.leave_group(&room).await.unwrap();
+    assert!(!world.rooms.lock().unwrap().contains_key(&room));
+    let kinds: Vec<String> = world.system.lock().unwrap().iter().map(|s| s.1.system.kind.clone()).collect();
+    assert_eq!(kinds, ["created", "added", "removed", "left"]);
+}
+
+mod group {
+    use super::*;
+    use super::send::{people, read, text};
+    use crate::chat::group::{create, send};
+    use crate::chat::server::Server;
+    use shaiyon_ratchet::{Content, Context, GroupMessage, InboundGroup, RoomKey};
+
+    /// Ana (desktop and laptop) and Bob in a new group; Ana's desktop sends `first`.
+    async fn group_with_bob(world: &Arc<World>) -> (Pc, Pc, Pc, String) {
+        let (desktop, laptop, bob) = people(world).await;
+        world.befriend("ana", "bob");
+        let room = create(&Fake::new("ana", world), &desktop.store, "Squad", &["bob".into()]).await.unwrap();
+        (desktop, laptop, bob, room)
+    }
+
+    /// The room keys in this PC's mail, as the session they open, by message sender.
+    fn keys(world: &World, pc: &Pc, room: &str) -> Vec<InboundGroup> {
+        read(world, pc)
+            .into_iter()
+            .filter_map(|(message, content)| match content {
+                Content::RoomKey(key) => Some((message, key)),
+                _ => None,
+            })
+            .map(|(message, key): (String, RoomKey)| {
+                let list = world.lists.lock().unwrap()["ana"].clone();
+                let desktop = Contact::review(None, "ana", &list).unwrap().devices.remove(0);
+                InboundGroup::new(&desktop, Context { room, message: &message }, &key).unwrap()
+            })
+            .collect()
+    }
+
+    fn open(world: &World, inbound: &mut InboundGroup, room: &str, i: usize) -> Content {
+        let row = world.group_rows.lock().unwrap()[i].1.clone();
+        let sent = GroupMessage { session_id: row.session, sender_device: row.sender_device, body: row.body };
+        Content::from_bytes(&inbound.decrypt(Context { room, message: &row.id }, &sent).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_group_message_is_stored_once_and_every_other_device_gets_the_key() {
+        let world = Arc::new(World::default());
+        let (desktop, laptop, bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+
+        let sent = send(&ana, &desktop.store, "ana", &room, text("hi all")).await.unwrap();
+        let again = send(&ana, &desktop.store, "ana", &room, text("again")).await.unwrap();
+
+        // One key per other device, once: the second message reuses the session.
+        for pc in [&bob, &laptop] {
+            let mut sessions = keys(&world, pc, &room);
+            assert_eq!(sessions.len(), 1);
+            assert_eq!(open(&world, &mut sessions[0], &room, 0), text("hi all"));
+            assert_eq!(open(&world, &mut sessions[0], &room, 1), text("again"));
+        }
+        assert_eq!(*world.messages.lock().unwrap(), [sent.message_id, again.message_id]);
+        let page = crate::chat::history::page(&desktop.store, &room, None, 50).unwrap();
+        assert_eq!(page.len(), 2);
+        // The sender's own session is backed up for a restored PC.
+        assert_eq!(ana.group_sessions(&room, 0).await.unwrap().len(), 1);
+        assert!(send(&ana, &desktop.store, "ana", &room, Content::Unknown).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_removed_member_gets_no_key_for_what_comes_next() {
+        let world = Arc::new(World::default());
+        let (desktop, laptop, bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+        send(&ana, &desktop.store, "ana", &room, text("before")).await.unwrap();
+        let first = world.group_rows.lock().unwrap()[0].1.session.clone();
+        keys(&world, &bob, &room);
+        keys(&world, &laptop, &room);
+
+        ana.remove_member(&room, "bob").await.unwrap();
+        send(&ana, &desktop.store, "ana", &room, text("after")).await.unwrap();
+
+        assert_ne!(world.group_rows.lock().unwrap()[1].1.session, first);
+        assert!(keys(&world, &bob, &room).is_empty());
+        let mut laptop_keys = keys(&world, &laptop, &room);
+        assert_eq!(open(&world, &mut laptop_keys[0], &room, 1), text("after"));
+    }
+
+    fn shown(pc: &Pc, room: &str) -> Vec<(String, bool, bool)> {
+        crate::chat::history::page(&pc.store, room, None, 50).unwrap().into_iter().filter(|m| m.system.is_none()).map(|m| (m.text, m.failed, !m.reactions.is_empty())).collect()
+    }
+
+    #[tokio::test]
+    async fn a_message_read_before_its_key_opens_when_the_key_arrives_and_takes_edits() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let first = send(&ana, &desktop.store, "ana", &room, text("hi")).await.unwrap().message_id;
+
+        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert_eq!(shown(&bob, &room), [(String::new(), true, false)]);
+        assert_eq!(crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap(), std::slice::from_ref(&room));
+        assert_eq!(shown(&bob, &room), [("hi".into(), false, false)]);
+
+        send(&ana, &desktop.store, "ana", &room, Content::Edit { target: first.clone(), text: "hello".into() }).await.unwrap();
+        send(&ana, &desktop.store, "ana", &room, Content::Reaction { target: first, emoji: "👍".into(), remove: false }).await.unwrap();
+        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert_eq!(shown(&bob, &room), [("hello".into(), false, true)]);
+        // The cursor moved on: nothing new, nothing changed.
+        assert!(!crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        // Bob's PC backed up the session it got.
+        assert_eq!(bob_server.group_sessions(&room, 0).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_forwarded_key_opens_nothing() {
+        let world = Arc::new(World::default());
+        let (desktop, laptop, bob, room) = group_with_bob(&world).await;
+        let (ana, bob_server, laptop_server) = (Fake::new("ana", &world), Fake::new("bob", &world), Fake::new("ana", &world));
+        send(&ana, &desktop.store, "ana", &room, text("secret")).await.unwrap();
+        let bob_device = crate::chat::setup::load_device(&bob.store).unwrap().unwrap().public().id;
+        world.mail.lock().unwrap().retain(|m| m.envelope.to_device != bob_device);
+
+        // Ana's laptop hands the real key on to Bob as its own.
+        let out = shaiyon_ratchet::OutboundGroup::load(std::str::from_utf8(&desktop.store.get("group_out", &room).unwrap().unwrap()).unwrap()).unwrap();
+        let mut mail = crate::chat::server::Outgoing {
+            room: room.clone(),
+            message: "forward".into(),
+            from_device: String::new(),
+            versions: Default::default(),
+            envelopes: vec![],
+            backup: None,
+            visible: false,
+        };
+        let members = ["ana".to_string(), "bob".to_string()];
+        crate::chat::send::encrypt_and_deliver(&laptop_server, &laptop.store, &members, &mut mail, &Content::RoomKey(out.room_key()).to_bytes(), Some(&[bob_device])).await.unwrap();
+
+        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        // Bob did take the key, filed under the laptop, which wrote nothing.
+        assert_eq!(bob_server.group_sessions(&room, 0).await.unwrap()[0].owner_device, crate::chat::setup::load_device(&laptop.store).unwrap().unwrap().public().id);
+        assert_eq!(shown(&bob, &room), [(String::new(), true, false)]);
+    }
+
+    #[tokio::test]
+    async fn a_late_member_reads_only_from_joining_and_sees_the_membership_lines() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+        send(&ana, &desktop.store, "ana", &room, text("before")).await.unwrap();
+        let cara = pc("cara");
+        let cara_server = Fake::new("cara", &world);
+        setup(&cara_server, &cara.store, "cara", "PC", vec![]).await.unwrap();
+        world.befriend("ana", "cara");
+
+        crate::chat::group::add(&ana, &room, &["cara".into()]).await.unwrap();
+        send(&ana, &desktop.store, "ana", &room, text("after")).await.unwrap();
+        crate::chat::receive::sync(&cara_server, &cara.store).await.unwrap();
+        crate::chat::group::sync(&cara_server, &cara.store, &room).await.unwrap();
+
+        let lines = crate::chat::history::page(&cara.store, &room, None, 50).unwrap();
+        let kinds: Vec<_> = lines.iter().filter_map(|m| m.system.as_ref().map(|s| s.kind.as_str())).collect();
+        assert_eq!(kinds, ["created", "added"]);
+        let texts: Vec<_> = lines.iter().filter(|m| m.system.is_none()).map(|m| (m.text.as_str(), m.failed)).collect();
+        assert_eq!(texts, [("after", false)]);
+        let roles: Vec<_> = crate::chat::group::members(&cara_server, &room).await.unwrap().into_iter().map(|m| (m.id, m.role)).collect();
+        assert_eq!(roles, [("ana".into(), "admin".into()), ("bob".into(), "member".into()), ("cara".into(), "member".into())]);
+    }
+
+    #[tokio::test]
+    async fn after_someone_leaves_the_next_send_starts_a_new_session() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        send(&ana, &desktop.store, "ana", &room, text("one")).await.unwrap();
+        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        assert!(bob.store.get("group_cursor", &room).unwrap().is_some());
+
+        crate::chat::group::leave(&bob_server, &bob.store, &room).await.unwrap();
+        assert!(bob.store.get("group_cursor", &room).unwrap().is_none());
+        send(&ana, &desktop.store, "ana", &room, text("two")).await.unwrap();
+
+        let sessions: Vec<String> = world.group_rows.lock().unwrap().iter().map(|r| r.1.session.clone()).collect();
+        assert_ne!(sessions[0], sessions[1]);
+        assert!(crate::chat::group::send(&bob_server, &bob.store, "bob", &room, text("x")).await.is_err());
     }
 }
