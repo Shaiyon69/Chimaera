@@ -1,0 +1,26 @@
+// Sits in the title bar after the app name: "Chimaera | UPDATE AVAILABLE 2.9.0".
+.update-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: 10px;
+  padding: 4px 0 4px 10px;
+  border-left: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+
+  // Wins over .link, whichever stylesheet loads last.
+  &,
+  &.link {
+    color: var(--gold);
+  }
+
+  &:hover {
+    text-decoration: underline;
+  }
+}

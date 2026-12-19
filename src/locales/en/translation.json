@@ -180,6 +180,7 @@
     "search_results": "Search results",
     "settings": "Settings",
     "friends": "Friends",
+    "update_available": "Update available {{version}}",
     "version_available_install": "Version {{version}} available. Click here to restart and install.",
     "version_available_download": "Version {{version}} available. Click here to download.",
     "scan_games_tooltip": "Scan PC for installed games",

@@ -2,12 +2,12 @@ import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { SyncIcon } from "@primer/octicons-react";
 import { Link } from "../link/link";
-import "./auto-update-header.scss";
+import "./update-notice.scss";
 import type { AppUpdaterEvent } from "@types";
 
-export const releasesPageUrl = "https://shaiyon69.github.io/Skibidevs/apptic/";
+const releasesPageUrl = "https://shaiyon69.github.io/Skibidevs/apptic/";
 
-export function AutoUpdateSubHeader() {
+export function UpdateNotice() {
   const [isReadyToInstall, setIsReadyToInstall] = useState(false);
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [isAutoInstallAvailable, setIsAutoInstallAvailable] = useState(false);
@@ -42,38 +42,35 @@ export function AutoUpdateSubHeader() {
 
   if (!newVersion) return null;
 
+  const label = (
+    <>
+      <SyncIcon size={12} />
+      {t("update_available", { version: newVersion })}
+    </>
+  );
+
   if (!isAutoInstallAvailable) {
     return (
-      <header className="auto-update-sub-header">
-        <Link
-          to={releasesPageUrl}
-          className="auto-update-sub-header__new-version-link"
-        >
-          <SyncIcon
-            className="auto-update-sub-header__new-version-icon"
-            size={12}
-          />
-          {t("version_available_download", { version: newVersion })}
-        </Link>
-      </header>
+      <Link
+        to={releasesPageUrl}
+        className="update-notice"
+        title={t("version_available_download", { version: newVersion })}
+      >
+        {label}
+      </Link>
     );
   }
 
   if (isReadyToInstall) {
     return (
-      <header className="auto-update-sub-header">
-        <button
-          type="button"
-          className="auto-update-sub-header__new-version-button"
-          onClick={handleClickInstallUpdate}
-        >
-          <SyncIcon
-            className="auto-update-sub-header__new-version-icon"
-            size={12}
-          />
-          {t("version_available_install", { version: newVersion })}
-        </button>
-      </header>
+      <button
+        type="button"
+        className="update-notice"
+        onClick={handleClickInstallUpdate}
+        title={t("version_available_install", { version: newVersion })}
+      >
+        {label}
+      </button>
     );
   }
 

@@ -37,5 +37,6 @@ export * from "./error-boundary/error-fallback";
 export * from "./error-boundary/error-boundary";
 export * from "./nav-dock/nav-dock";
 export * from "./traffic-lights/traffic-lights";
+export * from "./update-notice/update-notice";
 export * from "./art-fallback/art-fallback";
 export * from "./protondb-badge/protondb-badge";

@@ -5,6 +5,7 @@ import {
   Sidebar,
   Toast,
   TrafficLights,
+  UpdateNotice,
 } from "@renderer/components";
 import { VideoIcon } from "@primer/octicons-react";
 import {
@@ -694,6 +695,7 @@ export function App() {
         window.electron.platform === "linux") && (
         <div className="title-bar">
           <h4>Chimaera</h4>
+          <UpdateNotice />
 
           <button
             type="button"

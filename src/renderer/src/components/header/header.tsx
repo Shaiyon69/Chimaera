@@ -27,7 +27,6 @@ import {
 } from "@renderer/hooks";
 
 import "./header.scss";
-import { AutoUpdateSubHeader } from "./auto-update-sub-header";
 import { ScanGamesModal, type ScanResult } from "./scan-games-modal";
 import { setFilters, setLibrarySearchQuery } from "@renderer/features";
 import cn from "classnames";
@@ -528,8 +527,6 @@ export function Header() {
       {isOnLibraryPage && isLibraryScanSupported && (
         <Tooltip id={scanButtonTooltipId} style={{ zIndex: 1 }} />
       )}
-
-      <AutoUpdateSubHeader />
 
       <SearchDropdown
         visible={
