@@ -46,6 +46,40 @@ mod tests {
     }
 
     #[test]
+    fn download_started_during_a_metadata_lookup_leaves_the_temp_folder() {
+        let mut engine = Engine::new(0).unwrap();
+        let directory = std::env::temp_dir().join(format!("chimaera-torrent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.to_str().unwrap();
+        let magnet = "magnet:?xt=urn:btih:0000000000000000000000000000000000000002";
+        let (reply, _result) = oneshot::channel();
+        engine.files(Request {
+            method: "torrent_files".into(),
+            params: json!({"magnet": magnet}),
+            reply,
+        });
+        assert_eq!(engine.jobs.len(), 1);
+        action(
+            &mut engine,
+            json!({"action": "start", "game_id": "game", "url": magnet, "save_path": path}),
+        )
+        .unwrap();
+        assert_eq!(engine.pool.len(), 1);
+        assert_eq!(engine.pool[0].save_path, path);
+        // The lookup goes on, on the download's torrent.
+        assert!(Rc::ptr_eq(&engine.jobs[0].handle, &engine.downloads["game"].handle));
+        drop(engine);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn selection_priorities_reject_bad_indices() {
+        assert_eq!(selection_priorities(&[0, 2], 3), Ok(vec![1, 0, 1]));
+        assert_eq!(selection_priorities(&[3], 3), Err("invalid_file_indices".into()));
+        assert_eq!(selection_priorities(&[], 3), Err("empty_selection".into()));
+    }
+
+    #[test]
     fn duplicate_game_cannot_acquire_or_control_an_owned_torrent() {
         let mut engine = Engine::new(0).unwrap();
         let directory = std::env::temp_dir().join(format!("chimaera-torrent-{}", uuid::Uuid::new_v4()));
@@ -159,6 +193,33 @@ pub async fn shutdown() {
     }
 }
 
+fn selection_priorities(indices: &[i64], count: i32) -> Result<Vec<u8>> {
+    if indices.iter().any(|i| *i < 0 || *i >= count as i64) {
+        return Err("invalid_file_indices".into());
+    }
+    if indices.is_empty() {
+        return Err("empty_selection".into());
+    }
+    let mut values = vec![0; count as usize];
+    for index in indices {
+        values[*index as usize] = 1;
+    }
+    Ok(values)
+}
+/// Whether the torrent already downloads exactly these files, so a resume need not re-add it.
+fn selection_is_applied(handle: &Handle, indices: Option<&[i64]>) -> Result<bool> {
+    let Some(indices) = indices else {
+        return Ok(true);
+    };
+    if handle.status()?.metadata == 0 {
+        return Ok(false);
+    }
+    let (_, _, count) = handle.info()?;
+    match selection_priorities(indices, count) {
+        Ok(values) => handle.priorities_match(&values),
+        Err(_) => Ok(false),
+    }
+}
 struct Download {
     handle: Rc<Handle>,
     selected_size: Option<i64>,
@@ -191,6 +252,7 @@ struct Cached {
 struct Pooled {
     handle: Rc<Handle>,
     delete_partfile: bool,
+    save_path: String,
 }
 struct Engine {
     downloads: BTreeMap<String, Download>,
@@ -260,7 +322,17 @@ impl Engine {
         {
             params.append_tracker(&tracker, tier)?;
         }
-        let handle = self.session.add(&params)?;
+        let mut handle = self.session.add(&params)?;
+        // A metadata lookup adds the torrent in the temp folder; a download must not inherit that.
+        let mut replaced = None;
+        if game.is_some() {
+            if let Some(index) = self.unowned_entry_elsewhere(&handle, path)? {
+                let stale = self.pool.remove(index);
+                self.session.remove(&stale.handle, stale.delete_partfile)?;
+                handle = self.session.add(&params)?;
+                replaced = Some(stale.handle);
+            }
+        }
         // libtorrent may return an existing handle for the same info hash.
         // Metadata lookup must not remove or change the active download.
         for entry in &self.pool {
@@ -306,9 +378,29 @@ impl Engine {
         self.pool.push(Pooled {
             handle: handle.clone(),
             delete_partfile: true,
+            save_path: path.to_string(),
         });
+        if let Some(stale) = replaced {
+            for job in &mut self.jobs {
+                if Rc::ptr_eq(&job.handle, &stale) {
+                    job.handle = handle.clone();
+                }
+            }
+        }
         handle.resume()?;
         Ok(handle)
+    }
+    fn unowned_entry_elsewhere(&self, handle: &Handle, path: &str) -> Result<Option<usize>> {
+        for (index, entry) in self.pool.iter().enumerate() {
+            if handle.same(&entry.handle)? {
+                let owned = self
+                    .downloads
+                    .values()
+                    .any(|d| Rc::ptr_eq(&d.handle, &entry.handle));
+                return Ok((!owned && entry.save_path != path).then_some(index));
+            }
+        }
+        Ok(None)
     }
     fn collect_handles(&mut self) {
         self.pool.retain(|entry| {
@@ -522,8 +614,8 @@ impl Engine {
             };
             let trackers = validation::trackers(&request.params["trackers"])?;
             self.cancel_jobs(&game);
-            if indices.is_none() {
-                if let Some(existing) = self.downloads.get(&game) {
+            if let Some(existing) = self.downloads.get(&game) {
+                if selection_is_applied(&existing.handle, indices.as_deref())? {
                     existing.handle.resume()?;
                     for tracker in &trackers {
                         if let Err(e) = existing.handle.add_tracker(tracker) {
@@ -535,7 +627,8 @@ impl Engine {
                     }
                     return Ok(None);
                 }
-            } else if let Some(old) = self.downloads.remove(&game) {
+            }
+            if let Some(old) = self.downloads.remove(&game) {
                 old.handle.pause()?;
                 for entry in &mut self.pool {
                     if Rc::ptr_eq(&old.handle, &entry.handle) {
@@ -645,16 +738,9 @@ impl Engine {
             } => {
                 if priorities.is_none() {
                     let (_, _, count) = job.handle.info()?;
-                    if indices.iter().any(|i| *i < 0 || *i >= count as i64) {
-                        return Err("invalid_file_indices".into());
-                    }
-                    if indices.is_empty() {
-                        return Err("empty_selection".into());
-                    }
+                    let values = selection_priorities(indices, count)?;
                     let mut selected_size = 0;
-                    let mut values = vec![0; count as usize];
-                    for index in indices {
-                        values[*index as usize] = 1;
+                    for index in indices.iter() {
                         selected_size += job.handle.file(*index as i32)?.1;
                     }
                     job.handle.pause()?;
