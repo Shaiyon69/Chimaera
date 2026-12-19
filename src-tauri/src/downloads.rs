@@ -7,9 +7,10 @@
 //! `downloadLayoutState/layout`. One download holds the transfer slot at a time.
 
 use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, UdpSocket};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 use tauri::window::{ProgressBarState, ProgressBarStatus};
@@ -28,6 +29,10 @@ const ENGINE_CHECKING_FILES: i64 = 1;
 const ENGINE_DOWNLOADING_METADATA: i64 = 2;
 const ENGINE_CHECKING_RESUME_DATA: i64 = 7;
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
+/// Wall time past the watch interval that means the computer slept.
+const SLEEP_GAP: Duration = Duration::from_secs(30);
+/// Restarts after a lost connection, one per watch tick; name lookups can lag behind the network.
+const RECOVERY_TRIES: u32 = 10;
 const SEED_SIZE_CHECK_INTERVAL_MS: u64 = 60_000;
 const TORRENT_START_TIMEOUT_MS: u64 = 10_000;
 const SELECTIVE_TORRENT_START_TIMEOUT_MS: u64 = 60_000;
@@ -49,6 +54,8 @@ struct Slot {
     http: Option<(String, Arc<Batch>)>,
     /// The speed limit for new HTTP downloads, in bytes per second.
     limit: Option<u64>,
+    /// Offline, or just back: a failed transfer is restarted instead of parked as an error.
+    recovering: bool,
 }
 
 #[derive(Default)]
@@ -59,6 +66,11 @@ pub struct Downloads {
 }
 
 impl Downloads {
+    /// Whether a download holds the slot now.
+    pub fn is_active(&self) -> bool {
+        self.slot().active.is_some()
+    }
+
     fn slot(&self) -> std::sync::MutexGuard<'_, Slot> {
         self.slot.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -612,6 +624,11 @@ async fn activate_next(app: &AppHandle) -> Result<(), String> {
 
 /// `processNextQueuedDownload`. A failed start is already marked as an error, so try the next one.
 async fn start_next(app: &AppHandle) {
+    // Offline, every queued download would fail in turn; `recover` starts the queue again.
+    if local_address().is_none() {
+        updated(app);
+        return;
+    }
     let state = app.state::<Downloads>();
     let _activation = state.activation.lock().await;
     let attempts = all(&app.state::<Store>()).map(|d| d.len()).unwrap_or(0) + 1;
@@ -1142,7 +1159,9 @@ async fn watch(app: &AppHandle) -> Result<(), String> {
 async fn watch_http(app: &AppHandle, key: &str, job: &Batch) -> Result<(), String> {
     let store = app.state::<Store>();
     let p = job.progress();
+    let waiting = p.state == State::Error && app.state::<Downloads>().slot().recovering;
     match p.state {
+        State::Error if waiting => {}
         State::Error => return runtime_error(app, key, p.error.as_deref().unwrap_or("Download failed")).await,
         State::Paused => return Ok(()),
         State::Active | State::Complete => {}
@@ -1173,7 +1192,7 @@ async fn watch_http(app: &AppHandle, key: &str, job: &Batch) -> Result<(), Strin
             "timeRemaining": eta,
             "isDownloadingMetadata": false,
             "isCheckingFiles": false,
-            "isReconnecting": p.reconnecting,
+            "isReconnecting": p.reconnecting || waiting,
             "progress": progress,
             "gameId": key,
             "download": download,
@@ -1344,7 +1363,7 @@ fn normalize_startup(d: &Value, queue_interrupted: bool) -> Value {
 
 /// `bootstrapDownloadsOnStartup` plus the startup part of src/main/main.ts: resume seeding and the
 /// interrupted (or next queued) download.
-async fn bootstrap(app: &AppHandle) -> Result<(), String> {
+async fn bootstrap(app: &AppHandle, online: bool) -> Result<(), String> {
     let store = app.state::<Store>();
     let mut interrupted: Option<String> = None;
     for d in all(&store)? {
@@ -1396,7 +1415,10 @@ async fn bootstrap(app: &AppHandle) -> Result<(), String> {
     }
     // Same path as a manual resume, so the record shows active (not paused and queued)
     // while libtorrent checks the files already on disk.
-    if let Some(d) = resume {
+    if let Some(d) = resume.as_ref().filter(|_| !online) {
+        // Started before the network was up: first in the queue, which `recover` starts.
+        queue_download(&store, d, Some(0))?;
+    } else if let Some(d) = resume {
         let downloads_state = app.state::<Downloads>();
         let _activation = downloads_state.activation.lock().await;
         match activate(app, &d).await {
@@ -1408,17 +1430,116 @@ async fn bootstrap(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// ---- Recovery after sleep or a network change ----
+
+/// This computer's address on the way to the internet; None when offline. Connecting a UDP socket
+/// only picks a route, so nothing is sent.
+// shortcut: a router that lost its own connection still counts as online; ask the OS when that matters.
+fn local_address() -> Option<IpAddr> {
+    let route = |bind: &str, target: &str| {
+        let socket = UdpSocket::bind(bind).ok()?;
+        socket.connect(target).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    };
+    route("0.0.0.0:0", "1.1.1.1:53").or_else(|| route("[::]:0", "[2606:4700:4700::1111]:53"))
+}
+
+/// Online again after sleep, after being offline, or on another network.
+fn connection_changed(slept: bool, last: Option<IpAddr>, now: Option<IpAddr>) -> bool {
+    now.is_some() && (slept || now != last)
+}
+
+struct Recovery {
+    tries: u32,
+    /// The download that held the slot, and its bytes when the change was seen.
+    transfer: Option<(String, i64)>,
+}
+
+fn bytes_downloaded(d: &Value) -> i64 {
+    num(&d["bytesDownloaded"]).unwrap_or(0)
+}
+
+impl Recovery {
+    /// `previous`: a recovery the connection interrupted, whose download may have left the slot.
+    fn new(app: &AppHandle, previous: Option<Self>) -> Self {
+        let key = app.state::<Downloads>().slot().active.clone();
+        let transfer = key.map(|key| {
+            let record = get(&app.state::<Store>(), &key).ok().flatten().unwrap_or_default();
+            (key, bytes_downloaded(&record))
+        });
+        Self { tries: RECOVERY_TRIES, transfer: transfer.or_else(|| previous?.transfer) }
+    }
+}
+
+/// Restarts the transfer that lost its connection, with a fresh link, or the queue when none was running.
+/// Ok(false): busy, try again next tick.
+async fn recover(app: &AppHandle, transfer: Option<&(String, i64)>) -> Result<bool, String> {
+    let Some((key, bytes)) = transfer else {
+        start_next(app).await;
+        return Ok(true);
+    };
+    let state = app.state::<Downloads>();
+    let store = app.state::<Store>();
+    // Someone is starting or pausing a download right now; theirs wins, and this waits.
+    let Ok(activation) = state.activation.try_lock() else { return Ok(false) };
+    let replaced = state.slot().active.as_ref().is_some_and(|active| active != key);
+    let d = get(&store, key)?.filter(|d| status(d) == "active");
+    // Paused, cancelled or finished since, or the old connection still delivers.
+    let Some(d) = d.filter(|d| !replaced && bytes_downloaded(d) <= *bytes) else {
+        // The queue was held while offline; start it if nothing else did.
+        if !state.is_active() {
+            drop(activation);
+            start_next(app).await;
+        }
+        return Ok(true);
+    };
+    eprintln!("[downloads] connection changed, restarting {key}");
+    pause_runtime(app, key, is_torrent(&d)).await;
+    let Some(d) = get(&store, key)? else { return Ok(true) };
+    start_runtime(app, &d).await.map(|_| true)
+}
+
 /// The download half of the main loop: startup, then the 2-second progress and seed watchers.
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = bootstrap(&app).await {
+        let mut address = local_address();
+        if let Err(e) = bootstrap(&app, address.is_some()).await {
             eprintln!("[downloads] startup failed: {e}");
         }
+        let mut recovery: Option<Recovery> = None;
         loop {
+            let before = SystemTime::now();
             tokio::time::sleep(WATCH_INTERVAL).await;
+            let slept = before.elapsed().is_ok_and(|waited| waited > WATCH_INTERVAL + SLEEP_GAP);
+            let now = local_address();
+            let changed = connection_changed(slept, address, now);
+            app.state::<Downloads>().slot().recovering = now.is_none() || changed || recovery.is_some();
+            // Progress first, so the bytes compared below are this tick's.
             if let Err(e) = watch(&app).await {
                 eprintln!("[downloads] watch: {e}");
             }
+            if changed {
+                // Acted on from the next tick, when a transfer that survived has moved on.
+                recovery = Some(Recovery::new(&app, recovery.take()));
+            } else if let Some(mut pending) = now.and_then(|_| recovery.take()) {
+                match recover(&app, pending.transfer.as_ref()).await {
+                    Ok(true) => {}
+                    Ok(false) => recovery = Some(pending),
+                    Err(e) => {
+                        eprintln!("[downloads] restart after a connection change: {e}");
+                        pending.tries -= 1;
+                        match &pending.transfer {
+                            Some((key, _)) if pending.tries == 0 => {
+                                if let Err(e) = runtime_error(&app, key, &e).await {
+                                    eprintln!("[downloads] {e}");
+                                }
+                            }
+                            _ => recovery = Some(pending),
+                        }
+                    }
+                }
+            }
+            address = now;
             if let Err(e) = seed_status(&app).await {
                 eprintln!("[downloads] seed status: {e}");
             }
@@ -1440,6 +1561,16 @@ mod tests {
             json!({ "shop": "steam", "objectId": "5", "status": "complete", "extracting": true }),
         ];
         assert_eq!(clearable(&downloads), vec![id(&downloads[0])]);
+    }
+
+    #[test]
+    fn recovers_only_when_back_online() {
+        let (home, phone) = (Some(IpAddr::from([192, 168, 1, 2])), Some(IpAddr::from([10, 0, 0, 2])));
+        assert!(!connection_changed(false, home, home));
+        assert!(connection_changed(true, home, home));
+        assert!(connection_changed(false, home, phone));
+        assert!(connection_changed(false, None, home));
+        assert!(!connection_changed(true, home, None));
     }
 
     fn dl(object_id: &str, status: &str, queued: bool, timestamp: u64) -> Value {

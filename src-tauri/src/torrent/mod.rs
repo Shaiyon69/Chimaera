@@ -616,6 +616,10 @@ impl Engine {
             self.cancel_jobs(&game);
             if let Some(existing) = self.downloads.get(&game) {
                 if selection_is_applied(&existing.handle, indices.as_deref())? {
+                    if !seed {
+                        // A failed write (full disk) leaves libtorrent in upload mode; resume keeps it.
+                        existing.handle.download_mode(indices.is_some())?;
+                    }
                     existing.handle.resume()?;
                     for tracker in &trackers {
                         if let Err(e) = existing.handle.add_tracker(tracker) {
