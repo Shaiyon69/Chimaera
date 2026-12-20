@@ -2,7 +2,7 @@
 
 use super::history;
 use super::restore::NOT_SET_UP;
-use super::server::{Outgoing, Server};
+use super::server::{Outgoing, Server, already_there};
 use super::setup::{load, load_device, save, save_device};
 use super::store::ChatStore;
 use serde::Serialize;
@@ -21,7 +21,20 @@ pub struct Sent {
     pub key_changed: bool,
 }
 
+#[cfg(test)]
 pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, content: Content) -> Result<Sent, String> {
+    send_as(server, store, uid, room, uuid::Uuid::new_v4().to_string(), content).await
+}
+
+/// `message`: the ID to send under. A retry passes the ID of the first try, so a message whose
+/// reply was lost is not sent twice.
+pub async fn send_as<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: Content) -> Result<Sent, String> {
+    send_tracked(server, store, uid, room, message, content, &mut false).await
+}
+
+/// As `send_as`; `delivered` is set once the server holds the message, so a local error after
+/// that is not mistaken for a refusal.
+pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: Content, delivered: &mut bool) -> Result<Sent, String> {
     if store.get("self", "done")?.is_none() {
         return Err(NOT_SET_UP.into());
     }
@@ -34,7 +47,6 @@ pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &st
         return Err("You are not in this chat".into());
     }
 
-    let message = uuid::Uuid::new_v4().to_string();
     let body = content.to_bytes();
     let at = history::now_ms();
     let sealed = history::seal(&backup, room, &message, uid, at, &content)?;
@@ -48,9 +60,12 @@ pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &st
         visible: matches!(content, Content::Message { .. }),
     };
 
-    encrypt_and_deliver(server, store, &members, &mut out, &body, None).await?;
-    // Kept so this PC can send it again if a receiving device asks.
-    save(store, "sent", &message, &(room, &content))?;
+    match encrypt_and_deliver(server, store, &members, &mut out, &body, None).await {
+        Err(e) if already_there(&e) => {}
+        sent => sent?,
+    };
+    *delivered = true;
+    keep_sent(store, room, &out, &content)?;
 
     history::apply(store, room, &message, uid, at, &content)?;
     let mut key_changed = false;
@@ -58,6 +73,14 @@ pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &st
         key_changed |= store.get("key_changed", m)?.is_some();
     }
     Ok(Sent { message_id: message, key_changed })
+}
+
+/// Kept so this PC can send it again if a receiving device asks; only the devices it went to may
+/// ask (`ResendRequest` proves who asks, not that they were sent it).
+pub fn keep_sent(store: &ChatStore, room: &str, out: &Outgoing, content: &Content) -> Result<(), String> {
+    save(store, "sent", &out.message, &(room, content))?;
+    let to: Vec<&str> = out.envelopes.iter().map(|e| e.to_device.as_str()).collect();
+    save(store, "sent_to", &out.message, &to)
 }
 
 /// Sends `content` again to one device that could not read it. Same message ID, no new backup.
@@ -94,13 +117,27 @@ pub async fn encrypt_and_deliver<S: Server>(server: &S, store: &ChatStore, membe
 
 /// Checks each member's list against the stored contact and stores the result.
 /// Returns the list versions `chat_send` needs and every device the lists vouch for.
-pub async fn review_members<S: Server>(server: &S, store: &ChatStore, members: &[String]) -> Result<(HashMap<String, u64>, Vec<TrustedDevice>), String> {
+/// `skip_missing`: a send to named devices (a room key, a resend) skips members without a list;
+/// a DM message needs the other person's.
+pub async fn review_members<S: Server>(server: &S, store: &ChatStore, members: &[String], skip_missing: bool) -> Result<(HashMap<String, u64>, Vec<TrustedDevice>), String> {
     let mut versions = HashMap::new();
     let mut devices = Vec::new();
+    let lists = server.device_lists(members).await?;
     for user in members {
-        let list = server.device_list(user).await?.ok_or(PEER_NOT_READY)?;
-        let review = review(store, user, &list)?;
-        versions.insert(user.clone(), list.version);
+        let Some((version, list)) = lists.get(user) else {
+            if skip_missing {
+                continue;
+            }
+            return Err(PEER_NOT_READY.into());
+        };
+        versions.insert(user.clone(), *version);
+        let Some(list) = list else {
+            if skip_missing {
+                continue;
+            }
+            return Err("Server sent a malformed device list".into());
+        };
+        let review = review(store, user, list)?;
         devices.extend(review);
     }
     Ok((versions, devices))
@@ -125,7 +162,7 @@ pub fn review(store: &ChatStore, user: &str, list: &DeviceList) -> Result<Vec<Tr
 async fn encrypt_for<S: Server>(server: &S, store: &ChatStore, members: &[String], out: &mut Outgoing, body: &[u8], only: Option<&[String]>) -> Result<(), String> {
     let mut device = load_device(store)?.ok_or(NOT_SET_UP)?;
     let me = device.public().id;
-    let (versions, mut to) = review_members(server, store, members).await?;
+    let (versions, mut to) = review_members(server, store, members, only.is_some()).await?;
     out.versions = versions;
     if let Some(only) = only {
         to.retain(|d| only.iter().any(|o| o == d.id()) && d.id() != me);

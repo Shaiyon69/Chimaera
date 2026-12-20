@@ -896,14 +896,22 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("chatDevices", accessToken),
   chatRemoveDevice: (accessToken: string, deviceId: string) =>
     ipcRenderer.invoke("chatRemoveDevice", accessToken, deviceId),
-  chatSend: (accessToken: string, roomId: string, content: unknown) =>
-    ipcRenderer.invoke("chatSend", accessToken, roomId, content),
+  chatSend: (
+    accessToken: string,
+    roomId: string,
+    content: unknown,
+    messageId?: string
+  ) => ipcRenderer.invoke("chatSend", accessToken, roomId, content, messageId),
   chatImportAll: (accessToken: string) =>
     ipcRenderer.invoke("chatImportAll", accessToken),
   chatSync: (accessToken: string) =>
     ipcRenderer.invoke("chatSync", accessToken),
-  chatHistory: (accessToken: string, roomId: string, before?: number) =>
-    ipcRenderer.invoke("chatHistory", accessToken, roomId, before),
+  chatHistory: (
+    accessToken: string,
+    roomId: string,
+    before?: number,
+    beforeId?: string
+  ) => ipcRenderer.invoke("chatHistory", accessToken, roomId, before, beforeId),
   chatPeerReady: (accessToken: string, peerId: string) =>
     ipcRenderer.invoke("chatPeerReady", accessToken, peerId),
   chatSafetyNumber: (accessToken: string, peerId: string) =>
@@ -914,6 +922,31 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("chatAcceptKey", accessToken, peerId),
   chatSendImage: (accessToken: string, roomId: string, image: unknown) =>
     ipcRenderer.invoke("chatSendImage", accessToken, roomId, image),
+  chatGroupCreate: (accessToken: string, name: string, members: string[]) =>
+    ipcRenderer.invoke("chatGroupCreate", accessToken, name, members),
+  chatGroupSend: (
+    accessToken: string,
+    roomId: string,
+    content: unknown,
+    messageId?: string
+  ) =>
+    ipcRenderer.invoke(
+      "chatGroupSend",
+      accessToken,
+      roomId,
+      content,
+      messageId
+    ),
+  chatGroupSendImage: (accessToken: string, roomId: string, image: unknown) =>
+    ipcRenderer.invoke("chatGroupSendImage", accessToken, roomId, image),
+  chatGroupSync: (accessToken: string, roomId: string) =>
+    ipcRenderer.invoke("chatGroupSync", accessToken, roomId),
+  chatGroupAdd: (accessToken: string, roomId: string, members: string[]) =>
+    ipcRenderer.invoke("chatGroupAdd", accessToken, roomId, members),
+  chatGroupRemove: (accessToken: string, roomId: string, member: string) =>
+    ipcRenderer.invoke("chatGroupRemove", accessToken, roomId, member),
+  chatGroupLeave: (accessToken: string, roomId: string) =>
+    ipcRenderer.invoke("chatGroupLeave", accessToken, roomId),
   chatFile: (
     accessToken: string,
     roomId: string,

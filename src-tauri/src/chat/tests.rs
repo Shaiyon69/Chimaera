@@ -403,7 +403,7 @@ mod receive {
     }
 
     fn texts_before(pc: &Pc, at: i64) -> Vec<String> {
-        page(&pc.store, "r1", Some(at), 50).unwrap().into_iter().map(|m| m.text).collect()
+        page(&pc.store, "r1", Some((at, "")), 50).unwrap().into_iter().map(|m| m.text).collect()
     }
 
     #[tokio::test]
@@ -544,7 +544,8 @@ mod backup {
         send(&Fake::new("ana", &world), &desktop.store, "ana", "r1", text("hi")).await.unwrap();
         // Bob counts as outside the room for one sync, so the upload is refused.
         world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into()]);
-        assert!(sync(&bob_server, &bob.store).await.is_err());
+        assert_eq!(sync(&bob_server, &bob.store).await.unwrap(), ["r1"]);
+        assert!(!bob.store.list("backup_due").unwrap().is_empty());
         assert_eq!(history(&bob).len(), 1);
         world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into(), "bob".into()]);
         sync(&bob_server, &bob.store).await.unwrap();
@@ -605,12 +606,35 @@ mod files {
         Image { bytes: b"\x89PNG fake pixels".to_vec(), mime: "image/png".into(), name: "cat.png".into() }
     }
 
+    fn new_id() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+
+    #[tokio::test]
+    async fn an_image_whose_reply_was_lost_is_posted_once_by_the_retry() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let id = new_id();
+        world.lose_next_reply.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(send_image(&ana, &desktop.store, "ana", "r1", false, id.clone(), png(), "look".into(), None).await.is_err());
+        send_image(&ana, &desktop.store, "ana", "r1", false, id.clone(), png(), "look".into(), None).await.unwrap();
+        assert_eq!(world.files.lock().unwrap().len(), 1);
+
+        let bob_server = Fake::new("bob", &world);
+        sync(&bob_server, &bob.store).await.unwrap();
+        assert_eq!(page(&bob.store, "r1", None, 50).unwrap().len(), 1);
+        // The retry's own copy points at the one upload, so this PC opens it too.
+        let (_, bytes) = open_file(&ana, &desktop.store, "r1", &id, 0).await.unwrap();
+        assert_eq!(bytes, png().bytes);
+    }
+
     #[tokio::test]
     async fn an_image_reaches_the_other_person_and_opens() {
         let world = Arc::new(World::default());
         let (desktop, _laptop, bob) = people(&world).await;
         let ana = Fake::new("ana", &world);
-        let sent = send_image(&ana, &desktop.store, "ana", "r1", png(), "look".into(), None).await.unwrap();
+        let sent = send_image(&ana, &desktop.store, "ana", "r1", false, new_id(), png(), "look".into(), None).await.unwrap();
 
         // The server only ever holds the sealed bytes.
         let stored = world.files.lock().unwrap().values().next().cloned().unwrap();
@@ -637,7 +661,7 @@ mod files {
         setup(&server, &ana.store, "ana", "PC", vec![]).await.unwrap();
         // Bob never set up the new format, so the message cannot go out.
         world.rooms.lock().unwrap().insert("r1".into(), vec!["ana".into(), "bob".into()]);
-        assert!(send_image(&server, &ana.store, "ana", "r1", png(), String::new(), None).await.is_err());
+        assert!(send_image(&server, &ana.store, "ana", "r1", false, new_id(), png(), String::new(), None).await.is_err());
         assert!(world.files.lock().unwrap().is_empty());
     }
 
@@ -647,9 +671,9 @@ mod files {
         let (desktop, _laptop, _bob) = people(&world).await;
         let ana = Fake::new("ana", &world);
         let svg = Image { mime: "image/svg+xml".into(), ..png() };
-        assert!(send_image(&ana, &desktop.store, "ana", "r1", svg, String::new(), None).await.is_err());
+        assert!(send_image(&ana, &desktop.store, "ana", "r1", false, new_id(), svg, String::new(), None).await.is_err());
         let huge = Image { bytes: vec![0; crate::chat::files::MAX_IMAGE_BYTES + 1], ..png() };
-        assert!(send_image(&ana, &desktop.store, "ana", "r1", huge, String::new(), None).await.is_err());
+        assert!(send_image(&ana, &desktop.store, "ana", "r1", false, new_id(), huge, String::new(), None).await.is_err());
         assert!(world.files.lock().unwrap().is_empty());
     }
 }
@@ -811,6 +835,32 @@ mod group {
     }
 
     #[tokio::test]
+    async fn a_room_key_is_sent_again_only_to_a_device_it_went_to() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+        send(&ana, &desktop.store, "ana", &room, text("before carol")).await.unwrap();
+        let share = read(&world, &bob).into_iter().find(|(_, c)| matches!(c, Content::RoomKey(_))).unwrap().0;
+
+        let carol = pc("carol");
+        setup(&Fake::new("carol", &world), &carol.store, "carol", "PC", vec![]).await.unwrap();
+        world.rooms.lock().unwrap().get_mut(&room).unwrap().push("carol".into());
+        let list = world.lists.lock().unwrap()["ana"].clone();
+        let ana_desktop = Contact::review(None, "ana", &list).unwrap().devices.remove(0);
+        let envelope = shaiyon_ratchet::Envelope { to_user: "ana".into(), to_device: ana_desktop.id().into(), kind: 0, session: "x".into(), body: String::new() };
+        let context = Context { room: &room, message: &share };
+        for (uid, asker) in [("carol", &carol), ("bob", &bob)] {
+            let device = crate::chat::setup::load_device(&asker.store).unwrap().unwrap();
+            crate::chat::receive::ask_again(&Fake::new(uid, &world), &device, &ana_desktop, context, &envelope).await.unwrap();
+        }
+        crate::chat::receive::sync(&ana, &desktop.store).await.unwrap();
+
+        // Carol joined after this key went out: asking for it gets her nothing. Bob had it.
+        assert!(read(&world, &carol).is_empty());
+        assert!(read(&world, &bob).iter().any(|(m, c)| *m == share && matches!(c, Content::RoomKey(_))));
+    }
+
+    #[tokio::test]
     async fn a_group_message_is_stored_once_and_every_other_device_gets_the_key() {
         let world = Arc::new(World::default());
         let (desktop, laptop, bob, room) = group_with_bob(&world).await;
@@ -930,8 +980,8 @@ mod group {
         assert_eq!(kinds, ["created", "added"]);
         let texts: Vec<_> = lines.iter().filter(|m| m.system.is_none()).map(|m| (m.text.as_str(), m.failed)).collect();
         assert_eq!(texts, [("after", false)]);
-        let roles: Vec<_> = crate::chat::group::members(&cara_server, &room).await.unwrap().into_iter().map(|m| (m.id, m.role)).collect();
-        assert_eq!(roles, [("ana".into(), "admin".into()), ("bob".into(), "member".into()), ("cara".into(), "member".into())]);
+        assert_eq!(world.rooms.lock().unwrap()[&room], ["ana", "bob", "cara"]);
+        assert_eq!(world.admins.lock().unwrap()[&room], ["ana"]);
     }
 
     #[tokio::test]
@@ -956,8 +1006,27 @@ mod group {
         crate::chat::restore::restore(&ana, &wiped.store, &shaiyon_keys::KeyVault::new(MemoryStore::default()), "ana", &code, "Wiped").await.unwrap();
         assert!(crate::chat::group::sync(&ana, &wiped.store, &room).await.unwrap());
         assert_eq!(shown(&wiped, &room), [("hi".into(), false, false), ("yo".into(), false, false)]);
+        // Times are the server's, so the order is the same on every PC, membership lines included.
+        let order = |pc: &Pc| crate::chat::history::page(&pc.store, &room, None, 50).unwrap().into_iter().map(|m| (m.id, m.at)).collect::<Vec<_>>();
+        assert_eq!(order(&wiped).len(), 3);
+        assert_eq!(order(&wiped), order(&desktop));
         // Read once: the next sync fetches no sessions and changes nothing.
         assert!(!crate::chat::group::sync(&ana, &wiped.store, &room).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_group_image_goes_out_as_a_group_message_and_opens() {
+        use crate::chat::files::{Image, open_file, send_image};
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let image = Image { bytes: b"pixels".to_vec(), mime: "image/png".into(), name: "cat.png".into() };
+        let sent = send_image(&ana, &desktop.store, "ana", &room, true, uuid::Uuid::new_v4().to_string(), image, "look".into(), None).await.unwrap();
+        assert_eq!(world.group_rows.lock().unwrap().len(), 1);
+
+        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        assert_eq!(open_file(&bob_server, &bob.store, &room, &sent.message_id, 0).await.unwrap().1, b"pixels");
     }
 
     #[tokio::test]
@@ -977,4 +1046,118 @@ mod group {
         assert_ne!(sessions[0], sessions[1]);
         assert!(crate::chat::group::send(&bob_server, &bob.store, "bob", &room, text("x")).await.is_err());
     }
+    #[tokio::test]
+    async fn a_group_message_whose_reply_was_lost_is_there_once_with_or_without_a_retry() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+        // The room key goes out with this one, so the lost reply below is the message's own.
+        send(&ana, &desktop.store, "ana", &room, text("first")).await.unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        world.lose_next_reply.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(crate::chat::group::send_as(&ana, &desktop.store, "ana", &room, id.clone(), text("hi")).await.is_err());
+
+        assert!(crate::chat::group::sync(&ana, &desktop.store, &room).await.unwrap());
+        assert_eq!(shown(&desktop, &room), [("first".into(), false, false), ("hi".into(), false, false)]);
+        crate::chat::group::send_as(&ana, &desktop.store, "ana", &room, id, text("hi")).await.unwrap();
+        assert_eq!(world.group_rows.lock().unwrap().len(), 2);
+        assert_eq!(shown(&desktop, &room), [("first".into(), false, false), ("hi".into(), false, false)]);
+    }
+
+    #[tokio::test]
+    async fn a_send_waits_until_its_new_session_is_backed_up() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+        world.fail_next_session_backup.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(send(&ana, &desktop.store, "ana", &room, text("hi")).await.is_err());
+        assert!(world.group_rows.lock().unwrap().is_empty());
+
+        send(&ana, &desktop.store, "ana", &room, text("hi")).await.unwrap();
+        let session = world.group_rows.lock().unwrap()[0].1.session.clone();
+        assert!(world.group_sessions.lock().unwrap().iter().any(|(user, _, b)| user == "ana" && b.session_id == session));
+    }
+
+    #[tokio::test]
+    async fn a_member_without_a_device_list_does_not_block_the_group() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob, room) = group_with_bob(&world).await;
+        let ana = Fake::new("ana", &world);
+        let bob_list = world.lists.lock().unwrap().remove("bob").unwrap();
+        send(&ana, &desktop.store, "ana", &room, text("hi")).await.unwrap();
+        world.malformed_lists.lock().unwrap().insert("bob".into(), bob_list.version);
+        send(&ana, &desktop.store, "ana", &room, text("again")).await.unwrap();
+        assert_eq!(world.group_rows.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn mail_that_keeps_being_refused_is_dropped_after_five_tries() {
+        let store = pc("ana").store;
+        let tries: Vec<bool> = (0..5).map(|_| crate::chat::receive::gave_up(&store, 7).unwrap()).collect();
+        assert_eq!(tries, [false, false, false, false, true]);
+        assert!(!crate::chat::receive::gave_up(&store, 7).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_row_that_lands_behind_the_cursor_is_still_read() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        for t in ["slow", "fast"] {
+            send(&ana, &desktop.store, "ana", &room, text(t)).await.unwrap();
+        }
+        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        let slow = world.group_rows.lock().unwrap().remove(0);
+        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        assert_eq!(shown(&bob, &room).len(), 1);
+
+        world.group_rows.lock().unwrap().insert(0, slow);
+        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert_eq!(shown(&bob, &room), [("slow".into(), false, false), ("fast".into(), false, false)]);
+    }
+
+    #[tokio::test]
+    async fn a_message_still_waiting_for_its_key_is_not_news_again() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
+        let bob_server = Fake::new("bob", &world);
+        send(&Fake::new("ana", &world), &desktop.store, "ana", &room, text("hi")).await.unwrap();
+        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(!crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn a_dm_whose_reply_was_lost_is_sent_once_by_the_retry() {
+    use self::send::{people, read, text};
+    let world = Arc::new(World::default());
+    let (desktop, _laptop, bob) = people(&world).await;
+    let ana = Fake::new("ana", &world);
+    let id = uuid::Uuid::new_v4().to_string();
+    world.lose_next_reply.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), text("hi")).await.is_err());
+    crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), text("hi")).await.unwrap();
+    assert_eq!(read(&world, &bob), [(id, text("hi"))]);
+    assert_eq!(crate::chat::history::page(&desktop.store, "r1", None, 50).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_restore_that_stopped_half_way_asks_for_the_code_again() {
+    let world = Arc::new(World::default());
+    let pc = pc("ana");
+    let ana = Fake::new("ana", &world);
+    setup(&ana, &pc.store, "ana", "PC", vec![]).await.unwrap();
+    pc.store.delete("self", "done").unwrap();
+    pc.store.put("self", "restoring", b"1").unwrap();
+    assert!(crate::chat::setup::status(&ana, &pc.store, "ana").await.unwrap().needs_recovery);
+}
+
+#[test]
+fn paging_keeps_messages_that_share_a_time() {
+    let pc = pc("ana");
+    for id in ["a", "b", "c"] {
+        crate::chat::history::apply(&pc.store, "r1", id, "ana", 5, &send::text(id)).unwrap();
+    }
+    let ids: Vec<_> = crate::chat::history::page(&pc.store, "r1", Some((5, "c")), 50).unwrap().into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, ["a", "b"]);
 }

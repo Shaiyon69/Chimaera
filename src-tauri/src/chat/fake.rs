@@ -1,7 +1,7 @@
 //! An in-memory server with the migration's write rules, for tests.
 
 use super::server::{
-    BACKUP_BATCH, GROUP_BATCH, GroupCursor, GroupOut, GroupRow, MAIL_BATCH, Mail, Member, OLD_BATCH, OldRow, OwnDevice, Outgoing, Server, SessionBackup, SystemLine,
+    BACKUP_BATCH, GROUP_BATCH, GroupCursor, GroupOut, GroupRow, MAIL_BATCH, Mail, OLD_BATCH, OldRow, OwnDevice, Outgoing, Server, SessionBackup, SystemLine,
     SystemRow,
 };
 use shaiyon_ratchet::{DeviceList, PublicDevice, SignedKey};
@@ -17,6 +17,10 @@ pub struct World {
     pub keys: Mutex<HashMap<String, Vec<SignedKey>>>,
     pub recovery: Mutex<HashMap<String, String>>,
     pub fail_next_upload: AtomicBool,
+    /// The next group session backup upload fails as if the network dropped.
+    pub fail_next_session_backup: AtomicBool,
+    /// Accounts whose stored list does not parse, with its version.
+    pub malformed_lists: Mutex<HashMap<String, u64>>,
     /// The next publish fails as if another device had published first.
     pub stale_next_publish: AtomicBool,
     /// Room ID to member user IDs.
@@ -29,6 +33,8 @@ pub struct World {
     pub messages: Mutex<Vec<String>>,
     /// This many sends fail as if a list changed after the sender read it.
     pub stale_sends: AtomicUsize,
+    /// The next send goes through, but the sender never hears back.
+    pub lose_next_reply: AtomicBool,
     /// Storage path to bytes.
     pub files: Mutex<HashMap<String, Vec<u8>>>,
     /// Old-format DMs by room, oldest first.
@@ -56,7 +62,8 @@ const GROUP_MAX: usize = 50;
 
 impl World {
     fn tick(&self) -> String {
-        format!("{:012}", self.clock.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+        let n = self.clock.fetch_add(1, std::sync::atomic::Ordering::SeqCst) as i64;
+        chrono::DateTime::from_timestamp(1_700_000_000 + n, 0).unwrap().to_rfc3339()
     }
 
     fn line(&self, room: &str, actor: &str, kind: &str, target: Option<&str>) {
@@ -128,11 +135,27 @@ impl Fake {
     pub fn new(user: &str, world: &Arc<World>) -> Self {
         Self { user: user.into(), world: world.clone() }
     }
+
+    fn reply(&self) -> Result<(), String> {
+        if self.world.lose_next_reply.swap(false, Ordering::SeqCst) {
+            return Err("network: timed out".into());
+        }
+        Ok(())
+    }
 }
 
 impl Server for Fake {
     async fn device_list(&self, user: &str) -> Result<Option<DeviceList>, String> {
         Ok(self.world.lists.lock().unwrap().get(user).cloned())
+    }
+
+    async fn device_lists(&self, users: &[String]) -> Result<HashMap<String, (u64, Option<DeviceList>)>, String> {
+        let lists = self.world.lists.lock().unwrap();
+        let mut found: HashMap<String, (u64, Option<DeviceList>)> = users.iter().filter_map(|u| Some((u.clone(), (lists.get(u)?.version, lists.get(u).cloned())))).collect();
+        for (user, version) in self.world.malformed_lists.lock().unwrap().iter().filter(|(u, _)| users.contains(u)) {
+            found.insert(user.clone(), (*version, None));
+        }
+        Ok(found)
     }
 
     async fn own_devices(&self) -> Result<Vec<OwnDevice>, String> {
@@ -241,13 +264,19 @@ impl Server for Fake {
             return Err("PT409: stale device list".into());
         }
         let lists = self.world.lists.lock().unwrap();
-        if members.iter().any(|m| lists.get(m).map_or(0, |l| l.version) != out.versions.get(m).copied().unwrap_or(0)) {
+        let malformed = self.world.malformed_lists.lock().unwrap();
+        let version = |m: &String| lists.get(m).map(|l| l.version).or_else(|| malformed.get(m).copied()).unwrap_or(0);
+        if members.iter().any(|m| version(m) != out.versions.get(m).copied().unwrap_or(0)) {
             return Err("PT409: stale device list".into());
         }
         let devices = self.world.devices.lock().unwrap();
         let approved = |user: &str, id: &str| devices.iter().any(|d| d.0 == user && d.1 == id && d.2);
         if !approved(&self.user, &out.from_device) {
             return Err("P0001: unknown sending device".into());
+        }
+        // `message_backup` holds one row per user and message.
+        if out.backup.is_some() && self.world.backups.lock().unwrap().iter().any(|b| b.0 == self.user && b.1 == out.message) {
+            return Err("23505: duplicate key".into());
         }
         if !out.envelopes.iter().all(|e| members.contains(&e.to_user) && approved(&e.to_user, &e.to_device)) {
             return Err("P0001: unknown receiving device".into());
@@ -266,7 +295,7 @@ impl Server for Fake {
         if out.visible {
             self.world.messages.lock().unwrap().push(out.message.clone());
         }
-        Ok(())
+        self.reply()
     }
 
     async fn mailbox(&self, device: &str, after: i64) -> Result<Vec<Mail>, String> {
@@ -426,7 +455,7 @@ impl Server for Fake {
         if out.visible {
             self.world.messages.lock().unwrap().push(out.message.clone());
         }
-        Ok(())
+        self.reply()
     }
 
     async fn group_messages(&self, room: &str, after: &GroupCursor) -> Result<Vec<GroupRow>, String> {
@@ -449,16 +478,10 @@ impl Server for Fake {
         Ok(lines.iter().filter(|(rm, r)| rm == room && newer(r)).map(|(_, r)| r.clone()).take(GROUP_BATCH).collect())
     }
 
-    async fn group_members(&self, room: &str) -> Result<Vec<Member>, String> {
-        if !self.world.member(room, &self.user) {
-            return Ok(Vec::new());
-        }
-        let admins = self.world.admins.lock().unwrap().get(room).cloned().unwrap_or_default();
-        let members = self.world.rooms.lock().unwrap().get(room).cloned().unwrap_or_default();
-        Ok(members.into_iter().map(|id| Member { role: if admins.contains(&id) { "admin" } else { "member" }.into(), id }).collect())
-    }
-
     async fn put_group_session(&self, room: &str, backup: &SessionBackup) -> Result<(), String> {
+        if self.world.fail_next_session_backup.swap(false, Ordering::SeqCst) {
+            return Err("network down".into());
+        }
         if !self.world.member(room, &self.user) {
             return Err("42501: row-level security".into());
         }

@@ -1,9 +1,11 @@
 //! Images in the new format. Rust encrypts, uploads and opens them, so a file's key never
 //! reaches the renderer.
 
+use super::group;
 use super::history::{self, Message};
 use super::send::{self, Sent};
-use super::server::Server;
+use super::server::{Server, refused};
+use super::setup::{load, save};
 use super::store::ChatStore;
 use serde_json::{Value, json};
 use shaiyon_ratchet::{Content, FilePointer, decrypt_file, encrypt_file};
@@ -11,6 +13,8 @@ use shaiyon_ratchet::{Content, FilePointer, decrypt_file, encrypt_file};
 /// Same list as the renderer's `IMAGE_TYPES`.
 pub const IMAGE_TYPES: [&str; 5] = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"];
 pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+/// Store kind: the upload of an image whose message has not gone out yet, by message ID.
+const UPLOADED: &str = "image_uploaded";
 
 pub struct Image {
     pub bytes: Vec<u8>,
@@ -20,26 +24,49 @@ pub struct Image {
 
 /// Uploads the sealed image, then sends the message that carries its key. The upload is removed
 /// if the message does not go out. Images always go as spoilers, like the old format.
-pub async fn send_image<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, image: Image, caption: String, reply_to: Option<String>) -> Result<Sent, String> {
+/// A retry with the same `message` reuses the first upload, so a lost reply never posts it twice.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_image<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, in_group: bool, message: String, image: Image, caption: String, reply_to: Option<String>) -> Result<Sent, String> {
     if !IMAGE_TYPES.contains(&image.mime.as_str()) {
         return Err("Unsupported image type".into());
     }
     if image.bytes.is_empty() || image.bytes.len() > MAX_IMAGE_BYTES {
         return Err("Image is too large".into());
     }
-    let name: String = image.name.trim().chars().take(160).collect();
-    let size = image.bytes.len() as u64;
-    let (key, sealed) = encrypt_file(&image.bytes).map_err(|e| e.to_string())?;
-    let path = format!("{uid}/{room}/{}", uuid::Uuid::new_v4());
-    server.upload_file(&path, sealed).await?;
+    let file = match load::<FilePointer>(store, UPLOADED, &message)? {
+        Some(file) => file,
+        None => {
+            let name: String = image.name.trim().chars().take(160).collect();
+            let size = image.bytes.len() as u64;
+            let (key, sealed) = encrypt_file(&image.bytes).map_err(|e| e.to_string())?;
+            let path = format!("{uid}/{room}/{}", uuid::Uuid::new_v4());
+            server.upload_file(&path, sealed).await?;
+            let file = FilePointer { path, key, name: if name.is_empty() { "image".into() } else { name }, mime: image.mime, size, spoiler: true };
+            save(store, UPLOADED, &message, &file)?;
+            file
+        }
+    };
+    let path = file.path.clone();
 
-    let file = FilePointer { path: path.clone(), key, name: if name.is_empty() { "image".into() } else { name }, mime: image.mime, size, spoiler: true };
     let content = Content::Message { text: caption, reply_to, files: vec![file], spoiler: true };
-    match send::send(server, store, uid, room, content).await {
-        Ok(sent) => Ok(sent),
+    let mut delivered = false;
+    let sent = if in_group {
+        group::send_tracked(server, store, uid, room, message.clone(), content, &mut delivered).await
+    } else {
+        send::send_tracked(server, store, uid, room, message.clone(), content, &mut delivered).await
+    };
+    match sent {
+        Ok(sent) => {
+            store.delete(UPLOADED, &message)?;
+            Ok(sent)
+        }
         Err(e) => {
-            // Useless without its message; a leftover only costs storage.
-            let _ = server.remove_file(&path).await;
+            // Useless without its message; a leftover only costs storage. After a lost reply the
+            // message may be out, and then the others still need the file.
+            if !delivered && refused(&e) {
+                let _ = server.remove_file(&path).await;
+                store.delete(UPLOADED, &message)?;
+            }
             Err(e)
         }
     }

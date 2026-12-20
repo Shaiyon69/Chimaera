@@ -135,6 +135,23 @@ declare global {
     files?: ChatFileInfo[];
     /** Images on an old-format DM that could not be copied. */
     oldPhotos?: number;
+    /** A group's membership line; the server writes it in plain text. */
+    system?: ChatSystemLine;
+  }
+
+  interface ChatSystemLine {
+    kind: "created" | "added" | "removed" | "left";
+    /** Whom it happened to; null for "created". */
+    target: string | null;
+  }
+
+  interface ChatImage {
+    /** Base64 of the prepared image. */
+    data: string;
+    mime: string;
+    name: string;
+    caption: string;
+    replyTo?: string;
   }
 
   interface ChatFileInfo {
@@ -528,10 +545,12 @@ declare global {
     chatSaveRecoveryCode: (code: string) => Promise<boolean>;
     chatDevices: (accessToken: string) => Promise<ChatDeviceInfo[]>;
     chatRemoveDevice: (accessToken: string, deviceId: string) => Promise<void>;
+    /** A retry passes the first try's `messageId`, so it can't become a second message. */
     chatSend: (
       accessToken: string,
       roomId: string,
-      content: ChatContent
+      content: ChatContent,
+      messageId?: string
     ) => Promise<{ messageId: string; keyChanged: boolean }>;
     /** The IDs of the rooms whose history changed. */
     /** Copies every old DM into this PC's local history; returns the rooms copied now. */
@@ -541,7 +560,8 @@ declare global {
     chatHistory: (
       accessToken: string,
       roomId: string,
-      before?: number
+      before?: number,
+      beforeId?: string
     ) => Promise<ChatMessage[]>;
     chatPeerReady: (accessToken: string, peerId: string) => Promise<ChatPeer>;
     chatSafetyNumber: (accessToken: string, peerId: string) => Promise<string>;
@@ -556,15 +576,38 @@ declare global {
     chatSendImage: (
       accessToken: string,
       roomId: string,
-      image: {
-        /** Base64 of the prepared image. */
-        data: string;
-        mime: string;
-        name: string;
-        caption: string;
-        replyTo?: string;
-      }
+      image: ChatImage
     ) => Promise<{ messageId: string; keyChanged: boolean }>;
+    /** Returns the new group's room id. An empty name leaves it unnamed. */
+    chatGroupCreate: (
+      accessToken: string,
+      name: string,
+      members: string[]
+    ) => Promise<string>;
+    chatGroupSend: (
+      accessToken: string,
+      roomId: string,
+      content: ChatContent,
+      messageId?: string
+    ) => Promise<{ messageId: string; keyChanged: boolean }>;
+    chatGroupSendImage: (
+      accessToken: string,
+      roomId: string,
+      image: ChatImage
+    ) => Promise<{ messageId: string; keyChanged: boolean }>;
+    /** True when the group's history changed. */
+    chatGroupSync: (accessToken: string, roomId: string) => Promise<boolean>;
+    chatGroupAdd: (
+      accessToken: string,
+      roomId: string,
+      members: string[]
+    ) => Promise<void>;
+    chatGroupRemove: (
+      accessToken: string,
+      roomId: string,
+      member: string
+    ) => Promise<void>;
+    chatGroupLeave: (accessToken: string, roomId: string) => Promise<void>;
     /** The decrypted file `index` of a stored message, as base64. */
     chatFile: (
       accessToken: string,

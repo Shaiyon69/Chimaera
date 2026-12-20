@@ -96,7 +96,7 @@ async fn copy_image<S: Server>(server: &S, store: &ChatStore, keys: &Keys<'_>, m
     let blob = match server.download_file(&path).await {
         Ok(b) => b,
         // Deleted or not ours to read: nothing to retry.
-        Err(e) if e.starts_with("4") => return Ok(None),
+        Err(e) if ["400", "403", "404", "410"].iter().any(|c| e.starts_with(c)) => return Ok(None),
         Err(e) => return Err(e),
     };
     let Ok(blob) = serde_json::from_slice::<serde_json::Value>(&blob) else { return Ok(None) };
@@ -139,7 +139,7 @@ fn to_message(row: &OldRow, text: Option<String>) -> Message {
     for r in &row.message_reactions {
         reactions.entry(r.emoji.clone()).or_default().push(r.profile_id.clone());
     }
-    let at = chrono::DateTime::parse_from_rfc3339(&row.created_at).map_or(0, |t| t.timestamp_millis());
+    let at = history::server_ms(&row.created_at);
     Message {
         id: row.id.clone(),
         from_user: row.profile_id.clone(),

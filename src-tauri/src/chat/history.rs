@@ -41,12 +41,13 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-/// Stores a whole message as it is, unless one with its ID is already there.
-pub fn insert(store: &ChatStore, room: &str, message: &Message) -> Result<(), String> {
+/// Stores a whole message as it is, unless one with its ID is already there. Returns whether it did.
+pub fn insert(store: &ChatStore, room: &str, message: &Message) -> Result<bool, String> {
     if store.get(&kind(room), &message.id)?.is_some() {
-        return Ok(());
+        return Ok(false);
     }
-    save(store, &kind(room), &message.id, message)
+    save(store, &kind(room), &message.id, message)?;
+    Ok(true)
 }
 
 /// The plain text of a `message_backup` row. The sender and every receiving PC write one, so a
@@ -102,6 +103,19 @@ pub fn get(store: &ChatStore, room: &str, id: &str) -> Result<Option<Message>, S
     load(store, &kind(room), id)
 }
 
+/// Milliseconds since the epoch of a server `created_at`, or 0 when it will not parse.
+pub fn server_ms(created_at: &str) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(created_at).map_or(0, |t| t.timestamp_millis())
+}
+
+/// Moves a stored message to `at`. Returns whether that changed it.
+pub fn restamp(store: &ChatStore, room: &str, id: &str, at: i64) -> Result<bool, String> {
+    let Some(mut m) = get(store, room, id)?.filter(|m| m.at != at) else { return Ok(false) };
+    m.at = at;
+    save(store, &kind(room), id, &m)?;
+    Ok(true)
+}
+
 /// Strictly increasing, so messages read in one sync keep the server's order.
 pub fn now_ms() -> i64 {
     static LAST: AtomicI64 = AtomicI64::new(0);
@@ -110,15 +124,16 @@ pub fn now_ms() -> i64 {
     next(LAST.try_update(Ordering::SeqCst, Ordering::SeqCst, |last| Some(next(last))).unwrap_or_default())
 }
 
-/// Messages before `before` (milliseconds), oldest first, at most `limit`.
+/// Messages before `before` (milliseconds and message ID, as several can share a time), oldest
+/// first, at most `limit`.
 /// shortcut: reads the whole room each call; add an index row per room if rooms get large.
-pub fn page(store: &ChatStore, room: &str, before: Option<i64>, limit: usize) -> Result<Vec<Message>, String> {
+pub fn page(store: &ChatStore, room: &str, before: Option<(i64, &str)>, limit: usize) -> Result<Vec<Message>, String> {
     let mut all: Vec<Message> = store
         .list(&kind(room))?
         .iter()
         .map(|b| serde_json::from_slice(b).map_err(|_| "Chat history row is malformed".to_string()))
         .collect::<Result<_, _>>()?;
-    all.retain(|m| before.is_none_or(|b| m.at < b));
+    all.retain(|m| before.is_none_or(|b| (m.at, m.id.as_str()) < b));
     all.sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
     Ok(all.split_off(all.len().saturating_sub(limit)))
 }
@@ -198,7 +213,7 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
             }
             save(store, &kind, target, &m)
         }
-        // Group keys are state, not history; `receive` never passes them here.
+        // Group keys are state, not history; `receive` passes them only to clear a placeholder.
         Content::RoomKey(_) | Content::Unknown => Ok(()),
     }
 }

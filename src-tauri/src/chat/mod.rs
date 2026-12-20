@@ -91,6 +91,12 @@ fn room_id(room: &str) -> Result<String, String> {
     uuid::Uuid::parse_str(room).map(|u| u.to_string()).map_err(|_| "Unknown chat".into())
 }
 
+/// The ID a retry reuses; a new one for a first try.
+fn message_id(id: Option<&str>) -> Result<String, String> {
+    let Some(id) = id else { return Ok(uuid::Uuid::new_v4().to_string()) };
+    uuid::Uuid::parse_str(id).map(|u| u.to_string()).map_err(|_| "Unknown message".into())
+}
+
 /// Goes into a REST filter, so only a UUID is let through.
 fn peer_id(peer: &str) -> Result<String, String> {
     uuid::Uuid::parse_str(peer).map(|u| u.to_string()).map_err(|_| "Unknown person".into())
@@ -126,12 +132,14 @@ pub async fn accept_key(data_dir: &Path, token: &str, peer: &str) -> Result<Valu
     peer::accept_key(&server, &store, &peer).await.map(|_| Value::Null)
 }
 
-pub async fn send(data_dir: &Path, token: &str, room: &str, content: Value) -> Result<Value, String> {
+/// `message`: the ID to send under, so a retry is not a second message.
+pub async fn send(data_dir: &Path, token: &str, room: &str, content: Value, message: Option<&str>) -> Result<Value, String> {
     let room = room_id(room)?;
+    let message = message_id(message)?;
     let content = serde_json::from_value(content).map_err(|_| "Malformed message")?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    send::send(&server, &store, &server.user, &room, content).await.map(|s| json!(s))
+    send::send_as(&server, &store, &server.user, &room, message, content).await.map(|s| json!(s))
 }
 
 /// Returns the new group's room ID.
@@ -143,19 +151,13 @@ pub async fn group_create(data_dir: &Path, token: &str, name: &str, members: Val
     group::create(&server, &store, name.trim(), &members).await.map(|room| json!(room))
 }
 
-pub async fn group_send(data_dir: &Path, token: &str, room: &str, content: Value) -> Result<Value, String> {
+pub async fn group_send(data_dir: &Path, token: &str, room: &str, content: Value, message: Option<&str>) -> Result<Value, String> {
     let room = room_id(room)?;
+    let message = message_id(message)?;
     let content = serde_json::from_value(content).map_err(|_| "Malformed message")?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    group::send(&server, &store, &server.user, &room, content).await.map(|s| json!(s))
-}
-
-pub async fn group_members(data_dir: &Path, token: &str, room: &str) -> Result<Value, String> {
-    let room = room_id(room)?;
-    let _busy = BUSY.lock().await;
-    let (server, _store) = open(data_dir, token).await?;
-    group::members(&server, &room).await.map(|m| json!(m))
+    group::send_as(&server, &store, &server.user, &room, message, content).await.map(|s| json!(s))
 }
 
 pub async fn group_add(data_dir: &Path, token: &str, room: &str, members: Value) -> Result<Value, String> {
@@ -216,9 +218,10 @@ pub async fn import_all(data_dir: &Path, token: &str) -> Result<Value, String> {
 /// Messages per history page; the renderer's `MESSAGE_PAGE_SIZE` must match.
 const PAGE: usize = 100;
 
-/// Up to `PAGE` messages before `before` (milliseconds since the epoch), oldest first.
-pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Option<i64>) -> Result<Value, String> {
+/// Up to `PAGE` messages before `before` (milliseconds since the epoch) and `before_id`, oldest first.
+pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Option<i64>, before_id: &str) -> Result<Value, String> {
     let room = room_id(room)?;
+    let before = before.map(|at| (at, before_id));
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
     if before.is_none() {
@@ -235,8 +238,8 @@ pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Opti
     Ok(Value::Array(messages.iter().map(files::for_renderer).collect()))
 }
 
-/// `image` is `{ data (base64), mime, name, caption, replyTo? }`.
-pub async fn send_image(data_dir: &Path, token: &str, room: &str, image: Value) -> Result<Value, String> {
+/// `image` is `{ data (base64), mime, name, caption, replyTo?, messageId? }`; a retry passes the same `messageId`.
+pub async fn send_image(data_dir: &Path, token: &str, room: &str, in_group: bool, image: Value) -> Result<Value, String> {
     use base64::Engine;
     let room = room_id(room)?;
     let field = |k: &str| image[k].as_str().unwrap_or_default().to_string();
@@ -247,10 +250,11 @@ pub async fn send_image(data_dir: &Path, token: &str, room: &str, image: Value) 
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Malformed image")?;
     let reply_to = image["replyTo"].as_str().map(String::from);
+    let message = message_id(image["messageId"].as_str())?;
     let image_in = files::Image { bytes, mime: field("mime"), name: field("name") };
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    files::send_image(&server, &store, &server.user, &room, image_in, field("caption"), reply_to).await.map(|s| json!(s))
+    files::send_image(&server, &store, &server.user, &room, in_group, message, image_in, field("caption"), reply_to).await.map(|s| json!(s))
 }
 
 /// `{ mime, data (base64) }` of one image in a stored message.

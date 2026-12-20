@@ -92,18 +92,12 @@ pub struct SystemRow {
     pub system: SystemLine,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub struct Member {
-    #[serde(rename(deserialize = "profile_id"))]
-    pub id: String,
-    pub role: String,
-}
 
 /// Where a group read stopped: the last row's (created_at, id).
 pub type GroupCursor = Option<(String, String)>;
 
 /// A row of `chat_group_session_backup`: an `InboundGroup` sealed with the backup key.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct SessionBackup {
     pub session_id: String,
     pub owner_device: String,
@@ -148,11 +142,24 @@ pub struct OldReaction {
     pub emoji: String,
 }
 
+/// Whether the server definitely said no. A timeout, a lost reply or a 5xx may still have gone through.
+pub fn refused(error: &str) -> bool {
+    !error.starts_with("network") && !error.starts_with('5')
+}
+
+/// The server already has a row with this ID: an earlier try went through and its reply was lost.
+pub fn already_there(error: &str) -> bool {
+    error.starts_with("23505")
+}
+
 /// Async fns in a trait: only used generically (the real one and the test fake), never as `dyn`.
 #[allow(async_fn_in_trait)]
 pub trait Server {
     /// The signed device list the server holds for `user`, if any.
     async fn device_list(&self, user: &str) -> Result<Option<DeviceList>, String>;
+    /// The list version and list of several accounts in one read. An account without one is left
+    /// out; a list that does not parse is `None`, with its version, which `chat_send` still checks.
+    async fn device_lists(&self, users: &[String]) -> Result<HashMap<String, (u64, Option<DeviceList>)>, String>;
     async fn own_devices(&self) -> Result<Vec<OwnDevice>, String>;
     async fn register_device(&self, device: &PublicDevice, name: &str) -> Result<(), String>;
     async fn publish_device_list(&self, list: &DeviceList) -> Result<(), String>;
@@ -173,7 +180,7 @@ pub trait Server {
     /// (message ID, sealed body).
     async fn backups(&self, room: &str, offset: usize) -> Result<Vec<(String, String)>, String>;
     /// Up to `OLD_BATCH` old-format DMs of `room` from `offset`, oldest first. New-format stubs
-    /// (`sender_device` set) are left out.
+    /// (`sender_device` set) are left out, and so are disappearing messages.
     async fn old_messages(&self, room: &str, offset: usize) -> Result<Vec<OldRow>, String>;
     /// Every DM room the signed-in user is in.
     async fn my_rooms(&self) -> Result<Vec<String>, String>;
@@ -193,7 +200,6 @@ pub trait Server {
     async fn group_messages(&self, room: &str, after: &GroupCursor) -> Result<Vec<GroupRow>, String>;
     /// Up to `GROUP_BATCH` membership lines after `after`, oldest first.
     async fn group_system(&self, room: &str, after: &GroupCursor) -> Result<Vec<SystemRow>, String>;
-    async fn group_members(&self, room: &str) -> Result<Vec<Member>, String>;
     /// Replaces a row with the same (session, owner device): a merged session may know more.
     async fn put_group_session(&self, room: &str, backup: &SessionBackup) -> Result<(), String>;
     /// Up to `BACKUP_BATCH` of this user's session rows for `room` from `offset`.
@@ -241,11 +247,13 @@ impl Rest {
             .timeout(std::time::Duration::from_secs(20))
     }
 
-    /// PostgREST errors come back as `"<code>: <message>"`, so callers can match `PT409`.
+    /// PostgREST errors come back as `"<code>: <message>"`, so callers can match `PT409`. A request
+    /// with no readable answer is `"network: ..."` (see `refused`).
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<Value, String> {
-        let res = req.send().await.map_err(|e| e.to_string())?;
+        let network = |e: reqwest::Error| format!("network: {e}");
+        let res = req.send().await.map_err(network)?;
         let status = res.status();
-        let text = res.text().await.map_err(|e| e.to_string())?;
+        let text = res.text().await.map_err(network)?;
         if !status.is_success() {
             let err: Option<PgError> = serde_json::from_str(&text).ok();
             let (code, message) = err.map(|e| (e.code, e.message)).unwrap_or_default();
@@ -274,6 +282,25 @@ impl Server for Rest {
             None => Ok(None),
             Some(row) => serde_json::from_value(row["device_list"].clone()).map(Some).map_err(|_| "Server sent a malformed device list".into()),
         }
+    }
+
+    async fn device_lists(&self, users: &[String]) -> Result<HashMap<String, (u64, Option<DeviceList>)>, String> {
+        let path = format!("chat_accounts?select=profile_id,version,device_list&profile_id=in.({})", users.join(","));
+        let rows = self.send(self.request(reqwest::Method::GET, &path)).await?;
+        // Parsed per row, so one bad list cannot block a whole group.
+        Ok(rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                let user = r["profile_id"].as_str()?.to_string();
+                let list = serde_json::from_value(r["device_list"].clone()).ok();
+                if list.is_none() {
+                    eprintln!("[Chat] Malformed device list for {user}");
+                }
+                Some((user, (r["version"].as_u64()?, list)))
+            })
+            .collect())
     }
 
     async fn own_devices(&self) -> Result<Vec<OwnDevice>, String> {
@@ -386,14 +413,17 @@ impl Server for Rest {
     async fn old_messages(&self, room: &str, offset: usize) -> Result<Vec<OldRow>, String> {
         let path = format!(
             "messages?select=id,profile_id,content,created_at,is_spoiler,is_edited,reply_to_message_id,message_reactions(profile_id,emoji),message_attachments(file_url,file_type,file_name,is_spoiler)\
-             &dm_room_id=eq.{room}&is_deleted=eq.false&order=created_at,id&limit={OLD_BATCH}&offset={offset}"
+             &dm_room_id=eq.{room}&is_deleted=eq.false&expires_at=is.null&order=created_at,id&limit={OLD_BATCH}&offset={offset}"
         );
-        let rows = match self.send(self.request(reqwest::Method::GET, &format!("{path}&sender_device=is.null"))).await {
-            // Before the chat tables are deployed there is no `sender_device`, and no new-format rows either.
-            Err(e) if e.starts_with("42703") => self.send(self.request(reqwest::Method::GET, &path)).await?,
-            other => other?,
-        };
-        serde_json::from_value(rows).map_err(|_| "Server sent malformed messages".into())
+        // Before the chat tables are deployed there is no `sender_device`, and no new-format rows either.
+        // `system` (a group's membership lines) comes with the later groups migration.
+        for filter in ["&sender_device=is.null&system=is.null", "&sender_device=is.null", ""] {
+            match self.send(self.request(reqwest::Method::GET, &format!("{path}{filter}"))).await {
+                Err(e) if e.starts_with("42703") && !filter.is_empty() => {}
+                other => return serde_json::from_value(other?).map_err(|_| "Server sent malformed messages".into()),
+            }
+        }
+        unreachable!("the last filter always returns")
     }
 
     async fn my_rooms(&self) -> Result<Vec<String>, String> {
@@ -416,11 +446,12 @@ impl Server for Rest {
     }
 
     async fn download_file(&self, path: &str) -> Result<Vec<u8>, String> {
-        let res = self.storage(reqwest::Method::GET, &format!("authenticated/{FILE_BUCKET}/{path}")).send().await.map_err(|e| e.to_string())?;
+        let res = self.storage(reqwest::Method::GET, &format!("authenticated/{FILE_BUCKET}/{path}")).send().await.map_err(|e| format!("network: {e}"))?;
         if !res.status().is_success() {
-            return Err(format!("{}: file download failed", res.status().as_u16()));
+            let status = res.status().as_u16();
+            return Err(format!("{}: file download failed", storage_code(status, &res.text().await.unwrap_or_default())));
         }
-        res.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string())
+        res.bytes().await.map(|b| b.to_vec()).map_err(|e| format!("network: {e}"))
     }
 
     async fn remove_file(&self, path: &str) -> Result<(), String> {
@@ -470,11 +501,6 @@ impl Server for Rest {
         serde_json::from_value(self.send(after_cursor(self.request(reqwest::Method::GET, &path), after)).await?).map_err(|_| "Server sent malformed membership lines".into())
     }
 
-    async fn group_members(&self, room: &str) -> Result<Vec<Member>, String> {
-        let rows = self.send(self.request(reqwest::Method::GET, &format!("dm_members?select=profile_id,role&dm_room_id=eq.{room}&order=added_at"))).await?;
-        serde_json::from_value(rows).map_err(|_| "Server sent a malformed member list".into())
-    }
-
     async fn put_group_session(&self, room: &str, backup: &SessionBackup) -> Result<(), String> {
         let req = self
             .request(reqwest::Method::POST, "chat_group_session_backup?on_conflict=profile_id,session_id,owner_device")
@@ -498,10 +524,44 @@ impl Server for Rest {
     }
 }
 
+/// Storage answers 400 for a missing file and for an expired session alike; the body tells which.
+fn storage_code(status: u16, body: &str) -> String {
+    if status != 400 {
+        return status.to_string();
+    }
+    let lower = body.to_ascii_lowercase();
+    if lower.contains("jwt") || lower.contains("claim") {
+        return "401".into();
+    }
+    let body: Value = serde_json::from_str(body).unwrap_or_default();
+    body["statusCode"].as_str().map_or_else(|| status.to_string(), Into::into)
+}
+
 /// Keyset paging after (created_at, id). `.query` encodes the `+` in the timestamp's offset.
 fn after_cursor(req: reqwest::RequestBuilder, after: &GroupCursor) -> reqwest::RequestBuilder {
     match after {
         Some((at, id)) => req.query(&[("or", format!("(created_at.gt.{at},and(created_at.eq.{at},id.gt.{id}))"))]),
         None => req,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{refused, storage_code};
+
+    #[test]
+    fn an_expired_session_is_not_a_missing_file() {
+        assert_eq!(storage_code(400, r#"{"statusCode":"404","error":"not_found","message":"Object not found"}"#), "404");
+        assert_eq!(storage_code(400, r#"{"statusCode":"403","error":"Unauthorized","message":"\"exp\" claim timestamp check failed"}"#), "401");
+        assert_eq!(storage_code(429, ""), "429");
+        assert_eq!(storage_code(400, "oops"), "400");
+    }
+
+    #[test]
+    fn only_a_clear_answer_counts_as_refused() {
+        assert!(refused("P0001: not a member of this chat"));
+        assert!(refused("KEY_CHANGED"));
+        assert!(!refused("network: timed out"));
+        assert!(!refused("504: gateway timeout"));
     }
 }
