@@ -16,6 +16,7 @@ export function ChatPrivacy() {
   const phase = useE2eePhase();
   const [devices, setDevices] = useState<ChatDeviceInfo[]>([]);
   const [failed, setFailed] = useState(false);
+  const [removeFailed, setRemoveFailed] = useState(false);
   const [makingCode, setMakingCode] = useState(false);
 
   const load = useCallback(async () => {
@@ -43,11 +44,12 @@ export function ChatPrivacy() {
   }
 
   const remove = async (id: string) => {
+    setRemoveFailed(false);
     try {
       await window.electron.chatRemoveDevice(await chatToken(), id);
     } catch (err) {
       logger.error("Failed to remove chat device", err);
-      setFailed(true);
+      setRemoveFailed(true);
     }
     await load();
   };
@@ -59,6 +61,11 @@ export function ChatPrivacy() {
         {failed && (
           <p className="chat-security__text" role="alert">
             {t("load_failed")}
+          </p>
+        )}
+        {removeFailed && (
+          <p className="chat-security__text" role="alert">
+            {t("remove_failed")}
           </p>
         )}
       </section>

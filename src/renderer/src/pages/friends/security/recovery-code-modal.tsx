@@ -30,6 +30,8 @@ export function RecoveryCodeModal({
     chatToken()
       .then((token) => window.electron.chatNewRecoveryCode(token))
       .then((next) => {
+        // The old code stopped working just now: ask again unless this one gets saved.
+        localStorage.setItem(BACKUP_BANNER, "1");
         if (!cancelled) setCode(next);
       })
       .catch((err) => {
