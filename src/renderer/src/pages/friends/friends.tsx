@@ -6,6 +6,9 @@ import { useLastMessages } from "./messapp/use-last-messages";
 import { useMessapp } from "./messapp/use-messapp";
 import { usePresence } from "./messapp/presence";
 import { setViewingPeer } from "./messapp/unread";
+import { groupTitle } from "./messapp/groups-core";
+import { useGroups } from "./messapp/use-groups";
+import { GroupMembers } from "./group-members";
 import { FriendsList } from "./friends-list";
 import { ChatPanel } from "./chat-panel";
 import { ChatBanner } from "./security/chat-banner";
@@ -16,6 +19,15 @@ export default function Friends() {
   const { t } = useTranslation("messapp");
   const messappState = useMessapp();
   const [active, setActive] = useState<FriendRow | null>(null);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const { groups, refreshGroups } = useGroups(messappState.userId);
+  // Looked up each time, so leaving or being removed closes the chat by itself.
+  const activeGroup = groups?.find((group) => group.id === activeGroupId);
+  const activeId = activeGroup?.id ?? active?.profile.id ?? null;
+  const openGroup = (groupId: string) => {
+    setActive(null);
+    setActiveGroupId(groupId);
+  };
   const [activity, setActivity] = useState(0);
   // Stable so the chat's realtime subscription isn't rebuilt on every render.
   const bumpActivity = useCallback(() => setActivity((n) => n + 1), []);
@@ -33,12 +45,15 @@ export default function Friends() {
   );
 
   // Signing out (from the profile modal) must not leave the last chat open for the next account.
-  useEffect(() => setActive(null), [messappState.userId]);
+  useEffect(() => {
+    setActive(null);
+    setActiveGroupId(null);
+  }, [messappState.userId]);
   // Tells the inbox which chat is on screen so its messages count as read.
   useEffect(() => {
-    setViewingPeer(active?.profile.id ?? null);
+    setViewingPeer(activeId);
     return () => setViewingPeer(null);
-  }, [active]);
+  }, [activeId]);
 
   if (!messappState.ready) {
     return (
@@ -65,17 +80,61 @@ export default function Friends() {
         userId={messappState.userId}
         friends={messappState.friends}
         friendsStatus={messappState.friendsStatus}
-        activeId={active?.profile.id ?? null}
+        groups={groups}
+        activeId={activeId}
         lastMessages={lastMessages}
         presenceOf={presenceOf}
-        onSelect={setActive}
+        onSelect={(friend) => {
+          setActiveGroupId(null);
+          setActive(friend);
+        }}
+        onSelectGroup={openGroup}
+        onGroupCreated={async (groupId) => {
+          await refreshGroups();
+          openGroup(groupId);
+        }}
         onChanged={messappState.refreshFriends}
-        onRetry={messappState.retryFriends}
+        onRetry={async () => {
+          await Promise.all([messappState.retryFriends(), refreshGroups()]);
+        }}
       />
 
       <section className="friends__chat">
         <ChatBanner />
-        {active ? (
+        {activeGroup ? (
+          <ChatPanel
+            key={activeGroup.id}
+            userId={messappState.userId}
+            group={activeGroup}
+            peer={{
+              id: activeGroup.id,
+              username: groupTitle(
+                activeGroup,
+                messappState.userId,
+                t("group")
+              ),
+              unique_tag: null,
+              public_key: null,
+            }}
+            membersPanel={
+              <GroupMembers
+                userId={messappState.userId}
+                group={activeGroup}
+                friends={messappState.friends
+                  .filter((f) => f.friendship.status === "accepted")
+                  .map((f) => f.profile)}
+                onChanged={refreshGroups}
+              />
+            }
+            onRemoved={async () => {
+              setActiveGroupId(null);
+              await refreshGroups();
+            }}
+            presence={presenceOf(activeGroup.id)}
+            keyring={messappState.keyring}
+            onUnlock={messappState.unlock}
+          />
+        ) : active ? (
           <ChatPanel
             key={active.profile.id}
             userId={messappState.userId}

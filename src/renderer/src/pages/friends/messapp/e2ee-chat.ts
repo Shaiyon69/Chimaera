@@ -42,41 +42,62 @@ export const useE2eePhase = () =>
 
 // Each setup call makes a new code and replaces the last one on the server, so StrictMode's
 // second effect run must share the first call.
-let running: Promise<void> | null = null;
+let running: { userId: string; done: Promise<void> } | null = null;
+
+/** The signed-in user; a call started for the one before must not set the phase. */
+let owner: string | null = null;
+
+const setUp = async (userId: string) => {
+  const settle = (next: E2eePhase) => {
+    if (owner === userId) setPhase(next);
+  };
+  settle("loading");
+  try {
+    // One token for both calls: a later one could belong to the next user.
+    const token = await chatToken();
+    if (owner !== userId) return;
+    const status = await window.electron.chatStatus(token);
+    if (status.registered) return settle("ready");
+    if (status.needsRecovery) return settle("recover");
+    // Nobody sees this first code: the banner makes a new one when the user asks.
+    await window.electron.chatSetup(token, deviceName());
+    localStorage.setItem(BACKUP_BANNER, "1");
+    settle("ready");
+  } catch (err) {
+    logger.error("Failed to start encrypted chat", err);
+    settle("error");
+  }
+};
 
 /** Sets this device up silently the first time, or marks it as needing the recovery code. */
-export const startE2ee = () =>
-  (running ??= (async () => {
-    setPhase("loading");
-    try {
-      const status = await window.electron.chatStatus(await chatToken());
-      if (status.registered) return setPhase("ready");
-      if (status.needsRecovery) return setPhase("recover");
-      // Nobody sees this first code: the banner makes a new one when the user asks.
-      await window.electron.chatSetup(await chatToken(), deviceName());
-      localStorage.setItem(BACKUP_BANNER, "1");
-      setPhase("ready");
-    } catch (err) {
-      logger.error("Failed to start encrypted chat", err);
-      setPhase("error");
-    } finally {
-      running = null;
-    }
-  })());
+export const startE2ee = (userId: string) => {
+  owner = userId;
+  if (running?.userId === userId) return running.done;
+  const run = {
+    userId,
+    done: setUp(userId).finally(() => {
+      if (running === run) running = null;
+    }),
+  };
+  running = run;
+  return run.done;
+};
 
 export const restoreE2ee = async (code: string) => {
+  const userId = owner;
   await window.electron.chatRestore(await chatToken(), code, deviceName());
-  setPhase("ready");
+  if (owner === userId) setPhase("ready");
 };
 
 /** App-level: runs setup on sign-in. If it fails, chats stay on the old format. */
 export function useChatSetup(userId: string | null) {
   useEffect(() => {
     if (!userId) {
+      owner = null;
       setPhase("off");
       return;
     }
-    void startE2ee();
+    void startE2ee(userId);
     // Old DMs are copied whether or not setup works; each room only once.
     void chatToken()
       .then((token) => window.electron.chatImportAll(token))

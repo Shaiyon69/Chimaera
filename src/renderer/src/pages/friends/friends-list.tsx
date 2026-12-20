@@ -1,35 +1,44 @@
 import { iconImage } from "@shared";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, XIcon } from "@primer/octicons-react";
+import { CheckIcon, PlusIcon, XIcon } from "@primer/octicons-react";
 
-import { Avatar, Button, TextField } from "@renderer/components";
+import { Button, TextField } from "@renderer/components";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import {
   acceptFriendRequest,
   removeFriendship,
   searchProfiles,
   sendFriendRequest,
+  type ChatGroup,
   type FriendRow,
   type MessappProfile,
 } from "./messapp/api";
+import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
+import { groupInitials, groupTitle } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
 import { sortByRecency, type LastMessage } from "./messapp/recency";
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
 import { useUnreadPeers } from "./messapp/unread";
 import type { FriendsStatus } from "./messapp/use-messapp";
-import { tintFor } from "../library/library-game-row";
+import { NewGroupModal } from "./new-group-modal";
+import { PersonAvatar } from "./person-avatar";
 
 interface FriendsListProps {
   userId: string;
   friends: FriendRow[];
   friendsStatus: FriendsStatus;
+  /** Null hides the section: not loaded, or the server has no groups yet. */
+  groups: ChatGroup[] | null;
+  /** A friend's id or a group's. */
   activeId: string | null;
   lastMessages: Map<string, LastMessage>;
   presenceOf: (id: string) => FriendPresence;
   onSelect: (friend: FriendRow) => void;
+  onSelectGroup: (groupId: string) => void;
+  onGroupCreated: (groupId: string) => Promise<void>;
   onChanged: () => Promise<void>;
   onRetry: () => Promise<void>;
 }
@@ -39,11 +48,13 @@ function PersonLabel({
   preview,
   presence,
   unread,
+  initials,
 }: Readonly<{
   profile: MessappProfile;
   preview?: string;
   presence?: FriendPresence;
   unread?: boolean;
+  initials?: string;
 }>) {
   const isPlaying = !!presence?.playing;
   const { t } = useTranslation("messapp");
@@ -68,19 +79,7 @@ function PersonLabel({
       <span
         className={`friends__avatar${isPlaying ? " friends__avatar--playing" : ""}`}
       >
-        {profile.avatar_url ? (
-          <Avatar size={44} src={profile.avatar_url} alt="" />
-        ) : (
-          <span
-            className="friends__letter"
-            style={{
-              background: tintFor(shownName(profile))[0],
-              color: tintFor(shownName(profile))[1],
-            }}
-          >
-            {shownName(profile).trim().charAt(0).toUpperCase()}
-          </span>
-        )}
+        <PersonAvatar profile={profile} initials={initials} />
         {presence?.online && !isPlaying && (
           <span className="friends__online" title={t("online")} />
         )}
@@ -120,10 +119,13 @@ export function FriendsList({
   userId,
   friends,
   friendsStatus,
+  groups,
   activeId,
   lastMessages,
   presenceOf,
   onSelect,
+  onSelectGroup,
+  onGroupCreated,
   onChanged,
   onRetry,
 }: Readonly<FriendsListProps>) {
@@ -134,6 +136,8 @@ export function FriendsList({
   const [error, setError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const e2eePhase = useE2eePhase();
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -316,6 +320,61 @@ export function FriendsList({
           </>
         )}
 
+        {groups && (groups.length > 0 || accepted.length > 0) && (
+          <section className="friends__section">
+            <div className="friends__section-head">
+              <h3 className="friends__heading">
+                {t("groups")}
+                {groups.length > 0 && (
+                  <span className="friends__count">{groups.length}</span>
+                )}
+              </h3>
+              {/* Groups are always encrypted, so this PC must be set up first. */}
+              {e2eePhase === "ready" && accepted.length > 0 && (
+                <button
+                  type="button"
+                  className="friends__new-group"
+                  onClick={() => setCreatingGroup(true)}
+                >
+                  <PlusIcon size={14} />
+                  {t("new_group")}
+                </button>
+              )}
+            </div>
+            <ul className="friends__group">
+              {groups.map((group) => (
+                <li key={group.id} className="friends__row">
+                  <button
+                    type="button"
+                    className={`friends__select ${
+                      activeId === group.id ? "friends__select--active" : ""
+                    }`}
+                    aria-current={activeId === group.id ? "true" : undefined}
+                    onClick={() => onSelectGroup(group.id)}
+                  >
+                    <PersonLabel
+                      profile={{
+                        id: group.id,
+                        username: groupTitle(group, userId, t("group")),
+                        unique_tag: null,
+                        public_key: null,
+                      }}
+                      initials={groupInitials(group, userId)}
+                      preview={t(
+                        unread.has(group.id)
+                          ? "new_group_message"
+                          : "member_count",
+                        { count: group.members.length }
+                      )}
+                      unread={unread.has(group.id)}
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {accepted.length === 0 && (
           <h3 className="friends__heading">{t("friends")}</h3>
         )}
@@ -417,6 +476,13 @@ export function FriendsList({
           </>
         )}
       </div>
+
+      <NewGroupModal
+        visible={creatingGroup}
+        friends={accepted.map((f) => f.profile)}
+        onClose={() => setCreatingGroup(false)}
+        onCreated={onGroupCreated}
+      />
     </aside>
   );
 }

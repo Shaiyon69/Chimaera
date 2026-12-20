@@ -8,7 +8,7 @@ const at = (day: number, hour: number, minute = 0) =>
 
 const line = (id: string, mine: boolean, createdAt: string) => ({
   id,
-  mine,
+  sender: mine ? "me" : "them",
   createdAt,
 });
 
@@ -22,6 +22,26 @@ describe("message groups", () => {
     assert.deepEqual(
       items.map((i) => i.kind),
       ["day", "line", "day", "line"]
+    );
+  });
+
+  it("splits runs at another sender and at a membership line", () => {
+    const from = (id: string, sender: string, system?: object) => ({
+      id,
+      sender,
+      createdAt: at(24, 10),
+      system,
+    });
+    const items = groupLines([
+      from("a", "ana"),
+      from("b", "bob"),
+      from("c", "bob", { kind: "left" }),
+      from("d", "bob"),
+    ]);
+
+    assert.deepEqual(
+      items.flatMap((i) => (i.kind === "line" ? [i.startsGroup] : [])),
+      [true, true, true, true]
     );
   });
 

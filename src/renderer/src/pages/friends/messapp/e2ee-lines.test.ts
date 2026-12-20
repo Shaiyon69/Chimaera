@@ -3,7 +3,10 @@ import { test } from "node:test";
 
 import {
   fileIndex,
+  localId,
+  mergeLatest,
   mergeLines,
+  messageIdOf,
   toBase64,
   toChatLine,
   type StoredMessage,
@@ -76,4 +79,35 @@ test("merge replaces by id, sorts by time and keeps sending lines last", () => {
 test("base64 matches Node's for data past one chunk", () => {
   const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
   assert.equal(toBase64(bytes.buffer), Buffer.from(bytes).toString("base64"));
+});
+
+test("a membership line keeps its kind and its sender", () => {
+  const system = { kind: "added", target: "bob" } as const;
+  const line = toChatLine(message({ system }), "bob");
+  assert.equal(line.sender, "ana");
+  assert.deepEqual(line.system, system);
+});
+
+test("a failed line goes once its stored message shows up", () => {
+  const line = toChatLine(message({ id: localId() }), "ana");
+  const failed = { ...line, status: "failed" as const };
+  const stored = toChatLine(message({ id: messageIdOf(line.id) }), "ana");
+  assert.deepEqual(mergeLines([failed], [stored]), [stored]);
+});
+
+test("a full newest page that shares nothing replaces the list", () => {
+  const at = (id: string, minute: number) =>
+    toChatLine(message({ id, at: Date.UTC(2026, 0, 1, 0, minute) }), "ana");
+  const sending = { ...at(localId(), 0), status: "sending" as const };
+  const ids = (
+    current: ReturnType<typeof at>[],
+    page = [at("c", 8), at("d", 9)]
+  ) => {
+    const { gap, lines } = mergeLatest(current, page, 2);
+    return [gap, ...lines.map((l) => l.id)];
+  };
+  assert.deepEqual(ids([at("a", 1), sending]), [true, "c", "d", sending.id]);
+  assert.deepEqual(ids([at("a", 1), at("c", 8)]), [false, "a", "c", "d"]);
+  assert.deepEqual(ids([at("a", 1)], [at("d", 9)]), [false, "a", "d"]);
+  assert.deepEqual(ids([]), [false, "c", "d"]);
 });

@@ -35,6 +35,18 @@ export interface FriendRow {
   profile: MessappProfile;
 }
 
+export interface GroupMember {
+  profile: MessappProfile;
+  role: "admin" | "member";
+}
+
+export interface ChatGroup {
+  /** Also its room id. */
+  id: string;
+  name: string | null;
+  members: GroupMember[];
+}
+
 export interface DmMessage {
   id: string;
   profile_id: string;
@@ -268,10 +280,66 @@ export const setReaction = async (
   );
 };
 
-/** Rooms the signed-in user belongs to, with every member; RLS hides other people's rooms. */
+/** My group rooms, newest first; null while the server has no group support yet. */
+const fetchGroupRooms = async () => {
+  const result = await messapp
+    .from("dm_rooms")
+    .select("id, name")
+    .eq("is_group", true)
+    .order("created_at", { ascending: false });
+  // Undefined column: the groups migration isn't deployed, and DMs must still work.
+  if (result.error?.code === "42703") return null;
+  return orThrow<{ id: string; name: string | null }[]>(result);
+};
+
+/** RLS leaves out people with no tie to me, such as a stranger who left the group. */
+export const fetchProfiles = async (ids: string[]) =>
+  withChimaeraProfiles(
+    orThrow<MessappProfile[]>(
+      await messapp.from("profiles").select(PROFILE_COLUMNS).in("id", ids)
+    )
+  );
+
+export const fetchGroups = async (): Promise<ChatGroup[] | null> => {
+  const rooms = await fetchGroupRooms();
+  if (!rooms?.length) return rooms && [];
+
+  const rows = orThrow<(DmMember & { role: GroupMember["role"] })[]>(
+    await messapp
+      .from("dm_members")
+      .select("dm_room_id, profile_id, role")
+      .in(
+        "dm_room_id",
+        rooms.map((room) => room.id)
+      )
+      .order("added_at")
+  );
+  const profiles = await fetchProfiles([
+    ...new Set(rows.map((row) => row.profile_id)),
+  ]);
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+
+  return rooms.map((room) => ({
+    ...room,
+    members: rows.flatMap((row) => {
+      const profile = byId.get(row.profile_id);
+      return profile && row.dm_room_id === room.id
+        ? [{ profile, role: row.role }]
+        : [];
+    }),
+  }));
+};
+
+/** One-to-one rooms the signed-in user belongs to, with every member; RLS hides other
+ * people's rooms. Groups are left out: one with two people would pass for their DM. */
 export const fetchDmMembers = async () => {
-  const members = orThrow<DmMember[]>(
-    await messapp.from("dm_members").select("dm_room_id, profile_id")
+  const [rows, groups] = await Promise.all([
+    messapp.from("dm_members").select("dm_room_id, profile_id"),
+    fetchGroupRooms(),
+  ]);
+  const groupIds = new Set(groups?.map((group) => group.id));
+  const members = orThrow<DmMember[]>(rows).filter(
+    (member) => !groupIds.has(member.dm_room_id)
   );
   const userId = await signedInUserId();
   if (userId) {
@@ -373,29 +441,39 @@ export const subscribeToRoom = (
   };
 };
 
-/** Every new Chimaera message in any of my rooms, for unread tracking. */
-const envelopeListeners = new Set<() => void>();
+/** `chat_groups` is a change of members; the other two are new encrypted content. */
+const CHAT_EVENTS = [
+  "chat_envelopes",
+  "chat_group_messages",
+  "chat_groups",
+] as const;
+export type ChatEvent = (typeof CHAT_EVENTS)[number];
 
-/** New-format chat envelopes arrive on the inbox's `user:` channel. realtime-js keeps one
+const chatListeners = new Set<(event: ChatEvent) => void>();
+
+/** New-format chat events arrive on the inbox's `user:` channel. realtime-js keeps one
  * channel per topic, so other listeners share it instead of joining it a second time. */
-export const onChatEnvelopes = (listener: () => void) => {
-  envelopeListeners.add(listener);
+export const onChatEvent = (listener: (event: ChatEvent) => void) => {
+  chatListeners.add(listener);
   return () => {
-    envelopeListeners.delete(listener);
+    chatListeners.delete(listener);
   };
 };
 
+/** Every new Chimaera message in any of my rooms, for unread tracking. */
 export const subscribeToInbox = (
   userId: string,
   onMessage: (message: DmMessage & { dm_room_id: string }) => void
 ) => {
   const channel = messapp
     .channel(`user:${userId}`, { config: { private: true } })
-    .on("broadcast", { event: "dm_activity" }, onInsert(onMessage))
-    .on("broadcast", { event: "chat_envelopes" }, () => {
-      for (const listener of envelopeListeners) listener();
-    })
-    .subscribe();
+    .on("broadcast", { event: "dm_activity" }, onInsert(onMessage));
+  for (const event of CHAT_EVENTS) {
+    channel.on("broadcast", { event }, () => {
+      for (const listener of chatListeners) listener(event);
+    });
+  }
+  channel.subscribe();
 
   return () => {
     void messapp.removeChannel(channel);

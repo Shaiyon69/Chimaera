@@ -7,9 +7,11 @@ import { logger } from "@renderer/logger";
 import {
   fetchDmMembers,
   fetchFriends,
+  fetchGroups,
   fetchLastMessage,
   subscribeToInbox,
 } from "./api";
+import { groupTitle } from "./groups-core";
 import { shownName } from "./profile-merge";
 import { dmPeerRooms } from "./recency";
 import { useMessappUserId } from "./use-messapp";
@@ -46,13 +48,15 @@ export function useDmInbox() {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     // room id → peer id, and peer id → display name, for accepted friends.
+    // A group is its own peer: its room id stands in for the peer id.
     let peerOfRoom = new Map<string, string>();
     let names = new Map<string, string>();
 
     const loadRooms = async () => {
-      const [members, friends] = await Promise.all([
+      const [members, friends, groups] = await Promise.all([
         fetchDmMembers(),
         fetchFriends(userId),
+        fetchGroups(),
       ]);
       const roomOfPeer = dmPeerRooms(members, userId);
 
@@ -64,13 +68,23 @@ export function useDmInbox() {
         peerOfRoom.set(room, profile.id);
         names.set(profile.id, shownName(profile));
       }
+      for (const group of groups ?? []) {
+        peerOfRoom.set(group.id, group.id);
+        names.set(
+          group.id,
+          groupTitle(group, userId, latestRef.current.t("group"))
+        );
+      }
     };
 
     const notify = (peer: string) => {
       const { navigate: go, t: translate } = latestRef.current;
       try {
         const toast = new Notification(names.get(peer) ?? "", {
-          body: translate("new_message"),
+          // A group's peer id is its room id.
+          body: translate(
+            peerOfRoom.has(peer) ? "new_group_message" : "new_message"
+          ),
         });
         toast.onclick = () => {
           window.focus();
@@ -82,6 +96,31 @@ export function useDmInbox() {
     };
 
     (async () => {
+      // Subscribed before the first load, so a message that lands meanwhile waits here
+      // instead of being missed.
+      let start = () => {};
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      unsubscribe = subscribeToInbox(userId, async (message) => {
+        await started;
+        if (cancelled) return;
+        // An unknown room is usually a friend accepted, or a group joined, since the last load.
+        if (!peerOfRoom.has(message.dm_room_id)) {
+          await loadRooms().catch((err) =>
+            logger.error("Failed to refresh DM rooms", err)
+          );
+        }
+        const peer = peerOfRoom.get(message.dm_room_id);
+        if (cancelled || !peer) return;
+
+        const isNew = recordMessage(peer, {
+          createdAt: message.created_at,
+          mine: message.profile_id === userId,
+        });
+        if (isNew) notify(peer);
+      });
+
       await loadRooms();
 
       const newest = new Map<string, LatestMessage>();
@@ -98,23 +137,7 @@ export function useDmInbox() {
       );
       if (cancelled) return;
       initUnread(userId, newest);
-
-      unsubscribe = subscribeToInbox(userId, async (message) => {
-        // An unknown room is usually a friend accepted since the last load.
-        if (!peerOfRoom.has(message.dm_room_id)) {
-          await loadRooms().catch((err) =>
-            logger.error("Failed to refresh DM rooms", err)
-          );
-        }
-        const peer = peerOfRoom.get(message.dm_room_id);
-        if (cancelled || !peer) return;
-
-        const isNew = recordMessage(peer, {
-          createdAt: message.created_at,
-          mine: message.profile_id === userId,
-        });
-        if (isNew) notify(peer);
-      });
+      start();
     })().catch((err) => logger.error("Failed to start DM inbox", err));
 
     window.addEventListener("focus", markViewedRead);

@@ -20,11 +20,10 @@ import {
   PaperAirplaneIcon,
   ShieldCheckIcon,
   InfoIcon,
+  PeopleIcon,
 } from "@primer/octicons-react";
-import { tintFor } from "../library/library-game-row";
 
 import {
-  Avatar,
   Button,
   ConfirmationModal,
   Modal,
@@ -37,19 +36,22 @@ import {
   deleteMessage,
   fetchMessageById,
   fetchMessages,
-  onChatEnvelopes,
+  fetchProfiles,
+  onChatEvent,
   openDm,
   removeFriendship,
   sendMessage,
   setReaction,
   subscribeToRoom,
   updateMessage,
+  type ChatGroup,
   type DmMessage,
   type MessappProfile,
 } from "./messapp/api";
 import { decryptDm, encryptDm, type DmKeyring } from "./messapp/dm-crypto";
 import { classifyUnlockError, isNetworkError } from "./messapp/errors";
 import { IMAGE_TYPES } from "./messapp/attachment-blob";
+import { groupInitials } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
@@ -84,7 +86,9 @@ import {
 } from "./messapp/e2ee-chat";
 import {
   fileIndex,
-  mergeLines,
+  localId,
+  mergeLatest,
+  messageIdOf,
   toBase64,
   toChatLine,
   type ChatLine,
@@ -93,6 +97,7 @@ import { KeyNotice } from "./security/key-notice";
 import { LinkDevice } from "./security/link-device";
 import { SafetyNumber } from "./security/safety-number";
 import "./security/security.scss";
+import { PersonAvatar } from "./person-avatar";
 import { MessageToolbar } from "./message-toolbar";
 import { SpoilerImage } from "./spoiler-image";
 
@@ -128,16 +133,23 @@ interface Composing {
 interface PendingImage {
   image: PreparedImage;
   previewUrl: string;
+  /** Kept across retries, so a send whose reply was lost is not posted twice. */
+  messageId: string;
 }
 
 interface ChatPanelProps {
   userId: string;
+  /** The friend; for a group, its id (also the room id) and its title. */
   peer: MessappProfile;
-  friendshipId: string;
+  group?: ChatGroup;
+  /** Shown beside the messages when the header's member count is pressed. */
+  membersPanel?: React.ReactNode;
+  /** Absent for a group. */
+  friendshipId?: string;
   presence: FriendPresence;
   keyring: DmKeyring | null;
   onUnlock: (pin: string) => Promise<void>;
-  /** Called after the friendship is deleted, so the page can close the chat and reload the list. */
+  /** Called after the friendship is deleted or the group is left, so the page can close the chat and reload the list. */
   onRemoved: () => Promise<void>;
   /** Called when a message is sent or arrives, so the friends list can refresh its preview. */
   onActivity?: () => void;
@@ -189,6 +201,8 @@ function UnlockForm({
 export function ChatPanel({
   userId,
   peer,
+  group,
+  membersPanel,
   friendshipId,
   presence,
   keyring,
@@ -210,7 +224,8 @@ export function ChatPanel({
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pending, setPending] = useState<PendingImage | null>(null);
-  const [peerTyping, setPeerTyping] = useState(false);
+  const [typist, setTypist] = useState<string | null>(null);
+  const [showMembers, setShowMembers] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   // The new format takes over once both people have a device, and stays (spec decision 10):
@@ -218,7 +233,11 @@ export function ChatPanel({
   // The new format reads and sends through Rust, which holds every key.
   const e2eeKey = `${E2EE_FLAG}:${peer.id}`;
   const phase = useE2eePhase();
-  const [e2ee, setE2ee] = useState(() => localStorage.getItem(e2eeKey) === "1");
+  // Groups exist only in the new format.
+  const isGroup = Boolean(group);
+  const [e2ee, setE2ee] = useState(
+    () => isGroup || localStorage.getItem(e2eeKey) === "1"
+  );
   useEffect(() => {
     if (phase !== "ready" || e2ee) return;
     let cancelled = false;
@@ -238,7 +257,19 @@ export function ChatPanel({
     };
   }, [phase, e2ee, e2eeKey, peer.id]);
   const e2eeReady = e2ee && phase === "ready";
-  const [peerState, setPeerState] = useState<ChatPeer | null>(null);
+  // In a group, the member who holds up sending, if any; the key notices are about them.
+  const [peerState, setPeerState] = useState<
+    (ChatPeer & { profile: MessappProfile }) | null
+  >(null);
+  const keyPeer = peerState?.profile ?? peer;
+  // Everyone else in the chat. A ref, so a change of members doesn't reload the messages.
+  const contacts = group
+    ? group.members.map((m) => m.profile).filter((p) => p.id !== userId)
+    : [peer];
+  const contactsRef = useRef(contacts);
+  useEffect(() => {
+    contactsRef.current = contacts;
+  });
   const [verifying, setVerifying] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [composing, setComposing] = useState<Composing | null>(null);
@@ -254,6 +285,7 @@ export function ChatPanel({
   // The unsent draft an edit replaced, put back when the edit ends.
   const draftBeforeEditRef = useRef("");
   const lineIdsRef = useRef(new Set<string>());
+  const linesNowRef = useRef<ChatLine[]>([]);
   const navigate = useNavigate();
   const typingTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sendTypingRef = useRef<(userId: string) => void>(() => {});
@@ -284,6 +316,7 @@ export function ChatPanel({
       const mine = message.profile_id === userId;
       return {
         id: message.id,
+        sender: message.profile_id,
         mine,
         text: keyring
           ? await decryptDm(keyring, message.content, mine, peerKey)
@@ -368,20 +401,75 @@ export function ChatPanel({
   );
 
   const loadPeer = useCallback(async () => {
-    setPeerState(
-      await window.electron.chatPeerReady(await chatToken(), peer.id)
+    const token = await chatToken();
+    const states = await Promise.all(
+      contactsRef.current.map(async (profile) => ({
+        profile,
+        ...(await window.electron.chatPeerReady(token, profile.id)),
+      }))
     );
+    setPeerState(
+      states.find((s) => !s.ready) ??
+        states.find((s) => s.blocked) ??
+        states.find((s) => s.keyChanged) ??
+        states[0] ??
+          // Everyone else left the group: nobody to wait for.
+          {
+            profile: peer,
+            ready: true,
+            verified: false,
+            keyChanged: false,
+            blocked: false,
+          }
+    );
+    // `peer` is rebuilt on every render; only its id identifies the chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peer.id]);
+
+  // New members must be checked before anything is sent to them.
+  const contactIds = contacts.map((p) => p.id).join(",");
+  const checkedIdsRef = useRef(contactIds);
+  useEffect(() => {
+    if (checkedIdsRef.current === contactIds) return;
+    checkedIdsRef.current = contactIds;
+    loadPeer().catch((err) =>
+      logger.error("Failed to check the members' devices", err)
+    );
+  }, [contactIds, loadPeer]);
+
+  /** Fetches what is new; true when this room's history changed. */
+  const syncRoom = useCallback(
+    async (room: string) => {
+      const token = await chatToken();
+      if (!isGroup) {
+        return (await window.electron.chatSync(token)).includes(room);
+      }
+      // First: a group's room keys arrive here, and its messages need them. A failure here
+      // (a backup upload, say) must not hold back the group's own messages.
+      const changed = await window.electron
+        .chatSync(token)
+        .then((rooms) => rooms.includes(room))
+        .catch((err) => {
+          logger.error("Failed to sync the chat mailbox", err);
+          return false;
+        });
+      const groupChanged = await window.electron.chatGroupSync(token, room);
+      return changed || groupChanged;
+    },
+    [isGroup]
+  );
 
   const loadLatest = useCallback(
     async (room: string) => {
       const page = await window.electron.chatHistory(await chatToken(), room);
-      setLines((current) =>
-        mergeLines(
-          current,
-          page.map((m) => toChatLine(m, userId))
-        )
+      const latest = page.map((m) => toChatLine(m, userId));
+      setLines(
+        (current) => mergeLatest(current, latest, MESSAGE_PAGE_SIZE).lines
       );
+      // The ref holds the rendered list, so the updater above stays free of side effects.
+      if (mergeLatest(linesNowRef.current, latest, MESSAGE_PAGE_SIZE).gap) {
+        setHasOlder(true);
+      }
     },
     [userId]
   );
@@ -409,11 +497,11 @@ export function ChatPanel({
 
     (async () => {
       try {
-        const room = await openDm(peer.id);
+        const room = isGroup ? peer.id : await openDm(peer.id);
         let history: ChatLine[];
         let full: boolean;
         if (e2ee) {
-          await window.electron.chatSync(await chatToken());
+          await syncRoom(room);
           await loadPeer();
           const page = await window.electron.chatHistory(
             await chatToken(),
@@ -443,7 +531,7 @@ export function ChatPanel({
             const line = await toLine(message, attachments);
             if (cancelled) return;
             appendLine(line);
-            if (!line.mine) setPeerTyping(false);
+            if (!line.mine) setTypist(null);
             onActivity?.();
 
             // An image message shows up before its attachment row does.
@@ -467,12 +555,13 @@ export function ChatPanel({
             if (!cancelled) setConnected(isConnected);
           },
           (typingId) => {
-            if (cancelled || typingId !== peer.id) return;
+            if (cancelled) return;
+            if (!contactsRef.current.some((p) => p.id === typingId)) return;
 
-            setPeerTyping(true);
+            setTypist(typingId);
             clearTimeout(typingTimerRef.current);
             typingTimerRef.current = setTimeout(
-              () => setPeerTyping(false),
+              () => setTypist(null),
               TYPING_SHOW_MS
             );
           },
@@ -519,16 +608,18 @@ export function ChatPanel({
       retryTimers.forEach(clearTimeout);
       clearTimeout(typingTimerRef.current);
       sendTypingRef.current = () => {};
-      setPeerTyping(false);
+      setTypist(null);
       unsubscribe();
     };
   }, [
     e2ee,
     e2eeReady,
     keyring,
+    isGroup,
     peer.id,
     userId,
     loadPeer,
+    syncRoom,
     toLine,
     toLines,
     appendLine,
@@ -539,37 +630,70 @@ export function ChatPanel({
     reloadKey,
   ]);
 
-  // New envelopes come through the inbox's channel; focus catches anything it missed.
+  // New messages and membership lines come through the inbox's channel; focus catches anything it missed.
   useEffect(() => {
     if (!e2eeReady || !roomId) return;
     const sync = () => {
       void (async () => {
-        const changed = await window.electron.chatSync(await chatToken());
-        if (!changed.includes(roomId)) return;
+        if (!(await syncRoom(roomId))) return;
         await loadLatest(roomId);
-        setPeerTyping(false);
+        setTypist(null);
         onActivity?.();
       })().catch((err) => logger.error("Chat sync failed", err));
     };
-    const stop = onChatEnvelopes(sync);
+    const stop = onChatEvent(sync);
     window.addEventListener("focus", sync);
     return () => {
       stop();
       window.removeEventListener("focus", sync);
     };
-  }, [e2eeReady, roomId, loadLatest, onActivity]);
+  }, [e2eeReady, roomId, syncRoom, loadLatest, onActivity]);
 
   useEffect(() => {
     // No number until they have an account key; the dialog says so instead.
     if (!verifying || !peerState?.ready) return;
-    (async () =>
-      setSafetyNumber(
-        await window.electron.chatSafetyNumber(await chatToken(), peer.id)
-      ))().catch((err) => {
+    // Never show one member's number under another's name.
+    setSafetyNumber(null);
+    let cancelled = false;
+    (async () => {
+      const number = await window.electron.chatSafetyNumber(
+        await chatToken(),
+        keyPeer.id
+      );
+      if (!cancelled) setSafetyNumber(number);
+    })().catch((err) => {
       logger.error("Failed to load safety number", err);
-      setError(t("action_failed"));
+      if (!cancelled) setError(t("action_failed"));
     });
-  }, [verifying, peerState?.ready, peer.id, t]);
+    return () => {
+      cancelled = true;
+    };
+  }, [verifying, peerState?.ready, keyPeer.id, t]);
+
+  // People the history names who are no longer in the group.
+  const [formerMembers, setFormerMembers] = useState<MessappProfile[]>([]);
+  const formerIds = isGroup
+    ? [
+        ...new Set(
+          lines.flatMap((l) => [l.sender, l.system?.target ?? l.sender])
+        ),
+      ]
+        .filter((id) => id !== userId && !contacts.some((p) => p.id === id))
+        .sort()
+        .join(",")
+    : "";
+  useEffect(() => {
+    if (!formerIds) return;
+    let cancelled = false;
+    fetchProfiles(formerIds.split(","))
+      .then((profiles) => {
+        if (!cancelled) setFormerMembers(profiles);
+      })
+      .catch((err) => logger.error("Failed to load former members", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [formerIds]);
 
   const visibleLines = useMemo(
     () =>
@@ -580,6 +704,7 @@ export function ChatPanel({
 
   useEffect(() => {
     lineIdsRef.current = new Set(lines.map((l) => l.id));
+    linesNowRef.current = lines;
   }, [lines]);
 
   useLayoutEffect(() => {
@@ -630,7 +755,8 @@ export function ChatPanel({
         const page = await window.electron.chatHistory(
           await chatToken(),
           roomId,
-          Date.parse(lines[0].createdAt)
+          Date.parse(lines[0].createdAt),
+          lines[0].id
         );
         older = page.map((m) => toChatLine(m, userId));
         full = page.length === MESSAGE_PAGE_SIZE;
@@ -653,10 +779,12 @@ export function ChatPanel({
     }
   };
 
-  const removeFriend = async () => {
+  // Removes the friend, or leaves the group.
+  const removeChat = async () => {
     setConfirmingRemove(false);
     try {
-      await removeFriendship(friendshipId);
+      if (friendshipId) await removeFriendship(friendshipId);
+      else await window.electron.chatGroupLeave(await chatToken(), peer.id);
       await onRemoved();
     } catch (err) {
       setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
@@ -690,7 +818,12 @@ export function ChatPanel({
     if (!roomId) throw new Error("No room");
     try {
       const sent = await send(await chatToken(), roomId);
-      if (sent.keyChanged) await loadPeer();
+      if (sent.keyChanged) {
+        // Sent already; a failed check must not offer to send it again.
+        await loadPeer().catch((err) =>
+          logger.error("Failed to check the changed key", err)
+        );
+      }
       return sent;
     } catch (err) {
       if (String(err).includes("KEY_CHANGED")) {
@@ -700,9 +833,33 @@ export function ChatPanel({
     }
   };
 
+  const sendContent = (content: ChatContent, messageId?: string) =>
+    sendE2ee((token, room) =>
+      isGroup
+        ? window.electron.chatGroupSend(token, room, content, messageId)
+        : window.electron.chatSend(token, room, content, messageId)
+    );
+
+  const nameOf = (id: string) => {
+    if (id === userId) return t("you");
+    if (!group) return shownName(peer);
+    const member = [...contacts, ...formerMembers].find((p) => p.id === id);
+    return member ? shownName(member) : t("former_member");
+  };
+
+  const systemText = (line: ChatLine) =>
+    line.system &&
+    t(`system_${line.system.kind}`, {
+      name: nameOf(line.sender),
+      target:
+        line.system.target === userId
+          ? t("you_object")
+          : nameOf(line.system.target ?? ""),
+    });
+
   const acceptKey = async () => {
     try {
-      await window.electron.chatAcceptKey(await chatToken(), peer.id);
+      await window.electron.chatAcceptKey(await chatToken(), keyPeer.id);
       await loadPeer();
     } catch (err) {
       logger.error("Failed to accept key", err);
@@ -714,7 +871,7 @@ export function ChatPanel({
     try {
       await window.electron.chatVerify(
         await chatToken(),
-        peer.id,
+        keyPeer.id,
         verified ? safetyNumber : null
       );
     } catch (err) {
@@ -722,7 +879,7 @@ export function ChatPanel({
       logger.error("Failed to verify", err);
       setError(t("action_failed"));
       setSafetyNumber(
-        await window.electron.chatSafetyNumber(await chatToken(), peer.id)
+        await window.electron.chatSafetyNumber(await chatToken(), keyPeer.id)
       );
     }
     await loadPeer();
@@ -743,7 +900,7 @@ export function ChatPanel({
         new Blob([image.bytes], { type: image.type })
       );
       pendingUrlRef.current = previewUrl;
-      setPending({ image, previewUrl });
+      setPending({ image, previewUrl, messageId: crypto.randomUUID() });
     } catch (err) {
       setError(
         t(
@@ -791,13 +948,7 @@ export function ChatPanel({
     setError(null);
     try {
       if (e2ee) {
-        await sendE2ee((token, room) =>
-          window.electron.chatSend(token, room, {
-            type: "edit",
-            target: line.id,
-            text,
-          })
-        );
+        await sendContent({ type: "edit", target: line.id, text });
       } else {
         await updateMessage(line.id, await sealText(text));
       }
@@ -822,14 +973,7 @@ export function ChatPanel({
           (r) => r.profile_id === userId
         )?.emoji;
         const send = (emoji: string, remove: boolean) =>
-          sendE2ee((token, room) =>
-            window.electron.chatSend(token, room, {
-              type: "reaction",
-              target: line.id,
-              emoji,
-              remove,
-            })
-          );
+          sendContent({ type: "reaction", target: line.id, emoji, remove });
         if (current && current !== next) await send(current, true);
         if (next) await send(next, false);
       } else {
@@ -919,19 +1063,23 @@ export function ChatPanel({
   ) => {
     try {
       if (e2ee) {
-        const sent = await sendE2ee((token, to) =>
-          window.electron.chatSend(token, to, {
+        const sent = await sendContent(
+          {
             type: "message",
             text,
             reply_to: replyToId ?? undefined,
-          })
+          },
+          messageIdOf(tempId)
         );
+        // A sync can list the stored copy first.
         setLines((current) =>
-          current.map((l) =>
-            l.id === tempId
-              ? { ...l, id: sent.messageId, status: undefined }
-              : l
-          )
+          current.some((l) => l.id === sent.messageId)
+            ? current.filter((l) => l.id !== tempId)
+            : current.map((l) =>
+                l.id === tempId
+                  ? { ...l, id: sent.messageId, status: undefined }
+                  : l
+              )
         );
         onActivity?.();
         // Sent already; the reload only swaps in the stored copy.
@@ -976,12 +1124,13 @@ export function ChatPanel({
 
     // Text appears at once and settles when the server confirms; images wait because the upload can fail.
     if (!pending) {
-      const tempId = `local-${crypto.randomUUID()}`;
+      const tempId = localId();
       pinnedRef.current = true;
       setLines((current) => [
         ...current,
         {
           id: tempId,
+          sender: userId,
           mine: true,
           text,
           createdAt: new Date().toISOString(),
@@ -1004,17 +1153,24 @@ export function ChatPanel({
 
     try {
       if (e2ee) {
-        const { image } = pending;
+        const { image, messageId } = pending;
+        const file = {
+          data: toBase64(image.bytes),
+          mime: image.type,
+          name: image.name,
+          caption: text,
+          replyTo: replyToId ?? undefined,
+          messageId,
+        };
         await sendE2ee((token, room) =>
-          window.electron.chatSendImage(token, room, {
-            data: toBase64(image.bytes),
-            mime: image.type,
-            name: image.name,
-            caption: text,
-            replyTo: replyToId ?? undefined,
-          })
+          isGroup
+            ? window.electron.chatGroupSendImage(token, room, file)
+            : window.electron.chatSendImage(token, room, file)
         );
-        await loadLatest(roomId);
+        // Sent already; a failed reload must not offer to send it again.
+        await loadLatest(roomId).catch((err) =>
+          logger.error("Failed to reload chat", err)
+        );
       } else {
         if (!keyring || !peerKey) throw new Error("Chat is locked");
         const { message, attachment } = await sendImageMessage({
@@ -1067,19 +1223,11 @@ export function ChatPanel({
   const header = (
     <header className="friends__header">
       <span className="friends__avatar">
-        {peer.avatar_url ? (
-          <Avatar size={52} src={peer.avatar_url} alt="" />
-        ) : (
-          <span
-            className="friends__letter friends__letter--large"
-            style={{
-              background: tintFor(shownName(peer))[0],
-              color: tintFor(shownName(peer))[1],
-            }}
-          >
-            {shownName(peer).trim().charAt(0).toUpperCase()}
-          </span>
-        )}
+        <PersonAvatar
+          profile={peer}
+          large
+          initials={group && groupInitials(group, userId)}
+        />
         {presence.online && (
           <span className="friends__online" title={t("online")} />
         )}
@@ -1119,14 +1267,37 @@ export function ChatPanel({
         )}
       </div>
 
-      <span
-        className="friends__e2ee"
-        role="img"
-        aria-label={t("e2ee_badge")}
-        title={t("e2ee_badge")}
-      >
-        <LockIcon size={14} />
-      </span>
+      {group ? (
+        <>
+          <span
+            className="friends__e2ee friends__e2ee--text"
+            title={t("e2ee_badge")}
+          >
+            <LockIcon size={14} />
+            {t("encrypted")}
+          </span>
+          <button
+            type="button"
+            className="friends__menu friends__members-toggle"
+            aria-expanded={showMembers}
+            aria-label={t("show_members")}
+            title={t("show_members")}
+            onClick={() => setShowMembers((shown) => !shown)}
+          >
+            <PeopleIcon size={16} />
+            {group.members.length}
+          </button>
+        </>
+      ) : (
+        <span
+          className="friends__e2ee"
+          role="img"
+          aria-label={t("e2ee_badge")}
+          title={t("e2ee_badge")}
+        >
+          <LockIcon size={14} />
+        </span>
+      )}
 
       <DropdownMenu
         align="end"
@@ -1134,11 +1305,12 @@ export function ChatPanel({
           {
             label: t("verify_encryption"),
             icon: <ShieldCheckIcon size={16} />,
-            show: e2eeReady,
+            // In a group, each member is verified from their own chat.
+            show: e2eeReady && !isGroup,
             onClick: () => setVerifying(true),
           },
           {
-            label: t("remove_friend_title"),
+            label: t(isGroup ? "leave_group" : "remove_friend_title"),
             icon: <PersonIcon size={16} />,
             onClick: () => setConfirmingRemove(true),
           },
@@ -1157,12 +1329,15 @@ export function ChatPanel({
   const removeModal = (
     <ConfirmationModal
       visible={confirmingRemove}
-      title={t("remove_friend_title")}
-      descriptionText={t("remove_friend_confirm", { name: peer.username })}
+      title={t(isGroup ? "leave_group" : "remove_friend_title")}
+      descriptionText={t(
+        isGroup ? "leave_group_confirm" : "remove_friend_confirm",
+        { name: peer.username }
+      )}
       onClose={() => setConfirmingRemove(false)}
-      onConfirm={removeFriend}
+      onConfirm={removeChat}
       cancelButtonLabel={t("cancel")}
-      confirmButtonLabel={t("remove")}
+      confirmButtonLabel={t(isGroup ? "leave" : "remove")}
       confirmButtonTheme="danger"
     />
   );
@@ -1175,7 +1350,7 @@ export function ChatPanel({
       step = (
         <div className="friends__hint" role="alert">
           <p>{t("action_failed")}</p>
-          <Button theme="outline" onClick={() => void startE2ee()}>
+          <Button theme="outline" onClick={() => void startE2ee(userId)}>
             {t("retry")}
           </Button>
         </div>
@@ -1233,239 +1408,259 @@ export function ChatPanel({
         </div>
       )}
 
-      <div
-        ref={messagesRef}
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          const atBottom =
-            el.scrollHeight - el.scrollTop - el.clientHeight <
-            STICK_TO_BOTTOM_PX;
-          // Content that grew since the last jump also reads as "not at the bottom";
-          // only moving up means the user left it.
-          if (atBottom) pinnedRef.current = true;
-          else if (el.scrollTop < scrollTopRef.current) {
-            pinnedRef.current = false;
-          }
-          scrollTopRef.current = el.scrollTop;
-        }}
-        className="friends__messages"
-        role="log"
-        aria-live="polite"
-        aria-relevant="additions"
-        aria-busy={loading || loadingOlder}
-        aria-label={t("conversation_with", { name: peer.username })}
-      >
-        <div ref={linesRef} className="friends__lines">
-          {hasOlder && !loading && (
-            <Button
-              theme="outline"
-              className="friends__older"
-              disabled={loadingOlder}
-              onClick={loadOlder}
-            >
-              {t(loadingOlder ? "loading_messages" : "load_older")}
-            </Button>
-          )}
-          {loading && (
-            <div
-              className="friends__lines-skeleton"
-              role="status"
-              aria-label={t("loading_messages")}
-            >
-              {Array.from({ length: 7 }, (_, index) => (
-                <span key={index} className="skeleton" />
-              ))}
-            </div>
-          )}
-          {e2ee && peerState && !peerState.ready && (
-            <p className="friends__empty">
-              {ts("peer_not_ready", { name: shownName(peer) })}
-            </p>
-          )}
-          {!loading && !error && visibleLines.length === 0 && (
-            <p className="friends__empty">
-              {t("no_messages", { name: peer.username })}
-            </p>
-          )}
-          {items.map((item) => {
-            if (item.kind === "day") {
+      <div className="friends__body">
+        <div
+          ref={messagesRef}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            const atBottom =
+              el.scrollHeight - el.scrollTop - el.clientHeight <
+              STICK_TO_BOTTOM_PX;
+            // Content that grew since the last jump also reads as "not at the bottom";
+            // only moving up means the user left it.
+            if (atBottom) pinnedRef.current = true;
+            else if (el.scrollTop < scrollTopRef.current) {
+              pinnedRef.current = false;
+            }
+            scrollTopRef.current = el.scrollTop;
+          }}
+          className="friends__messages"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          aria-busy={loading || loadingOlder}
+          aria-label={t("conversation_with", { name: peer.username })}
+        >
+          <div ref={linesRef} className="friends__lines">
+            {hasOlder && !loading && (
+              <Button
+                theme="outline"
+                className="friends__older"
+                disabled={loadingOlder}
+                onClick={loadOlder}
+              >
+                {t(loadingOlder ? "loading_messages" : "load_older")}
+              </Button>
+            )}
+            {loading && (
+              <div
+                className="friends__lines-skeleton"
+                role="status"
+                aria-label={t("loading_messages")}
+              >
+                {Array.from({ length: 7 }, (_, index) => (
+                  <span key={index} className="skeleton" />
+                ))}
+              </div>
+            )}
+            {!loading && !error && visibleLines.length === 0 && (
+              <p className="friends__empty">
+                {t(isGroup ? "no_group_messages" : "no_messages", {
+                  name: peer.username,
+                })}
+              </p>
+            )}
+            {items.map((item) => {
+              if (item.kind === "day") {
+                return (
+                  <div key={item.key} className="friends__day">
+                    {dayLabel(item.createdAt)}
+                  </div>
+                );
+              }
+
+              const { line, startsGroup, endsGroup } = item;
+              if (line.system) {
+                return (
+                  <p key={line.id} className="friends__system">
+                    {systemText(line)}
+                  </p>
+                );
+              }
+              // As in Messapp, the quote shows only while the original is loaded.
+              const replied = visibleLines.find((l) => l.id === line.replyToId);
+              const images = line.attachments.map((attachment) => (
+                <SpoilerImage
+                  key={attachment.id}
+                  attachment={attachment}
+                  mine={line.mine}
+                  sender={nameOf(line.sender)}
+                  load={loadImage}
+                />
+              ));
+              // The toolbar sits beside the bubble, or beside the image when there is no caption.
+              const hasBubble = line.text !== "" || !images.length;
+
               return (
-                <div key={item.key} className="friends__day">
-                  {dayLabel(item.createdAt)}
+                <div
+                  key={line.id}
+                  id={`message-${line.id}`}
+                  className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""}`}
+                >
+                  {isGroup && !line.mine && startsGroup && (
+                    <span className="friends__sender" aria-hidden="true">
+                      {nameOf(line.sender)}
+                    </span>
+                  )}
+                  {replied && (
+                    <button
+                      type="button"
+                      className="friends__quote"
+                      onClick={() => showMessage(replied.id)}
+                    >
+                      <ReplyIcon size={12} />
+                      <span className="friends__quote-name">
+                        {nameOf(replied.sender)}
+                      </span>
+                      <span className="friends__name">{snippet(replied)}</span>
+                    </button>
+                  )}
+                  {hasBubble && images}
+                  <div className="friends__row">
+                    {hasBubble ? (
+                      <div
+                        className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${endsGroup ? "friends__bubble--end" : ""}`}
+                      >
+                        <span className="friends__sr-only">
+                          {nameOf(line.sender)}:{" "}
+                        </span>
+                        {line.text ?? (
+                          <span className="friends__bubble-unreadable">
+                            {t("unreadable")}
+                          </span>
+                        )}
+                        {line.oldPhotos ? (
+                          <span className="friends__bubble-unreadable">
+                            {t("old_photos", { count: line.oldPhotos })}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : (
+                      images
+                    )}
+                    {!line.status && (
+                      <MessageToolbar
+                        mine={line.mine}
+                        hasText={Boolean(line.text)}
+                        hasImage={line.attachments.length > 0}
+                        unreadable={line.text === null}
+                        myReaction={
+                          line.reactions.find((r) => r.profile_id === userId)
+                            ?.emoji
+                        }
+                        onReply={() => startReply(line)}
+                        onReact={(emoji) => void react(line, emoji)}
+                        onCopy={() => void copyText(line.text ?? "")}
+                        onEdit={() => startEdit(line)}
+                        onHide={() => setConfirming({ action: "hide", line })}
+                        onUnsend={
+                          // shortcut: the new format has no unsend yet; hide still works. Add a
+                          // Content::Delete when the old format goes away.
+                          e2ee
+                            ? undefined
+                            : () => setConfirming({ action: "unsend", line })
+                        }
+                      />
+                    )}
+                  </div>
+                  {line.reactions.length > 0 && (
+                    <div className="friends__reactions">
+                      {groupReactions(line.reactions, userId).map((chip) => (
+                        <button
+                          key={chip.emoji}
+                          type="button"
+                          className="friends__reaction"
+                          aria-pressed={chip.mine}
+                          aria-label={t("reaction_count", {
+                            emoji: chip.emoji,
+                            total: chip.count,
+                          })}
+                          onClick={() => void react(line, chip.emoji)}
+                        >
+                          {chip.emoji}
+                          {chip.count > 1 && <span>{chip.count}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {line.edited && (
+                    <span className="friends__time">{t("edited")}</span>
+                  )}
+                  {line.status === "failed" ? (
+                    <span className="friends__send-state" role="alert">
+                      <span className="friends__send-failed">
+                        {t("send_failed")}
+                      </span>
+                      <button
+                        type="button"
+                        className="friends__link"
+                        onClick={() => retrySend(line)}
+                      >
+                        {t("retry")}
+                      </button>
+                      <button
+                        type="button"
+                        className="friends__link"
+                        onClick={() => dropLine(line.id)}
+                      >
+                        {t("discard")}
+                      </button>
+                    </span>
+                  ) : line.status === "sending" ? (
+                    <span className="friends__time">{t("sending")}</span>
+                  ) : (
+                    endsGroup && (
+                      <time
+                        className="friends__time"
+                        dateTime={line.createdAt}
+                        title={new Date(line.createdAt).toLocaleString()}
+                      >
+                        {new Date(line.createdAt).toLocaleTimeString([], {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </time>
+                    )
+                  )}
                 </div>
               );
-            }
-
-            const { line, startsGroup, endsGroup } = item;
-            // As in Messapp, the quote shows only while the original is loaded.
-            const replied = visibleLines.find((l) => l.id === line.replyToId);
-            const images = line.attachments.map((attachment) => (
-              <SpoilerImage
-                key={attachment.id}
-                attachment={attachment}
-                mine={line.mine}
-                sender={line.mine ? t("you") : shownName(peer)}
-                load={loadImage}
-              />
-            ));
-            // The toolbar sits beside the bubble, or beside the image when there is no caption.
-            const hasBubble = line.text !== "" || !images.length;
-
-            return (
-              <div
-                key={line.id}
-                id={`message-${line.id}`}
-                className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""}`}
-              >
-                {replied && (
-                  <button
-                    type="button"
-                    className="friends__quote"
-                    onClick={() => showMessage(replied.id)}
-                  >
-                    <ReplyIcon size={12} />
-                    <span className="friends__quote-name">
-                      {replied.mine ? t("you") : shownName(peer)}
-                    </span>
-                    <span className="friends__name">{snippet(replied)}</span>
-                  </button>
-                )}
-                {hasBubble && images}
-                <div className="friends__row">
-                  {hasBubble ? (
-                    <div
-                      className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${endsGroup ? "friends__bubble--end" : ""}`}
-                    >
-                      <span className="friends__sr-only">
-                        {line.mine ? t("you") : peer.username}:{" "}
-                      </span>
-                      {line.text ?? (
-                        <span className="friends__bubble-unreadable">
-                          {t("unreadable")}
-                        </span>
-                      )}
-                      {line.oldPhotos ? (
-                        <span className="friends__bubble-unreadable">
-                          {t("old_photos", { count: line.oldPhotos })}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : (
-                    images
-                  )}
-                  {!line.status && (
-                    <MessageToolbar
-                      mine={line.mine}
-                      hasText={Boolean(line.text)}
-                      hasImage={line.attachments.length > 0}
-                      unreadable={line.text === null}
-                      myReaction={
-                        line.reactions.find((r) => r.profile_id === userId)
-                          ?.emoji
-                      }
-                      onReply={() => startReply(line)}
-                      onReact={(emoji) => void react(line, emoji)}
-                      onCopy={() => void copyText(line.text ?? "")}
-                      onEdit={() => startEdit(line)}
-                      onHide={() => setConfirming({ action: "hide", line })}
-                      onUnsend={
-                        // shortcut: the new format has no unsend yet; hide still works. Add a
-                        // Content::Delete when the old format goes away.
-                        e2ee
-                          ? undefined
-                          : () => setConfirming({ action: "unsend", line })
-                      }
-                    />
-                  )}
-                </div>
-                {line.reactions.length > 0 && (
-                  <div className="friends__reactions">
-                    {groupReactions(line.reactions, userId).map((chip) => (
-                      <button
-                        key={chip.emoji}
-                        type="button"
-                        className="friends__reaction"
-                        aria-pressed={chip.mine}
-                        aria-label={t("reaction_count", {
-                          emoji: chip.emoji,
-                          total: chip.count,
-                        })}
-                        onClick={() => void react(line, chip.emoji)}
-                      >
-                        {chip.emoji}
-                        {chip.count > 1 && <span>{chip.count}</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {line.edited && (
-                  <span className="friends__time">{t("edited")}</span>
-                )}
-                {line.status === "failed" ? (
-                  <span className="friends__send-state" role="alert">
-                    <span className="friends__send-failed">
-                      {t("send_failed")}
-                    </span>
-                    <button
-                      type="button"
-                      className="friends__link"
-                      onClick={() => retrySend(line)}
-                    >
-                      {t("retry")}
-                    </button>
-                    <button
-                      type="button"
-                      className="friends__link"
-                      onClick={() => dropLine(line.id)}
-                    >
-                      {t("discard")}
-                    </button>
-                  </span>
-                ) : line.status === "sending" ? (
-                  <span className="friends__time">{t("sending")}</span>
-                ) : (
-                  endsGroup && (
-                    <time
-                      className="friends__time"
-                      dateTime={line.createdAt}
-                      title={new Date(line.createdAt).toLocaleString()}
-                    >
-                      {new Date(line.createdAt).toLocaleTimeString([], {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </time>
-                  )
-                )}
-              </div>
-            );
-          })}
-          {e2ee && peerState?.keyChanged && !peerState.blocked && (
-            <p className="friends__system" role="status">
-              <InfoIcon size={14} />
-              <span>{ts("key_changed_line", { name: shownName(peer) })}</span>
-              <button
-                type="button"
-                className="friends__link"
-                onClick={() => setVerifying(true)}
-              >
-                {ts("compare")}
-              </button>
-              <button
-                type="button"
-                className="friends__link"
-                onClick={() => void acceptKey()}
-              >
-                {ts("ok")}
-              </button>
-            </p>
-          )}
+            })}
+            {e2ee && peerState?.keyChanged && !peerState.blocked && (
+              <p className="friends__system" role="status">
+                <InfoIcon size={14} />
+                <span>
+                  {ts("key_changed_line", { name: shownName(keyPeer) })}
+                </span>
+                <button
+                  type="button"
+                  className="friends__link"
+                  onClick={() => setVerifying(true)}
+                >
+                  {ts("compare")}
+                </button>
+                <button
+                  type="button"
+                  className="friends__link"
+                  onClick={() => void acceptKey()}
+                >
+                  {ts("ok")}
+                </button>
+              </p>
+            )}
+          </div>
         </div>
+        {showMembers && membersPanel}
       </div>
 
+      {/* Beside the composer it locks, not up in a long history. */}
+      {e2ee && peerState && !peerState.ready && (
+        <p className="friends__empty">
+          {ts("peer_not_ready", { name: shownName(keyPeer) })}
+        </p>
+      )}
       {/* Always rendered so the line appearing never shifts the composer. */}
       <p className="friends__typing" role="status">
-        {peerTyping ? t("typing", { name: shownName(peer) }) : ""}
+        {typist ? t("typing", { name: nameOf(typist) }) : ""}
       </p>
 
       {!connected && (
@@ -1503,7 +1698,7 @@ export function ChatPanel({
 
       {e2ee && peerState?.blocked && (
         <KeyNotice
-          name={shownName(peer)}
+          name={shownName(keyPeer)}
           onCompare={() => setVerifying(true)}
           onAccept={() => void acceptKey()}
         />
@@ -1520,7 +1715,7 @@ export function ChatPanel({
             {composing.mode === "edit"
               ? t("editing")
               : t("replying_to", {
-                  name: composing.line.mine ? t("you") : shownName(peer),
+                  name: nameOf(composing.line.sender),
                 })}
           </span>
           <span className="friends__name">{snippet(composing.line)}</span>
@@ -1604,7 +1799,9 @@ export function ChatPanel({
             }
             // Up in an empty composer edits your last text message.
             if (event.key === "ArrowUp" && !draft && !composing) {
-              const last = visibleLines.findLast((l) => l.mine && !l.status);
+              const last = visibleLines.findLast(
+                (l) => l.mine && !l.status && !l.system
+              );
               if (last?.text && !last.attachments.length) {
                 event.preventDefault();
                 startEdit(last);
@@ -1650,7 +1847,11 @@ export function ChatPanel({
         visible={confirming !== null}
         title={t(confirming?.action === "unsend" ? "unsend" : "hide_message")}
         descriptionText={t(
-          confirming?.action === "unsend" ? "unsend_confirm" : "hide_confirm",
+          confirming?.action === "unsend"
+            ? "unsend_confirm"
+            : isGroup
+              ? "hide_group_confirm"
+              : "hide_confirm",
           { name: shownName(peer) }
         )}
         onClose={() => setConfirming(null)}
@@ -1671,13 +1872,13 @@ export function ChatPanel({
       >
         {peerState && !peerState.ready ? (
           <p className="friends__empty">
-            {ts("peer_not_ready", { name: shownName(peer) })}
+            {ts("peer_not_ready", { name: shownName(keyPeer) })}
           </p>
         ) : (
           safetyNumber &&
           peerState && (
             <SafetyNumber
-              name={shownName(peer)}
+              name={shownName(keyPeer)}
               number={safetyNumber}
               verified={peerState.verified && !peerState.keyChanged}
               onVerifiedChange={(verified) => void setVerified(verified)}

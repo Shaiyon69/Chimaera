@@ -3,8 +3,10 @@ export const GROUP_GAP_MS = 5 * 60_000;
 
 interface GroupableLine {
   id: string;
-  mine: boolean;
+  sender: string;
   createdAt: string;
+  /** Membership lines stand alone and end the run before them. */
+  system?: unknown;
 }
 
 export type ChatItem<L extends GroupableLine> =
@@ -27,7 +29,9 @@ export const dayDiff = (iso: string, now: Date = new Date()) => {
 };
 
 const continues = <L extends GroupableLine>(prev: L, next: L) =>
-  prev.mine === next.mine &&
+  prev.sender === next.sender &&
+  !prev.system &&
+  !next.system &&
   dayKey(prev.createdAt) === dayKey(next.createdAt) &&
   new Date(next.createdAt).getTime() - new Date(prev.createdAt).getTime() <=
     GROUP_GAP_MS;
