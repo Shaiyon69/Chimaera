@@ -55,6 +55,9 @@ pub async fn status<S: Server>(server: &S, store: &ChatStore, uid: &str) -> Resu
     if store.get("self", "done")?.is_some() {
         return Ok(Status { registered: true, device_id, needs_recovery: false });
     }
+    if store.get("self", "restoring")?.is_some() {
+        return Ok(Status { registered: false, device_id, needs_recovery: true });
+    }
     let ours = |list: &shaiyon_ratchet::DeviceList| device_id.as_ref().is_some_and(|id| list.devices.iter().any(|d| &d.id == id));
     let needs_recovery = server.device_list(uid).await?.is_some_and(|list| !ours(&list));
     Ok(Status { registered: false, device_id, needs_recovery })
@@ -65,6 +68,10 @@ pub async fn status<S: Server>(server: &S, store: &ChatStore, uid: &str) -> Resu
 pub async fn setup<S: Server>(server: &S, store: &ChatStore, uid: &str, name: &str, old_keys: Vec<String>) -> Result<String, String> {
     if store.get("self", "done")?.is_some() {
         return Err("Chat encryption is already set up on this PC".into());
+    }
+    // A restore that stopped half way: the recovery code finishes it.
+    if store.get("self", "restoring")?.is_some() {
+        return Err(NEEDS_RECOVERY.into());
     }
     let account: AccountKey = match load(store, "self", "account")? {
         Some(k) => k,

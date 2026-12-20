@@ -24,6 +24,8 @@ pub async fn restore<S: Server, V: SecretStore>(server: &S, store: &ChatStore, v
     let secrets = RecoveryCode::parse(code).and_then(|c| c.open(uid, &sealed)).map_err(|_| WRONG_CODE)?;
 
     restore_old_keys(vault, uid, &secrets.old_keys)?;
+    // Until this is done, setup must not take these keys for its own and make a new code.
+    store.put("self", "restoring", b"1")?;
     // Overwrites the keys of a setup that stopped half way on this PC.
     save(store, "self", "account", &secrets.account_key)?;
     save(store, "self", "backup", &secrets.backup_key)?;
@@ -49,7 +51,8 @@ pub async fn restore<S: Server, V: SecretStore>(server: &S, store: &ChatStore, v
     .await?;
     publish_keys(server, store, &mut device).await?;
     save(store, "contact", uid, &review.contact)?;
-    store.put("self", "done", b"1")
+    store.put("self", "done", b"1")?;
+    store.delete("self", "restoring")
 }
 
 /// Puts the old P-256 keys back so DMs from before stay readable. A vault that already has a
