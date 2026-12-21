@@ -57,6 +57,50 @@
     overflow: hidden;
   }
 
+  // Chats, groups and friends each get a tab, so the list holds one kind at a time.
+  &__tabs {
+    @include globals.segmented;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  &__tab {
+    @include globals.segment;
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+
+    &--active {
+      @include globals.segment-active;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  // Gold, not red/green: something waits in this tab.
+  &__tab-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--gold);
+    animation: friends-pop-in 0.37s var(--spring) both;
+  }
+
+  &__tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: globals.$spacing-unit;
+    animation: friends-bubble-in 0.4s var(--spring-soft) both;
+  }
+
   &__scroll {
     display: flex;
     flex: 1;
@@ -539,6 +583,12 @@
     &__spoiler-toggle {
       transition: none;
     }
+
+    &__bubble,
+    &__reaction,
+    &__tab-panel {
+      animation: none;
+    }
   }
 
   &__body {
@@ -603,14 +653,8 @@
     font-weight: 600;
   }
 
-  &__section-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: globals.$spacing-unit;
-  }
-
   &__new-group {
+    align-self: flex-start;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -758,6 +802,7 @@
   }
 
   &__reaction {
+    animation: friends-pop-in 0.37s var(--spring) both;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -898,6 +943,7 @@
   &__bubble {
     position: relative;
     max-width: min(70%, 60ch);
+    animation: friends-bubble-in 0.4s var(--spring-soft) both;
     padding: globals.$spacing-unit calc(globals.$spacing-unit * 1.5);
     border-radius: var(--radius);
     background-color: var(--fill);
@@ -1169,5 +1215,19 @@
       color: var(--muted);
       opacity: 1;
     }
+  }
+}
+
+@keyframes friends-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes friends-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
   }
 }

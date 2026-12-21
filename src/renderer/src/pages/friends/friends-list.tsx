@@ -26,6 +26,8 @@ import type { FriendsStatus } from "./messapp/use-messapp";
 import { NewGroupModal } from "./new-group-modal";
 import { PersonAvatar } from "./person-avatar";
 
+type Tab = "chats" | "groups" | "friends";
+
 interface FriendsListProps {
   userId: string;
   friends: FriendRow[];
@@ -49,12 +51,15 @@ function PersonLabel({
   presence,
   unread,
   initials,
+  previewFirst,
 }: Readonly<{
   profile: MessappProfile;
   preview?: string;
   presence?: FriendPresence;
   unread?: boolean;
   initials?: string;
+  /** Chats lead with the last message; the friends list leads with what they play. */
+  previewFirst?: boolean;
 }>) {
   const isPlaying = !!presence?.playing;
   const { t } = useTranslation("messapp");
@@ -67,7 +72,7 @@ function PersonLabel({
     : undefined;
   // What they play leads; an unread message still wins so it is never missed.
   const subline =
-    (unread ? preview : undefined) ??
+    (unread || previewFirst ? preview : undefined) ??
     playing ??
     preview ??
     profile.status_text ??
@@ -137,6 +142,7 @@ export function FriendsList({
   const [searched, setSearched] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [tab, setTab] = useState<Tab>("chats");
   const e2eePhase = useE2eePhase();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -182,6 +188,48 @@ export function FriendsList({
       f.friendship.status === "pending" && f.friendship.sender_id === userId
   );
 
+  // Friends with a conversation, newest first.
+  const chats = accepted.filter((f) => lastMessages.has(f.profile.id));
+  const badges: Record<Tab, boolean> = {
+    chats: chats.some((f) => unread.has(f.profile.id)),
+    groups: (groups ?? []).some((g) => unread.has(g.id)),
+    friends: incoming.length > 0,
+  };
+
+  const friendRow = (friend: FriendRow, kind: string, inChats = false) => {
+    const presence = presenceOf(friend.profile.id);
+    return (
+      <li
+        key={friend.friendship.id}
+        className={`friends__row friends__row--${kind}`}
+        style={
+          presence.playing
+            ? ({
+                "--glow": presence.playing.accent ?? "#e8c77d",
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
+        <button
+          type="button"
+          className={`friends__select ${
+            activeId === friend.profile.id ? "friends__select--active" : ""
+          }`}
+          aria-current={activeId === friend.profile.id ? "true" : undefined}
+          onClick={() => onSelect(friend)}
+        >
+          <PersonLabel
+            profile={friend.profile}
+            preview={previewFor(friend)}
+            presence={presence}
+            unread={unread.has(friend.profile.id)}
+            previewFirst={inChats}
+          />
+        </button>
+      </li>
+    );
+  };
+
   // Each action refreshes the list; failures map to one of two calm messages, never raw SDK text.
   // `key` names the row so only its buttons lock while the request is in flight.
   const run = async (key: string, action: () => Promise<unknown>) => {
@@ -222,6 +270,23 @@ export function FriendsList({
   };
 
   const known = new Set(friends.map((f) => f.profile.id));
+  // Chats and friends both wait on the friends list.
+  const status =
+    accepted.length === 0 && friendsStatus === "loading" ? (
+      <SkeletonRows
+        label={t("loading_friends")}
+        count={6}
+        iconSize={32}
+        iconRadius="50%"
+      />
+    ) : accepted.length === 0 && friendsStatus === "error" ? (
+      <div className="friends__retry" role="alert">
+        <p className="friends__error">{t("network_error")}</p>
+        <Button theme="outline" onClick={() => void onRetry()}>
+          {t("retry")}
+        </Button>
+      </div>
+    ) : null;
 
   return (
     <aside className="friends__list">
@@ -240,6 +305,24 @@ export function FriendsList({
           }}
         />
       </form>
+
+      <div className="friends__tabs" role="tablist">
+        {(["chats", "groups", "friends"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={`friends__tab${tab === key ? " friends__tab--active" : ""}`}
+            onClick={() => setTab(key)}
+          >
+            {t(key)}
+            {badges[key] && (
+              <span className="friends__tab-dot" title={t("unread")} />
+            )}
+          </button>
+        ))}
+      </div>
 
       {/* Only this part scrolls, so search stays in reach in a long list. */}
       <div className="friends__scroll">
@@ -283,197 +366,169 @@ export function FriendsList({
           </>
         )}
 
-        {incoming.length > 0 && (
-          <>
-            <h3 className="friends__heading">{t("requests")}</h3>
-            <ul className="friends__group">
-              {incoming.map(({ friendship, profile }) => (
-                <li key={friendship.id} className="friends__row">
-                  <PersonLabel profile={profile} />
-                  <Button
-                    theme="outline"
-                    title={t("accept")}
-                    disabled={busyKey !== null}
-                    aria-label={t("accept_named", { name: profile.username })}
-                    onClick={() =>
-                      run(friendship.id, () =>
-                        acceptFriendRequest(friendship.id)
-                      )
-                    }
-                  >
-                    <CheckIcon size={16} />
-                  </Button>
-                  <Button
-                    theme="outline"
-                    title={t("decline")}
-                    disabled={busyKey !== null}
-                    aria-label={t("decline_named", { name: profile.username })}
-                    onClick={() =>
-                      run(friendship.id, () => removeFriendship(friendship.id))
-                    }
-                  >
-                    <XIcon size={16} />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
-        {groups && (groups.length > 0 || accepted.length > 0) && (
-          <section className="friends__section">
-            <div className="friends__section-head">
-              <h3 className="friends__heading">
-                {t("groups")}
-                {groups.length > 0 && (
-                  <span className="friends__count">{groups.length}</span>
-                )}
-              </h3>
-              {/* Groups are always encrypted, so this PC must be set up first. */}
-              {e2eePhase === "ready" && accepted.length > 0 && (
-                <button
-                  type="button"
-                  className="friends__new-group"
-                  onClick={() => setCreatingGroup(true)}
-                >
-                  <PlusIcon size={14} />
-                  {t("new_group")}
-                </button>
-              )}
-            </div>
-            <ul className="friends__group">
-              {groups.map((group) => (
-                <li key={group.id} className="friends__row">
-                  <button
-                    type="button"
-                    className={`friends__select ${
-                      activeId === group.id ? "friends__select--active" : ""
-                    }`}
-                    aria-current={activeId === group.id ? "true" : undefined}
-                    onClick={() => onSelectGroup(group.id)}
-                  >
-                    <PersonLabel
-                      profile={{
-                        id: group.id,
-                        username: groupTitle(group, userId, t("group")),
-                        unique_tag: null,
-                        public_key: null,
-                      }}
-                      initials={groupInitials(group, userId)}
-                      preview={t(
-                        unread.has(group.id)
-                          ? "new_group_message"
-                          : "member_count",
-                        { count: group.members.length }
-                      )}
-                      unread={unread.has(group.id)}
-                    />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {accepted.length === 0 && (
-          <h3 className="friends__heading">{t("friends")}</h3>
-        )}
-        {accepted.length === 0 && friendsStatus === "loading" && (
-          <SkeletonRows
-            label={t("loading_friends")}
-            count={6}
-            iconSize={32}
-            iconRadius="50%"
-          />
-        )}
-        {accepted.length === 0 && friendsStatus === "error" && (
-          <div className="friends__retry" role="alert">
-            <p className="friends__error">{t("network_error")}</p>
-            <Button theme="outline" onClick={() => void onRetry()}>
-              {t("retry")}
-            </Button>
+        {tab === "chats" && (
+          <div className="friends__tab-panel" role="tabpanel">
+            {status}
+            {friendsStatus === "ready" && chats.length === 0 && (
+              <p className="friends__empty">{t("no_chats")}</p>
+            )}
+            {chats.length > 0 && (
+              <ul className="friends__group">
+                {chats.map((friend) => friendRow(friend, "chat", true))}
+              </ul>
+            )}
           </div>
         )}
-        {accepted.length === 0 && friendsStatus === "ready" && (
-          <p className="friends__empty">{t("no_friends")}</p>
-        )}
-        {(
-          [
-            ["playing_now", playingNow],
-            ["online", onlineNow],
-            ["offline", offlineNow],
-          ] as const
-        ).map(
-          ([group, members]) =>
-            members.length > 0 && (
-              <section key={group} className="friends__section">
-                <h3 className="friends__heading">
-                  {t(group)}
-                  <span className="friends__count">{members.length}</span>
-                </h3>
-                <ul className="friends__group">
-                  {members.map((friend) => {
-                    const presence = presenceOf(friend.profile.id);
-                    return (
-                      <li
-                        key={friend.friendship.id}
-                        className={`friends__row friends__row--${group}`}
-                        style={
-                          presence.playing
-                            ? ({
-                                "--glow": presence.playing.accent ?? "#e8c77d",
-                              } as React.CSSProperties)
-                            : undefined
-                        }
-                      >
-                        <button
-                          type="button"
-                          className={`friends__select ${
-                            activeId === friend.profile.id
-                              ? "friends__select--active"
-                              : ""
-                          }`}
-                          aria-current={
-                            activeId === friend.profile.id ? "true" : undefined
-                          }
-                          onClick={() => onSelect(friend)}
-                        >
-                          <PersonLabel
-                            profile={friend.profile}
-                            preview={previewFor(friend)}
-                            presence={presence}
-                            unread={unread.has(friend.profile.id)}
-                          />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )
+
+        {tab === "groups" && (
+          <div className="friends__tab-panel" role="tabpanel">
+            {/* Groups are always encrypted, so this PC must be set up first. */}
+            {e2eePhase === "ready" && accepted.length > 0 && (
+              <button
+                type="button"
+                className="friends__new-group"
+                onClick={() => setCreatingGroup(true)}
+              >
+                <PlusIcon size={14} />
+                {t("new_group")}
+              </button>
+            )}
+            {!groups?.length && (
+              <p className="friends__empty">{t("no_groups")}</p>
+            )}
+            {groups && groups.length > 0 && (
+              <ul className="friends__group">
+                {groups.map((group) => (
+                  <li key={group.id} className="friends__row">
+                    <button
+                      type="button"
+                      className={`friends__select ${
+                        activeId === group.id ? "friends__select--active" : ""
+                      }`}
+                      aria-current={activeId === group.id ? "true" : undefined}
+                      onClick={() => onSelectGroup(group.id)}
+                    >
+                      <PersonLabel
+                        profile={{
+                          id: group.id,
+                          username: groupTitle(group, userId, t("group")),
+                          unique_tag: null,
+                          public_key: null,
+                        }}
+                        initials={groupInitials(group, userId)}
+                        preview={t(
+                          unread.has(group.id)
+                            ? "new_group_message"
+                            : "member_count",
+                          { count: group.members.length }
+                        )}
+                        unread={unread.has(group.id)}
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
 
-        {outgoing.length > 0 && (
-          <>
-            <h3 className="friends__heading">{t("sent")}</h3>
-            <ul className="friends__group">
-              {outgoing.map(({ friendship, profile }) => (
-                <li key={friendship.id} className="friends__row">
-                  <PersonLabel profile={profile} />
-                  <Button
-                    theme="outline"
-                    disabled={busyKey !== null}
-                    aria-label={t("cancel_named", { name: profile.username })}
-                    onClick={() =>
-                      run(friendship.id, () => removeFriendship(friendship.id))
-                    }
-                  >
-                    {t("cancel")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </>
+        {tab === "friends" && (
+          <div className="friends__tab-panel" role="tabpanel">
+            {incoming.length > 0 && (
+              <>
+                <h3 className="friends__heading">{t("requests")}</h3>
+                <ul className="friends__group">
+                  {incoming.map(({ friendship, profile }) => (
+                    <li key={friendship.id} className="friends__row">
+                      <PersonLabel profile={profile} />
+                      <Button
+                        theme="outline"
+                        title={t("accept")}
+                        disabled={busyKey !== null}
+                        aria-label={t("accept_named", {
+                          name: profile.username,
+                        })}
+                        onClick={() =>
+                          run(friendship.id, () =>
+                            acceptFriendRequest(friendship.id)
+                          )
+                        }
+                      >
+                        <CheckIcon size={16} />
+                      </Button>
+                      <Button
+                        theme="outline"
+                        title={t("decline")}
+                        disabled={busyKey !== null}
+                        aria-label={t("decline_named", {
+                          name: profile.username,
+                        })}
+                        onClick={() =>
+                          run(friendship.id, () =>
+                            removeFriendship(friendship.id)
+                          )
+                        }
+                      >
+                        <XIcon size={16} />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            {status}
+            {accepted.length === 0 && friendsStatus === "ready" && (
+              <p className="friends__empty">{t("no_friends")}</p>
+            )}
+            {(
+              [
+                ["playing_now", playingNow],
+                ["online", onlineNow],
+                ["offline", offlineNow],
+              ] as const
+            ).map(
+              ([group, members]) =>
+                members.length > 0 && (
+                  <section key={group} className="friends__section">
+                    <h3 className="friends__heading">
+                      {t(group)}
+                      <span className="friends__count">{members.length}</span>
+                    </h3>
+                    <ul className="friends__group">
+                      {members.map((friend) => friendRow(friend, group))}
+                    </ul>
+                  </section>
+                )
+            )}
+
+            {outgoing.length > 0 && (
+              <>
+                <h3 className="friends__heading">{t("sent")}</h3>
+                <ul className="friends__group">
+                  {outgoing.map(({ friendship, profile }) => (
+                    <li key={friendship.id} className="friends__row">
+                      <PersonLabel profile={profile} />
+                      <Button
+                        theme="outline"
+                        disabled={busyKey !== null}
+                        aria-label={t("cancel_named", {
+                          name: profile.username,
+                        })}
+                        onClick={() =>
+                          run(friendship.id, () =>
+                            removeFriendship(friendship.id)
+                          )
+                        }
+                      >
+                        {t("cancel")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
         )}
       </div>
 
