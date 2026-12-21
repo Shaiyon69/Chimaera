@@ -8,6 +8,8 @@
 //! window and send start-achievement-notification -> page calls ...Finished.
 //! Each step has a watchdog; a stuck step drops the window and its queue.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;

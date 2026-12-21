@@ -2,6 +2,8 @@
 //! `ipcRenderer.invoke` channel; `scripts/tauri-parity.mjs` reads these arms
 //! to list what is still missing, so keep each arm as `"channelName" =>`.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;

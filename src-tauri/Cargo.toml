@@ -76,6 +76,10 @@ strip = true
 [profile.dev.package."*"]
 debug = false
 
+# Dev builds fetch the dev server through Tauri's reqwest, which panics without a rustls provider.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
 gtk = "0.18"

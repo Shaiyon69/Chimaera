@@ -1,6 +1,8 @@
 //! Custom themes (ports of `src/main/events/themes/`): the `themes` store, the
 //! per-theme achievement sound under `<data>/themes/`, and the editor windows.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 

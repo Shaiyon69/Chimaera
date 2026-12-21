@@ -1,0 +1,52 @@
+package com.shaiyon.messapp
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.View
+import android.webkit.WebView
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    // The app is always dark: light status and gesture bar icons, even when the phone is in light mode.
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+    )
+    super.onCreate(savedInstanceState)
+  }
+
+  // WebView before M144 reports 0 for env(safe-area-inset-*), so the real bar sizes go to the
+  // page as --android-inset-* (app.scss). The keyboard pads the WebView's parent instead, since
+  // edge-to-edge stops adjustResize from shrinking the page under it.
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    val density = resources.displayMetrics.density
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      val bars = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      )
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      val parent = view.parent as? View
+      if (parent != null && parent.paddingBottom != ime) parent.setPadding(0, 0, 0, ime)
+      // The gesture bar sits under the keyboard while it is open: no bottom inset then.
+      val bottom = if (ime > 0) 0 else bars.bottom
+      val js = "(()=>{const s=document.documentElement.style;" +
+        "s.setProperty('--android-inset-top','${bars.top / density}px');" +
+        "s.setProperty('--android-inset-bottom','${bottom / density}px');" +
+        "s.setProperty('--android-inset-left','${bars.left / density}px');" +
+        "s.setProperty('--android-inset-right','${bars.right / density}px');})()"
+      view.post { (view as WebView).evaluateJavascript(js, null) }
+      // Pass the bars on, so WebView's own inset handling (M136+) still runs, but not the
+      // keyboard: the parent padding already made room, and WebView M139+ would shrink again.
+      val withoutIme = WindowInsetsCompat.Builder(insets)
+        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+        .build()
+      ViewCompat.onApplyWindowInsets(view, withoutIme)
+    }
+  }
+}

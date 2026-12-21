@@ -2,6 +2,8 @@
 //! src/main/helpers/launch-game.ts, events/library/close-game.ts and
 //! WindowManager.createGameLauncherWindow.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;

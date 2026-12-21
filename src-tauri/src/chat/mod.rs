@@ -19,7 +19,8 @@ mod tests;
 
 use serde_json::{Value, json};
 use server::{Rest, Server};
-use shaiyon_keys::{KeyVault, OsStore};
+use crate::secrets::Secrets;
+use shaiyon_keys::KeyVault;
 use std::path::Path;
 use store::ChatStore;
 
@@ -28,7 +29,7 @@ static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn open(data_dir: &Path, token: &str) -> Result<(Rest, ChatStore), String> {
     let server = Rest::new(token).await?;
-    let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &OsStore)?;
+    let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &Secrets)?;
     Ok((server, store))
 }
 
@@ -56,7 +57,7 @@ pub async fn setup(data_dir: &Path, token: &str, device_name: &str) -> Result<Va
 
 /// The old P-256 keys go into the recovery backup so DMs from before stay readable.
 fn old_keys(uid: &str) -> Result<Vec<String>, String> {
-    let old = KeyVault::new(OsStore).load(uid).map_err(|e| e.to_string())?;
+    let old = KeyVault::new(Secrets).load(uid).map_err(|e| e.to_string())?;
     old.private.into_iter().chain(old.legacy).map(|k| serde_json::to_string(&k).map_err(|e| e.to_string())).collect()
 }
 
@@ -71,7 +72,7 @@ pub async fn restore(data_dir: &Path, token: &str, code: &str, device_name: &str
     let name = self::device_name(device_name)?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    restore::restore(&server, &store, &KeyVault::new(OsStore), &server.user, code, name).await?;
+    restore::restore(&server, &store, &KeyVault::new(Secrets), &server.user, code, name).await?;
     // The restored keys may open what did not open before.
     if let Ok(mut tried) = PREVIEW_TRIED.lock() {
         tried.clear();
@@ -208,13 +209,13 @@ pub async fn sync(data_dir: &Path, token: &str) -> Result<Value, String> {
 /// device, so it runs before the chat tables exist. Returns how many rooms were copied now.
 pub async fn import_all(data_dir: &Path, token: &str) -> Result<Value, String> {
     let server = Rest::new(token).await?;
-    let keys = KeyVault::new(OsStore).load(&server.user).map_err(|e| e.to_string())?;
+    let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
     let mut copied = 0;
     for room in server.my_rooms().await? {
         let room = room_id(&room)?;
         // Per room, so sends and syncs can run between rooms.
         let _busy = BUSY.lock().await;
-        let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &OsStore)?;
+        let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &Secrets)?;
         copied += usize::from(import::import(&server, &store, &server.user, &room, &keys).await?);
     }
     Ok(json!(copied))
@@ -231,7 +232,7 @@ pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Opti
     let (server, store) = open(data_dir, token).await?;
     if before.is_none() {
         // First open in the new format: bring the old DMs over, once.
-        let keys = KeyVault::new(OsStore).load(&server.user).map_err(|e| e.to_string())?;
+        let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
         import::import(&server, &store, &server.user, &room, &keys).await?;
     }
     let mut messages = history::page(&store, &room, before, PAGE)?;

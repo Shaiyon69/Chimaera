@@ -7,6 +7,8 @@
 //! `persist:steam` partition. Each sync opens that profile in a hidden webview (which also lets
 //! Steam refresh its login), reads the cookies, and makes the HTTP calls with them.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

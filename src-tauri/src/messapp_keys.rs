@@ -4,7 +4,8 @@
 
 use serde_json::{Value, json};
 use shaiyon_crypto::Jwk;
-use shaiyon_keys::{E2eeKeys, KeyVault, OsStore, SecretStore};
+use crate::secrets::Secrets;
+use shaiyon_keys::{E2eeKeys, KeyVault, SecretStore};
 
 pub(crate) const MESSAPP_URL: &str = "https://boxhdygkyopixoejztuk.supabase.co";
 pub(crate) const MESSAPP_PUBLISHABLE_KEY: &str = "sb_publishable_DAB7bLq6qy7r9bdWu8empA_ED55mzMa";
@@ -82,7 +83,7 @@ pub async fn save(access_token: &str, private_jwk: &str) -> Result<bool, String>
     if private.d.is_none() {
         return Err("Invalid private key".into());
     }
-    Ok(store(&KeyVault::new(OsStore), &uid, private).is_ok())
+    Ok(store(&KeyVault::new(Secrets), &uid, private).is_ok())
 }
 
 /// `{ private, legacy }`: the private key plus the keys of earlier rotations, for old DMs.
@@ -91,7 +92,7 @@ pub async fn load(access_token: &str) -> Result<Option<Value>, String> {
     let old = old_entry(&uid);
     let old_key = old.as_ref().and_then(|e| e.get_password().ok());
     // An unreachable keyring reads as "no saved key": the renderer asks for the PIN.
-    let Ok(keys) = migrate(&KeyVault::new(OsStore), &uid, old_key.as_deref()) else { return Ok(None) };
+    let Ok(keys) = migrate(&KeyVault::new(Secrets), &uid, old_key.as_deref()) else { return Ok(None) };
     if let (Some(_), Some(e)) = (&old_key, old) {
         let _ = e.delete_credential();
     }

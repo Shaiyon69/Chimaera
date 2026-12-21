@@ -2,6 +2,8 @@
 //! progress from retroachievements.org merged into the stored unlocks, the LaunchBox
 //! reset, and the connection window.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::collections::HashMap;
 use std::time::Duration;
 

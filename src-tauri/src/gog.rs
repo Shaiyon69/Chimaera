@@ -10,6 +10,8 @@
 //! Records share the launcher import's key (`custom:gog-<productId>`), so an owned game and its
 //! local install are one library entry.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

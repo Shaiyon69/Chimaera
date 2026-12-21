@@ -5,6 +5,7 @@
 mod achievement_files;
 mod achievement_popup;
 mod achievements;
+#[cfg(desktop)]
 mod keep_awake;
 #[cfg(target_os = "linux")]
 mod layer_shell;
@@ -51,6 +52,7 @@ mod memcard_saves;
 mod memory_card;
 mod chat;
 mod messapp_keys;
+mod secrets;
 mod profile;
 mod save_backups;
 mod scan;
@@ -84,11 +86,16 @@ mod torrent;
 mod torrenting;
 mod trackers;
 mod transfer;
+#[cfg(mobile)]
+mod mobile_shim;
+#[cfg(desktop)]
 mod tray;
 mod updater;
 mod watcher;
 mod webview_memory;
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use crate::data_location::DataDir;
@@ -124,10 +131,15 @@ async fn ipc(app: tauri::AppHandle, window: tauri::WebviewWindow, channel: Strin
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        // First plugin, so a second launch exits before anything else starts; its
-        // arguments (a chimaera:// link from a shortcut) go to the running app.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| shortcuts::handle_second_instance(app, &args)))
+    // Tauri's reqwest needs a process-wide rustls provider on Android; Err means one is already set.
+    #[cfg(target_os = "android")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let builder = tauri::Builder::default();
+    // First plugin, so a second launch exits before anything else starts; its
+    // arguments (a chimaera:// link from a shortcut) go to the running app.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| shortcuts::handle_second_instance(app, &args)));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -184,6 +196,9 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().chimaera_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            // The app's own private folder, never a user-chosen data location.
+            #[cfg(target_os = "android")]
+            secrets::init(&app.path().app_data_dir()?);
             let image_dir = image_cache::cache_dir(&data_dir);
             std::thread::spawn(move || image_cache::prune(&image_dir));
             let store = store::Store::open(&data_dir.join("chimaera.db"))?;
@@ -202,7 +217,7 @@ pub fn run() {
                 Ok(count) => eprintln!("[library] added {count} steam records for launcher games"),
                 Err(error) => eprintln!("[library] steam backfill failed: {error}"),
             }
-            if let Err(error) = bundled_games::seed(&store, &app.path().resource_dir().unwrap_or_default()) {
+            if let Err(error) = bundled_games::seed(&store, &bundled_games::resource_dir(app.handle())) {
                 eprintln!("[bundled] seeding bundled games failed: {error}");
             }
             // Linux: rewrite the autostart entry each start, so it follows a moved AppImage and
@@ -227,6 +242,7 @@ pub fn run() {
             app.manage(downloads::Downloads::default());
             downloads::spawn(app.handle().clone());
             prices::spawn_checker(app.handle().clone());
+            #[cfg(desktop)]
             keep_awake::spawn(app.handle().clone());
             app.manage(steam::SteamSync::default());
             app.manage(gog::GogSync::default());
@@ -238,12 +254,16 @@ pub fn run() {
             // draws its own title bar and window buttons.
             let args: Vec<String> = std::env::args().collect();
             let launch_big_picture = big_picture::should_launch_in(&app.state::<store::Store>(), &args);
+            #[cfg(desktop)]
             if let Err(error) = tray::create(app.handle()) {
                 eprintln!("[tray] unavailable: {error}");
             }
             // Started with the computer and asked to stay out of the way.
             let start_hidden = args.iter().any(|a| a == misc::HIDDEN_ARG);
+            #[cfg(desktop)]
             let start_in_tray = start_hidden && tray::is_shown(app.handle());
+            #[cfg(mobile)]
+            let start_in_tray = false;
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("tauri.html".into()))
                 .title("Chimaera")
                 .visible(!launch_big_picture && !start_in_tray)
@@ -263,6 +283,7 @@ pub fn run() {
                             webview_memory::refresh(&app);
                         }
                         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            #[cfg(desktop)]
                             if tray::hides_on_close(&app) {
                                 if let Some(main) = app.get_webview_window("main") {
                                     api.prevent_close();

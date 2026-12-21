@@ -2,6 +2,8 @@
 //! src/main/helpers/shortcut-launch.ts, handleDeepLinkPath in src/main/index.ts and
 //! src/main/events/library/create-game-shortcut.ts.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -213,7 +215,12 @@ pub async fn create_game_shortcut(app: &AppHandle, shop: &str, object_id: &str, 
     let output = if location == "start_menu" {
         paths.data_dir().map(|d| d.join("Microsoft").join("Windows").join("Start Menu").join("Programs"))
     } else {
-        paths.desktop_dir()
+        #[cfg(desktop)]
+        let desktop = paths.desktop_dir();
+        // Phones have no desktop; their UI never offers shortcuts.
+        #[cfg(mobile)]
+        let desktop = paths.app_data_dir();
+        desktop
     }
     .map_err(|_| "Could not resolve the shortcut output folder.".to_string())?;
     fs::create_dir_all(&output).map_err(|e| e.to_string())?;

@@ -1,6 +1,8 @@
 //! Nexus Mods: the personal API key, the public GraphQL API (games, search, files, requirements)
 //! and the v1 REST calls that need the key. Spec: `.scratch/nexus-mods/spec.md`.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;

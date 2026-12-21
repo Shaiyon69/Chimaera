@@ -15,7 +15,10 @@ fn main() {
             }
         }
     }
-    link_torrent_bridge();
+    // No libtorrent build for phones; torrent/ffi.rs stubs the bridge there.
+    if !matches!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("android" | "ios")) {
+        link_torrent_bridge();
+    }
     native_strings();
     tauri_build::build()
 }

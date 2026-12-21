@@ -1,6 +1,8 @@
 //! Direct links for file hosters, ported from src/main/services/hosters/, src/shared/archive-org.ts,
 //! download-filename.ts and the per-hoster option builders in download-manager.ts.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::time::Duration;
 
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};

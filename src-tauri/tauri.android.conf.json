@@ -1,0 +1,13 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "identifier": "com.shaiyon.messapp",
+  "build": {
+    "devUrl": "http://localhost:5174/"
+  },
+  "bundle": {
+    "resources": null,
+    "android": {
+      "minSdkVersion": 24
+    }
+  }
+}

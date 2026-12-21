@@ -2,6 +2,8 @@
 //! src/main/events/misc/file-system.ts, show-open-dialog.ts, open-folder.ts
 //! and src/main/events/hardware/ in the Electron build.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -208,8 +210,13 @@ pub async fn open_dialog(app: &AppHandle, window: &WebviewWindow, options: &Valu
 
     // The blocking pickers must stay off the main thread.
     let picked = tauri::async_runtime::spawn_blocking(move || match (folders, multiple) {
+        #[cfg(desktop)]
         (true, true) => dialog.blocking_pick_folders(),
+        #[cfg(desktop)]
         (true, false) => dialog.blocking_pick_folder().map(|p| vec![p]),
+        // Android's picker has no folder mode.
+        #[cfg(mobile)]
+        (true, _) => None,
         (false, true) => dialog.blocking_pick_files(),
         (false, false) => dialog.blocking_pick_file().map(|p| vec![p]),
     })

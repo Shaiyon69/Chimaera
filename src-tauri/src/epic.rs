@@ -10,6 +10,8 @@
 //! Records share the launcher import's key (`custom:epic-<appName>`), so an owned game and its
 //! local install are one library entry.
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

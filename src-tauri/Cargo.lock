@@ -834,6 +834,7 @@ dependencies = [
  "rocksdb",
  "roxmltree",
  "rusqlite",
+ "rustls",
  "rusty-leveldb",
  "serde",
  "serde_json",

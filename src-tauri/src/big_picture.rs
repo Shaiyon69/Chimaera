@@ -1,6 +1,8 @@
 //! Big Picture window (WindowManager.openBigPictureWindow) and the system power
 //! actions only that window may run (events/big-picture/system-power.ts).
 
+#[cfg(mobile)]
+use crate::mobile_shim::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;

@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
+#[cfg(desktop)]
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -241,6 +242,9 @@ fn progress_event(app: &AppHandle, value: Value) {
 }
 
 /// The taskbar bar; None or a finished download clears it.
+#[cfg(mobile)]
+fn taskbar(_: &AppHandle, _: Option<f64>) {}
+#[cfg(desktop)]
 fn taskbar(app: &AppHandle, progress: Option<f64>) {
     let Some(window) = app.get_webview_window("main") else { return };
     let state = match progress {

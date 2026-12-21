@@ -18,6 +18,7 @@ pub struct Status {
     pub state: i32,
     pub metadata: i32,
 }
+#[cfg(desktop)]
 #[link(name = "hydra_torrent_bridge")]
 extern "C" {
     fn ht_error() -> *mut c_char;
@@ -49,6 +50,48 @@ extern "C" {
     fn ht_file(h: Raw, index: i32, path: *mut *mut c_char, size: *mut i64) -> i32;
     fn ht_priorities(h: Raw, p: *const u8, count: i32) -> i32;
     fn ht_priorities_match(h: Raw, p: *const u8, count: i32, matches: *mut i32) -> i32;
+}
+// shortcut: libtorrent has no Android build, so on mobile every bridge call fails and
+// phones get no torrent downloads; build the bridge for Android if phones ever download.
+#[cfg(mobile)]
+use stub::*;
+#[cfg(mobile)]
+#[allow(clippy::missing_safety_doc)]
+mod stub {
+    use super::{c_char, Raw, Status};
+    use std::ffi::CString;
+    macro_rules! fail {
+        ($($name:ident($($arg:ty),*);)*) => { $(pub unsafe fn $name($(_: $arg),*) -> i32 { 1 })* };
+    }
+    fail! {
+        ht_session_new(u16, *mut Raw);
+        ht_settings(Raw, i32, *const c_char, *const c_char);
+        ht_prepare(*const c_char, *const c_char, i32, i32, *mut Raw);
+        ht_tracker_count(Raw, *mut i32);
+        ht_tracker_get(Raw, i32, *mut *mut c_char, *mut i32);
+        ht_tracker_append(Raw, *const c_char, i32);
+        ht_add(Raw, Raw, *mut Raw);
+        ht_equal(Raw, Raw, *mut i32);
+        ht_remove(Raw, Raw, i32);
+        ht_pause(Raw);
+        ht_resume(Raw);
+        ht_download_mode(Raw, i32);
+        ht_add_tracker(Raw, *const c_char);
+        ht_get_status(Raw, *mut Status);
+        ht_info(Raw, *mut *mut c_char, *mut i64, *mut i32);
+        ht_file(Raw, i32, *mut *mut c_char, *mut i64);
+        ht_priorities(Raw, *const u8, i32);
+        ht_priorities_match(Raw, *const u8, i32, *mut i32);
+    }
+    pub unsafe fn ht_error() -> *mut c_char {
+        CString::new("torrents are not available on this device").unwrap().into_raw()
+    }
+    pub unsafe fn ht_string_free(p: *mut c_char) {
+        drop(CString::from_raw(p));
+    }
+    pub unsafe fn ht_session_free(_: Raw) {}
+    pub unsafe fn ht_params_free(_: Raw) {}
+    pub unsafe fn ht_handle_free(_: Raw) {}
 }
 fn text(s: &str) -> Result<CString> {
     CString::new(s).map_err(|_| "invalid_params".into())
