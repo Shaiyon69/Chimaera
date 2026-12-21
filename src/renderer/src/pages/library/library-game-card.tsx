@@ -1,3 +1,4 @@
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { LibraryGame } from "@types";
 import {
   cachedImage,
@@ -240,6 +241,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
             aria-hidden="true"
             className="library-game-card__classics-backdrop"
             loading="lazy"
+            decoding="async"
             onError={handleImageError}
           />
           <img
@@ -247,6 +249,8 @@ export const LibraryGameCard = memo(function LibraryGameCard({
             alt={game.title}
             className="library-game-card__classics-image"
             loading="lazy"
+            decoding="async"
+            onLoad={tintFromArt}
             onError={handleImageError}
           />
         </div>
@@ -261,6 +265,8 @@ export const LibraryGameCard = memo(function LibraryGameCard({
           isChosenCoverActive ? "library-game-card__game-image--contain" : ""
         }`}
         loading="lazy"
+        decoding="async"
+        onLoad={tintFromArt}
         onError={handleImageError}
       />
     );
@@ -269,6 +275,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
   return (
     <button
       type="button"
+      data-art-tint
       onMouseEnter={() => {
         setIsCoverHovered(true);
         prefetch.onMouseEnter();

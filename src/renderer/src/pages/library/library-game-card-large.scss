@@ -7,7 +7,7 @@
   border-radius: var(--radius);
   overflow: hidden;
   border: 1px solid var(--bg-2);
-  transition: all ease 0.2s;
+  @include globals.transition-paint;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -27,7 +27,7 @@
       var(--fill-hover) 64%,
       var(--line) 100%
     );
-    transition: all ease 0.3s;
+    @include globals.transition-paint(0.3s);
     transform: translateY(-36%);
     opacity: 0.5;
     z-index: 1;
@@ -189,7 +189,6 @@
   &__title {
     font-size: 28px;
     font-weight: 700;
-    color: var(--text);
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -198,6 +197,7 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     text-shadow: 0 2px 12px rgb(var(--shade) / 0.9);
+    @include globals.art-title;
   }
 
   &__info-bar {
@@ -266,7 +266,6 @@
     background: rgb(var(--shade) / var(--badge-alpha, 0.4));
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    color: var(--text);
     border: solid 1px var(--fill-hover);
     border-radius: 4px;
     display: inline-flex;
@@ -278,6 +277,7 @@
     line-height: 1;
     box-shadow: 0 2px 4px rgb(var(--shade) / 0.2);
     font-size: 12px;
+    @include globals.art-title;
   }
 
   &__playtime-text {
@@ -353,7 +353,7 @@
   &__achievement-progress {
     width: 100%;
     height: 4px;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     background-color: var(--fill);
     border-radius: 4px;
     overflow: hidden;
@@ -373,8 +373,8 @@
   &__achievement-count {
     font-size: 14px;
     font-weight: 500;
-    color: var(--text);
     white-space: nowrap;
+    @include globals.art-title;
   }
 
   &__achievement-percentage {

@@ -1,3 +1,4 @@
+import { useArtAccent } from "@renderer/components/game-art/art-accent";
 import cn from "classnames";
 
 import { LibraryGame } from "@types";
@@ -298,6 +299,10 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
     displayHeroSource = heroPoster;
   }
 
+  const accent = useArtAccent(
+    displayHeroSource ? normalizePathForCss(displayHeroSource) : null
+  );
+
   const activeHeroCandidate = heroCandidates[heroIndex];
   const isActiveHeroChosen = activeHeroCandidate?.isChosen ?? false;
   const renderClassicsBlurred = isClassics && !isActiveHeroChosen;
@@ -348,6 +353,9 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
     <button
       type="button"
       className={`library-game-card-large ${renderClassicsBlurred ? "library-game-card-large--classics" : ""}`}
+      style={
+        accent ? ({ "--art-accent": accent } as React.CSSProperties) : undefined
+      }
       onMouseEnter={() => {
         setIsCoverHovered(true);
         prefetch.onMouseEnter();

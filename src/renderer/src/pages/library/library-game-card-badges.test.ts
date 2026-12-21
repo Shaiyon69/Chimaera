@@ -60,6 +60,7 @@ function renderCard(
         data: shop === "steam" ? { tier: "gold" } : null,
       }),
     },
+    "@renderer/components/game-art/art-accent": { tintFromArt: () => {} },
     "@shared": { getDisplayedPlayTimeInMilliseconds: () => 0 },
     "@renderer/helpers": {
       CLASSICS_PS_PLATFORM_LABELS: {},

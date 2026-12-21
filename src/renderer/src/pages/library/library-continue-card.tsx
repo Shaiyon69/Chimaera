@@ -3,9 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { EllipsisVertical, Play, Puzzle } from "lucide-react";
 import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { GameArt } from "@renderer/components/game-art/game-art";
 import { useDate, useGameCard } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
-import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
+import { getDisplayedPlayTimeInMilliseconds } from "@shared";
 import { GameBadge, tintFor } from "./library-game-row";
 
 interface LibraryContinueCardProps {
@@ -39,10 +41,6 @@ export function LibraryContinueCard({
   } = useGameActions(game);
 
   const [fill, ink] = tintFor(game.title ?? "");
-  const hero = iconImage(
-    game.customHeroImageUrl ?? game.libraryHeroImageUrl ?? "",
-    240
-  );
   const playTime = getDisplayedPlayTimeInMilliseconds(game);
   const lastPlayed = game.lastTimePlayed
     ? tDetails("last_time_played", {
@@ -73,9 +71,10 @@ export function LibraryContinueCard({
   return (
     <section
       className="library-continue"
+      data-art-tint
       aria-label={t("continue_playing")}
       style={{
-        background: `linear-gradient(160deg, ${ink}, var(--bg-2) 80%)`,
+        background: `linear-gradient(160deg, color-mix(in srgb, var(--art-accent, ${fill}) 26%, var(--bg-2)), var(--bg-2) 80%)`,
       }}
     >
       <span className="library-continue__eyebrow">{t("continue_playing")}</span>
@@ -87,13 +86,26 @@ export function LibraryContinueCard({
         onClick={() => navigate(buildGameDetailsPath(game))}
         aria-label={game.title}
       >
-        {hero && <img src={hero} alt="" />}
+        <GameArt
+          sources={[
+            game.customHeroImageUrl,
+            game.libraryHeroImageUrl,
+            game.customCoverImageUrl,
+            game.libraryImageUrl,
+            game.coverImageUrl,
+          ]}
+          size={240}
+          onLoad={tintFromArt}
+        />
       </button>
 
       <div className="library-continue__head">
         <GameBadge game={game} />
         <div className="library-continue__name">
-          <span className="library-continue__title" style={{ color: fill }}>
+          <span
+            className="library-continue__title"
+            style={{ color: `var(--art-accent, ${fill})` }}
+          >
             {game.title}
           </span>
           <span className="library-continue__sub">{lastPlayed}</span>

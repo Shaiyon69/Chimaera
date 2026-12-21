@@ -1,8 +1,10 @@
-import { memo, useState } from "react";
+import { memo, type ReactEventHandler } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, EllipsisVertical, Play } from "lucide-react";
 import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { GameArt } from "@renderer/components/game-art/game-art";
 import { useAppSelector, useDate, useGameCard } from "@renderer/hooks";
 import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { resolveImageSource } from "./library-game-card";
@@ -27,7 +29,12 @@ export const tintFor = (title: string) => {
 export function GameBadge({
   game,
   size = 56,
-}: Readonly<{ game: LibraryGame; size?: number }>) {
+  onLoad,
+}: Readonly<{
+  game: LibraryGame;
+  size?: number;
+  onLoad?: ReactEventHandler<HTMLImageElement>;
+}>) {
   const [fill, ink] = tintFor(game.title ?? "");
   const iconUrl = game.customIconUrl ?? game.iconUrl;
   const icon = /^https?:/i.test(iconUrl ?? "")
@@ -41,36 +48,11 @@ export function GameBadge({
       aria-hidden="true"
     >
       {icon ? (
-        <img src={icon} alt="" loading="lazy" />
+        <img src={icon} alt="" loading="lazy" onLoad={onLoad} />
       ) : (
         (game.title ?? "?").trim().charAt(0).toUpperCase()
       )}
     </span>
-  );
-}
-
-/** Wide art behind the row; steps to the next source when one fails. */
-function RowArt({ game }: Readonly<{ game: LibraryGame }>) {
-  const sources = [
-    game.customHeroImageUrl,
-    game.libraryHeroImageUrl,
-    game.customCoverImageUrl,
-    game.coverImageUrl,
-    game.libraryImageUrl,
-  ]
-    .map((url) => resolveImageSource(url, 400))
-    .filter((src, i, all) => src && all.indexOf(src) === i);
-  const [index, setIndex] = useState(0);
-  if (index >= sources.length) return null;
-  return (
-    <img
-      className="library-row__art"
-      src={sources[index]}
-      alt=""
-      aria-hidden="true"
-      loading="lazy"
-      onError={() => setIndex((i) => i + 1)}
-    />
   );
 }
 
@@ -128,8 +110,24 @@ export const LibraryGameRow = memo(function LibraryGameRow({
       ];
 
   return (
-    <div className="library-row" onContextMenu={handleContextMenuClick}>
-      <RowArt game={game} />
+    <div
+      className="library-row"
+      onContextMenu={handleContextMenuClick}
+      data-art-tint
+    >
+      <GameArt
+        className="library-row__art"
+        sources={[
+          game.customHeroImageUrl,
+          game.libraryHeroImageUrl,
+          game.customCoverImageUrl,
+          game.coverImageUrl,
+          game.libraryImageUrl,
+        ]}
+        size={400}
+        onLoad={tintFromArt}
+        loading="lazy"
+      />
       <button
         type="button"
         className="library-row__main"

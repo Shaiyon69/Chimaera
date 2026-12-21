@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Trophy } from "lucide-react";
 import type { LibraryGame } from "@types";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { useDate } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import { GameBadge } from "./library-game-row";
@@ -32,9 +33,10 @@ export function LibraryRecentGames({
               <button
                 type="button"
                 className="library-recent__item"
+                data-art-tint
                 onClick={() => navigate(buildGameDetailsPath(game))}
               >
-                <GameBadge game={game} size={40} />
+                <GameBadge game={game} size={40} onLoad={tintFromArt} />
                 <span className="library-recent__text">
                   <span className="library-recent__title">{game.title}</span>
                   <span className="library-recent__sub">
