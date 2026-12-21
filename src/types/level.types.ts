@@ -252,6 +252,10 @@ export interface UserPreferences {
   achievementSoundVolume?: number;
   friendRequestNotificationsEnabled?: boolean;
   friendStartGameNotificationsEnabled?: boolean;
+  wishlistDiscountNotificationsEnabled?: boolean;
+  ownedDiscountNotificationsEnabled?: boolean;
+  /** Two-letter Steam store country, chosen by the user; unset follows the Steam account. */
+  priceRegion?: string;
   showDownloadSpeedInMegabytes?: boolean;
   extractFilesByDefault?: boolean;
   optiscalerNightly?: boolean;

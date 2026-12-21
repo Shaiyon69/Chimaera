@@ -1,0 +1,128 @@
+{
+  "response": {
+    "store_items": [
+      {
+        "item_type": 0,
+        "id": 1091500,
+        "success": 1,
+        "visible": true,
+        "name": "Cyberpunk 2077",
+        "store_url_path": "app/1091500/Cyberpunk_2077",
+        "store_url_slug": "Cyberpunk_2077",
+        "appid": 1091500,
+        "type": 0,
+        "content_descriptorids": [1, 2, 5],
+        "categories": {
+          "supported_player_categoryids": [2],
+          "feature_categoryids": [
+            22, 29, 64, 65, 66, 67, 68, 69, 70, 74, 78, 79, 23, 61, 62
+          ],
+          "controller_categoryids": [28, 55, 57, 58]
+        },
+        "assets": {
+          "asset_url_format": "steam/apps/1091500/${FILENAME}?t=1794474878",
+          "header": "e9047d8ec47ae3d94bb8b464fb0fc9e9972b4ac7/header.jpg",
+          "library_capsule": "6399de67cce3cecadce7900e03f6e09ff910a235/library_capsule.jpg"
+        },
+        "best_purchase_option": {
+          "packageid": 367653,
+          "purchase_option_name": "Cyberpunk 2077",
+          "final_price_in_cents": "77970",
+          "original_price_in_cents": "259900",
+          "formatted_final_price": "₱779.70",
+          "formatted_original_price": "₱2,599.00",
+          "discount_pct": 70,
+          "active_discounts": [
+            {
+              "discount_amount": "181930",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1799085600
+            }
+          ],
+          "user_can_purchase_as_gift": true,
+          "hide_discount_pct_for_compliance": false,
+          "included_game_count": 1,
+          "must_purchase_as_set": false,
+          "package_group": "default",
+          "price_cannot_be_displayed_as_discount": false
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 570,
+        "success": 1,
+        "visible": true,
+        "name": "Dota 2",
+        "store_url_path": "app/570/Dota_2",
+        "store_url_slug": "Dota_2",
+        "appid": 570,
+        "type": 0,
+        "is_free": true,
+        "content_descriptorids": [5],
+        "categories": {
+          "supported_player_categoryids": [1, 9],
+          "feature_categoryids": [29, 30, 40, 35, 66, 67, 68, 8, 63]
+        },
+        "assets": {
+          "asset_url_format": "steam/apps/570/${FILENAME}?t=1796860592",
+          "header": "header.jpg",
+          "library_capsule": "3840dc9a0398f9e8224be14d7c320bb53e22d169/library_capsule.jpg"
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 292030,
+        "success": 1,
+        "visible": true,
+        "name": "The Witcher 3: Wild Hunt — Remastered",
+        "store_url_path": "app/292030/The_Witcher_3_Wild_Hunt_Remastered",
+        "store_url_slug": "The_Witcher_3_Wild_Hunt_Remastered",
+        "appid": 292030,
+        "type": 0,
+        "content_descriptorids": [1, 5],
+        "categories": {
+          "supported_player_categoryids": [2],
+          "feature_categoryids": [
+            22, 29, 30, 64, 66, 67, 68, 69, 70, 74, 78, 79, 23, 42, 43, 61, 62
+          ],
+          "controller_categoryids": [57, 58, 18]
+        },
+        "assets": {
+          "asset_url_format": "steam/apps/292030/${FILENAME}?t=1797005586",
+          "header": "4b5b1ba5061b8a992cc69ac58b4245434edb4296/header.jpg",
+          "library_capsule": "dd1c19c4e41b120ddfa35734cc31f79254c25082/library_capsule.jpg"
+        },
+        "best_purchase_option": {
+          "packageid": 68476,
+          "purchase_option_name": "The Witcher 3: Wild Hunt — Remastered",
+          "final_price_in_cents": "83960",
+          "original_price_in_cents": "209900",
+          "formatted_final_price": "₱839.60",
+          "formatted_original_price": "₱2,099.00",
+          "discount_pct": 60,
+          "active_discounts": [
+            {
+              "discount_amount": "125940",
+              "discount_description": "#discount_desc_preset_special",
+              "discount_end_date": 1799085600
+            }
+          ],
+          "user_can_purchase_as_gift": true,
+          "hide_discount_pct_for_compliance": false,
+          "included_game_count": 1,
+          "must_purchase_as_set": false,
+          "package_group": "default",
+          "price_cannot_be_displayed_as_discount": false
+        }
+      },
+      {
+        "item_type": 0,
+        "id": 999999999,
+        "success": 15,
+        "visible": false,
+        "name": "",
+        "appid": 0
+      }
+    ]
+  }
+}

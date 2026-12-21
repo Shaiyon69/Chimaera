@@ -432,6 +432,39 @@ pub(crate) fn catalogue_executable(catalogue: &Catalogue, id: &str, folder: &Pat
     rank_executable(&scanned.files, executables).map(|r| folder.join(r).to_string_lossy().into_owned())
 }
 
+/// A program at the top of a Steam install folder, for apps the catalogue has no executable for:
+/// the one named after the folder, else the only one. On Linux Steam itself starts the game, so any
+/// of several will do there.
+pub(crate) fn root_executable(folder: &Path) -> Option<String> {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let title = plain(&folder.file_name()?.to_string_lossy());
+    let mut programs: Vec<PathBuf> = fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.file_name().is_some_and(|n| !is_redist_path(&n.to_string_lossy())) && is_program(p))
+        .collect();
+    // A script starts outside Steam's runtime, so a program of the same name goes first.
+    programs.sort_by_key(|p| (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sh")), p.clone()));
+    let named = programs.iter().position(|p| p.file_stem().is_some_and(|s| plain(&s.to_string_lossy()) == title));
+    let pick = named.or_else(|| (programs.len() == 1 || (!cfg!(windows) && !programs.is_empty())).then_some(0))?;
+    Some(programs[pick].to_string_lossy().into_owned())
+}
+
+/// A Windows .exe, or on Linux an ELF program or script (Steam marks libraries and data executable too).
+fn is_program(path: &Path) -> bool {
+    use std::io::Read;
+    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if extension == "exe" {
+        return true;
+    }
+    if cfg!(windows) || !matches!(extension.as_str(), "" | "sh" | "x86" | "x86_64") {
+        return false;
+    }
+    let mut head = [0u8; 4];
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && (head == *b"\x7fELF" || head.starts_with(b"#!"))
+}
+
 fn scan_directory(dir: &Path, names: &HashSet<String>, cancel: &AtomicBool) -> Scanned {
     let mut files = Vec::new();
     walk(dir, dir, cancel, &mut files);
@@ -1034,6 +1067,28 @@ mod tests {
         let roots = vec!["d:/games".to_string()];
         assert_eq!(installation_folder_of("d:/games/hk/hk.exe", &roots).as_deref(), Some("d:/games/hk"));
         assert_eq!(installation_folder_of("e:/hk.exe", &roots), None);
+    }
+
+    #[test]
+    fn root_executable_picks_the_program_named_after_the_folder() {
+        if cfg!(windows) {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("chimaera-root-exe-{}", std::process::id()));
+        let game = root.join("Core Keeper");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("UnityPlayer.so"), b"\x7fELF").unwrap();
+        fs::write(game.join("README"), b"plain text").unwrap();
+        fs::write(game.join("UnityCrashHandler64.exe"), b"MZ").unwrap();
+        assert_eq!(root_executable(&game), None);
+        fs::write(game.join("AServer"), b"#!/bin/sh").unwrap();
+        fs::write(game.join("CoreKeeper"), b"\x7fELF").unwrap();
+        assert_eq!(root_executable(&game), Some(game.join("CoreKeeper").to_string_lossy().into_owned()));
+        fs::remove_file(game.join("CoreKeeper")).unwrap();
+        fs::write(game.join("CoreKeeper.sh"), b"#!/bin/sh").unwrap();
+        fs::write(game.join("CoreKeeper.x86_64"), b"\x7fELF").unwrap();
+        assert_eq!(root_executable(&game), Some(game.join("CoreKeeper.x86_64").to_string_lossy().into_owned()));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

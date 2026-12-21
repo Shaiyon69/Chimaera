@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::launch::LauncherStatuses;
 use crate::store::{assert_renderer_access, Store};
 use crate::watcher::Sessions;
-use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, memcard_saves, messapp_keys, misc, notifications, optiscaler, processed_image, profile, proton, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
+use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, memcard_saves, messapp_keys, misc, notifications, optiscaler, prices, processed_image, profile, proton, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_catalogue, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
 use crate::data_location::DataDir;
 
 /// Changes on every launch; the renderer clears session-scoped localStorage when it does.
@@ -133,6 +133,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "chatGroupLeave" => chat::group_leave(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatSync" => chat::sync(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatHistory" => chat::history_page(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).and_then(Value::as_i64), arg_str(args, 3).unwrap_or_default()).await,
+        "chatPreview" => chat::preview(app, &app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
         "chatPeerReady" => chat::peer_ready(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatSafetyNumber" => chat::safety_number(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatVerify" => chat::verify(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).await,
@@ -278,6 +279,10 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             let (title, platform) = (arg_str(args, 2).unwrap_or_default(), arg_str(args, 3));
             games::add_to_library(&app.state::<Store>(), shop(args), object_id(args), title, platform)?;
             achievements::backfill_in_background(app);
+            if shop(args) == "steam" {
+                // Steam may already have it installed: link it so the page offers Play.
+                steam::sync_game_page(app, object_id(args));
+            }
             Ok(Value::Null)
         }
         "removeGameFromLibrary" => games::remove_from_library(&app.state::<Store>(), shop(args), object_id(args)).map(|_| Value::Null),
@@ -719,6 +724,17 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             Ok(Value::Null)
         }
         "getLocalNotificationsCount" => notifications::unread_count(&app.state::<Store>()).map(|n| json!(n)),
+        "getGamePrices" => {
+            let ids: Vec<String> = args.first().and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            prices::prices(&app.state::<Store>(), &ids).await
+        }
+        "getFeaturedCategories" => prices::featured(&app.state::<Store>()).await,
+        "searchSteamCatalogue" => steam_catalogue::search(&app.state::<Store>(), args.first().unwrap_or(&Value::Null)).await,
+        "getSteamCatalogueTags" => steam_catalogue::tags(arg_str(args, 0).unwrap_or("en")).await,
+        "getPriceRegion" => Ok(json!(prices::region(&app.state::<Store>()))),
+        "getWishlist" => prices::wishlist(&app.state::<Store>()),
+        "addToWishlist" => prices::add_to_wishlist(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).map(|_| Value::Null),
+        "removeFromWishlist" => prices::remove_from_wishlist(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).map(|_| Value::Null),
         "getLocalNotifications" => notifications::list(&app.state::<Store>()),
         "markLocalNotificationRead" => notifications::set_read(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), true).map(|_| Value::Null),
         "markLocalNotificationUnread" => notifications::set_read(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), false).map(|_| Value::Null),

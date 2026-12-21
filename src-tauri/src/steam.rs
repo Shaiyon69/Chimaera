@@ -115,6 +115,8 @@ struct Session {
     community_cookies: String,
     has_community_login: bool,
     timezone_offset: i64,
+    /// The store's `data-userinfo` country, used as the price region.
+    country: Option<String>,
 }
 
 fn webview_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -230,6 +232,7 @@ async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, E
         has_community_login: has_login_cookie(&community_cookies),
         community_cookies: cookie_header(&community_cookies),
         timezone_offset: timezone_offset(timezone.as_deref()),
+        country: parse_store_country(&html),
     })
 }
 
@@ -250,6 +253,15 @@ fn parse_store_config(url: &str, html: &str, fallback: Option<String>) -> Option
     let steam_id = id_string(&user["steamid"])?;
     let token = config["webapi_token"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).or(fallback)?;
     (steam_id.len() == 17 && steam_id.bytes().all(|b| b.is_ascii_digit())).then_some((steam_id, token))
+}
+
+/// `country_code` from the store page's `data-userinfo` (present logged in or not).
+fn parse_store_country(html: &str) -> Option<String> {
+    let at = html.find("id=\"application_config\"")?;
+    let start = html[..at].rfind('<')?;
+    let tag = &html[start..start + html[start..].find('>')?];
+    let user: Value = serde_json::from_str(&decode_entities(&attribute(tag, "data-userinfo")?)).ok()?;
+    user["country_code"].as_str().filter(|c| c.len() == 2).map(str::to_string)
 }
 
 /// `steamLoginSecure` is "<steamid>||<JWT>" (the bars URL-encoded); the JWT is accepted as a Web API access token.
@@ -1174,10 +1186,12 @@ fn hide_removed(store: &Store, keep: &HashSet<String>) -> Result<(), String> {
 }
 
 fn is_link_candidate(game: &Value) -> bool {
-    game["shop"] == "steam" && game["isDeleted"] != json!(true) && game["hasActiveSteamImport"] == json!(true) && game["executablePath"].as_str().is_none_or(str::is_empty)
+    game["shop"] == "steam" && game["isDeleted"] != json!(true) && game["executablePath"].as_str().is_none_or(str::is_empty)
 }
 
-/// linkImportedSteamGameExecutables: installed imported games get their executable from the catalogue.
+/// linkImportedSteamGameExecutables: library games Steam has installed get their executable from the
+/// catalogue, or from the install folder when the catalogue misses it (most native Linux builds).
+/// Unlike Electron, games added by hand count too: Steam has them installed either way.
 /// shortcut: Steam's appinfo.vdf launch entries are not read (as in the scan); catalogue only.
 async fn link_executables(app: &AppHandle, only: Option<&str>, on_progress: impl Fn(usize, usize)) -> usize {
     let store = app.state::<Store>();
@@ -1185,7 +1199,7 @@ async fn link_executables(app: &AppHandle, only: Option<&str>, on_progress: impl
     let Ok(entries) = store.entries("games") else { return 0 };
     let mut imported: Vec<(String, Value)> = entries
         .into_iter()
-        .filter(|(_, g)| g["shop"] == "steam" && g["isDeleted"] != json!(true) && g["hasActiveSteamImport"] == json!(true))
+        .filter(|(_, g)| g["shop"] == "steam" && g["isDeleted"] != json!(true))
         .filter(|(_, g)| only.is_none_or(|id| g["objectId"] == json!(id)))
         .collect();
     if let Err(e) = crate::scan::clear_missing_executables(&store, &mut imported, &libraries) {
@@ -1206,7 +1220,7 @@ async fn link_executables(app: &AppHandle, only: Option<&str>, on_progress: impl
     let mut linked = 0;
     for (n, (key, folder)) in candidates.iter().enumerate() {
         let id = key.trim_start_matches("steam:");
-        let pick = crate::scan::catalogue_executable(&catalogue, id, folder, &AtomicBool::new(false));
+        let pick = crate::scan::catalogue_executable(&catalogue, id, folder, &AtomicBool::new(false)).or_else(|| crate::scan::root_executable(folder));
         if let Some(path) = pick {
             let result = update(&store, key, |g| {
                 if is_link_candidate(&Value::Object(g.clone())) {
@@ -1215,7 +1229,7 @@ async fn link_executables(app: &AppHandle, only: Option<&str>, on_progress: impl
                 }
             });
             if result.is_ok_and(|g| g.is_some_and(|g| g["executablePath"] == json!(path))) {
-                eprintln!("[steam] linked catalogue executable for {key}: {path}");
+                eprintln!("[steam] linked executable for {key}: {path}");
                 linked += 1;
             }
         }
@@ -1486,6 +1500,19 @@ async fn run(app: &AppHandle, run_id: &str, cancel: &Arc<AtomicBool>) -> Result<
     let ids: Vec<String> = games.iter().map(|g| g.app_id.clone()).collect();
     let art = fetch_store_art(cancel, &ids).await?;
 
+    // The wishlist is extra: a failure never fails the library sync.
+    match with_retry("wishlist", cancel, || api_get(&session, "IWishlistService/GetWishlist/v1/", Vec::new(), true)).await {
+        // An empty wishlist still has a `response`; anything else is not an answer and must not clear the rows.
+        Ok(payload) if !payload["response"].is_object() => eprintln!("[steam] wishlist unavailable: unexpected answer"),
+        Ok(payload) => {
+            if let Err(e) = crate::prices::merge_steam_wishlist(&app.state::<Store>(), &crate::prices::parse_steam_wishlist(&payload)) {
+                eprintln!("[steam] could not save the wishlist: {e}");
+            }
+        }
+        Err(e) if e.is_abort() => return Err(e),
+        Err(e) => eprintln!("[steam] wishlist unavailable: {e:?}"),
+    }
+
     // Merged before achievements so their counts land on records that exist.
     sync.progress(app, run_id, "merging", games.len(), 0);
     {
@@ -1525,6 +1552,9 @@ async fn run(app: &AppHandle, run_id: &str, cancel: &Arc<AtomicBool>) -> Result<
     let mut linked_account = account(&store);
     if linked_account.is_object() {
         linked_account["lastSyncedAt"] = json!(iso_now());
+        if let Some(country) = &session.country {
+            linked_account["countryCode"] = json!(country);
+        }
         store.put("", ACCOUNT_KEY, &linked_account).map_err(Error::Transport)?;
     }
     Ok(status_of(linked_account))
@@ -1541,7 +1571,13 @@ pub fn start_on_launch(app: &AppHandle) {
         start(app, "startup");
     } else {
         let app = app.clone();
-        tauri::async_runtime::spawn(async move { repair_art(&app).await });
+        tauri::async_runtime::spawn(async move {
+            // Games installed in Steam since the last run show Play without opening their page.
+            if link_executables(&app, None, |_, _| {}).await > 0 {
+                let _ = app.emit("on-library-batch-complete", ());
+            }
+            repair_art(&app).await
+        });
     }
 }
 
@@ -1565,7 +1601,7 @@ pub fn sync_game_page(app: &AppHandle, app_id: &str) -> bool {
 async fn refresh_executable(app: &AppHandle, app_id: &str) -> bool {
     let key = game_key("steam", app_id);
     let before = app.state::<Store>().get("games", &key).unwrap_or(Value::Null);
-    if before["hasActiveSteamImport"] != json!(true) || before["isDeleted"] == json!(true) {
+    if !before.is_object() || before["isDeleted"] == json!(true) {
         return false;
     }
     link_executables(app, Some(app_id), |_, _| {}).await;
@@ -1719,6 +1755,13 @@ mod tests {
         let no_token = html.replace("webapi_token", "webkey");
         assert_eq!(parse_store_config(EXPLORE_URL, &no_token, None), None);
         assert_eq!(parse_store_config(EXPLORE_URL, &no_token, Some("a.b.c".into())), Some(("76561198000000001".into(), "a.b.c".into())));
+    }
+
+    #[test]
+    fn store_page_gives_the_country() {
+        let html = r#"<div id="application_config" data-userinfo="{&quot;logged_in&quot;:false,&quot;country_code&quot;:&quot;PH&quot;}"></div>"#;
+        assert_eq!(parse_store_country(html).as_deref(), Some("PH"));
+        assert_eq!(parse_store_country("<div></div>"), None);
     }
 
     #[test]

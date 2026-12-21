@@ -49,6 +49,12 @@ import type {
   NetworkInterface,
   DownloadSource,
   LocalNotification,
+  CataloguePcCheck,
+  CatalogueSearchPayload,
+  CatalogueSearchResult,
+  GamePriceEntry,
+  FeaturedCategories,
+  WishlistEntry,
   ProtonVersion,
   CreateSteamShortcutOptions,
   TorrentFilesResponse,
@@ -563,6 +569,14 @@ declare global {
       before?: number,
       beforeId?: string
     ) => Promise<ChatMessage[]>;
+    /** A synced message's text from this PC's store; null when it has none. */
+    chatPreview: (
+      accessToken: string,
+      roomId: string,
+      messageId: string
+    ) => Promise<string | null>;
+    /** Rooms a sync outside the open chat (the chats list) brought messages into. */
+    onChatRoomsChanged: (cb: (rooms: string[]) => void) => () => void;
     chatPeerReady: (accessToken: string, peerId: string) => Promise<ChatPeer>;
     chatSafetyNumber: (accessToken: string, peerId: string) => Promise<string>;
     /** `number` is the one the user compared; null removes the verification. */
@@ -1679,6 +1693,31 @@ declare global {
     onSyncNotificationCount: (
       cb: (notification: NotificationSync) => void
     ) => () => Electron.IpcRenderer;
+
+    /* Store prices and wishlist */
+    getGamePrices: (
+      objectIds: string[]
+    ) => Promise<Record<string, GamePriceEntry>>;
+    getFeaturedCategories: () => Promise<FeaturedCategories>;
+    searchSteamCatalogue: (
+      payload: CatalogueSearchPayload & { take: number; skip: number }
+    ) => Promise<{
+      edges: CatalogueSearchResult[];
+      count: number;
+      /** Set when the search asked for `pcSpecs`. */
+      pc?: CataloguePcCheck | null;
+    }>;
+    getSteamCatalogueTags: (
+      language: string
+    ) => Promise<{ tags: Record<string, number>; genres: string[] }>;
+    getPriceRegion: () => Promise<string>;
+    getWishlist: () => Promise<WishlistEntry[]>;
+    addToWishlist: (
+      shop: GameShop,
+      objectId: string,
+      title?: string
+    ) => Promise<void>;
+    removeFromWishlist: (shop: GameShop, objectId: string) => Promise<void>;
 
     /* Notifications */
     publishNewRepacksNotification: (newRepacksCount: number) => Promise<void>;

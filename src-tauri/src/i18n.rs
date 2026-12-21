@@ -60,5 +60,6 @@ mod tests {
     #[test]
     fn real_strings_are_embedded() {
         assert_eq!(translate(strings(), "en", "notifications", "download_complete", &[]), "Download complete");
+        assert_eq!(translate(strings(), "en", "notifications", "game_discounted", &[("title", "Portal")]), "Portal is on sale");
     }
 }

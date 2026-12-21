@@ -136,9 +136,10 @@ const CWD: &str = "cwd:";
 
 /// Linux has no process for a game saved as a Windows .exe (Steam runs the native build or
 /// Proton runs wine), and a .sh hands off to another program, so a process inside its folder counts. The folder is resolved because
-/// Steam paths often go through the ~/.steam symlink. None on Windows or for native exes.
+/// Steam paths often go through the ~/.steam symlink. None on Windows or for native exes outside Steam,
+/// whose own process is the match.
 pub fn linux_game_folder(exe: &str) -> Option<String> {
-    if cfg!(windows) || !(exe.to_lowercase().ends_with(".exe") || is_batch_file(exe) || is_shell_script(exe)) {
+    if cfg!(windows) || !(exe.to_lowercase().ends_with(".exe") || is_batch_file(exe) || is_shell_script(exe) || steam_install_root(exe).is_some()) {
         return None;
     }
     let dir = steam_install_root(exe).or_else(|| std::path::Path::new(exe).parent().filter(|d| d.components().count() > 2).map(|d| d.to_path_buf()))?;
@@ -290,6 +291,10 @@ mod tests {
         assert_eq!(steam_install_root("/s/steamapps/common/tModLoader/LaunchUtils/busybox64.exe"), Some("/s/steamapps/common/tModLoader".into()));
         assert_eq!(steam_install_root("/s/steamapps/common/Terraria/Terraria.exe"), Some("/s/steamapps/common/Terraria".into()));
         assert_eq!(steam_install_root("/s/steamapps/common/Game.exe"), None);
+        if !cfg!(windows) {
+            // Steam's StardewValley script hands off to another program in the folder.
+            assert!(game_matches(&json!({ "executablePath": "/nowhere/steamapps/common/Stardew Valley/StardewValley" }), &running(&["/nowhere/steamapps/common/Stardew Valley/Stardew Valley"])));
+        }
         assert_eq!(steam_install_root("/home/u/Games/RimWorld/RimWorldWin64.exe"), None);
         let folder = linux_game_folder("/nowhere/steamapps/common/tModLoader/LaunchUtils/busybox64.exe").unwrap();
         assert!(game_matches(&json!({ "executablePath": "/nowhere/steamapps/common/tModLoader/LaunchUtils/busybox64.exe" }), &running(&["/nowhere/steamapps/common/tModLoader/dotnet/dotnet"])), "{folder}");

@@ -256,6 +256,12 @@ pub async fn open_game(app: &AppHandle, shop: &str, object_id: &str, executable_
     // On Windows `-modded` turns the shell open below into a direct spawn; Cyberpunk needs no elevation.
     crate::mods::cyberpunk::add_launch_needs(&mut launch, Path::new(&parsed));
     let cwd = Path::new(&parsed).parent().unwrap_or(Path::new("."));
+    // Native Steam builds need Steam's runtime too. A mod loader's .sh or the user's own launch options still run directly.
+    if !cfg!(windows) && !is_windows_binary(&parsed) && !parsed.to_lowercase().ends_with(".sh") && launch.args.is_empty() && launch.env.is_empty() && crate::proton::is_steam_install(&parsed) {
+        if let Some(url) = steam_run_url(shop, object_id) {
+            return app.opener().open_url(url, None::<&str>).map(|_| Value::Null).map_err(|e| e.to_string());
+        }
+    }
     if !cfg!(windows) && is_windows_binary(&parsed) {
         // Opening an .exe on Linux hands it to the desktop's default app (a browser downloads it).
         let steam_url = steam_run_url(shop, object_id).filter(|_| crate::proton::is_steam_install(&parsed));

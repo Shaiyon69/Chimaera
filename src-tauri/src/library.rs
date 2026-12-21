@@ -304,7 +304,7 @@ pub fn iso_now() -> String {
 
 /// `<a ... data-title="Name" ... href=".../app/620">` entries, as the jsdom query read them.
 /// The few HTML entities steam250 titles use: named ones plus numeric `&#39;` / `&#x20;`.
-fn decode_entities(text: &str) -> String {
+pub fn decode_entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('&') {

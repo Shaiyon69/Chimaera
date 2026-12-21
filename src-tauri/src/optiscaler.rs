@@ -146,7 +146,7 @@ fn classify_gpus(names: &[String]) -> &'static str {
     if names.is_empty() { "desktop" } else { "igpu" }
 }
 
-async fn gpu_names() -> &'static [String] {
+pub async fn gpu_names() -> &'static [String] {
     static NAMES: OnceCell<Vec<String>> = OnceCell::const_new();
     NAMES
         .get_or_init(|| async {

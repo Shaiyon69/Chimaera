@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { randomUUID } from "node:crypto";
 
 import type {
+  CatalogueSearchPayload,
   SystemPowerAction,
   GameShop,
   LauncherId,
@@ -912,6 +913,14 @@ contextBridge.exposeInMainWorld("electron", {
     before?: number,
     beforeId?: string
   ) => ipcRenderer.invoke("chatHistory", accessToken, roomId, before, beforeId),
+  chatPreview: (accessToken: string, roomId: string, messageId: string) =>
+    ipcRenderer.invoke("chatPreview", accessToken, roomId, messageId),
+  onChatRoomsChanged: (cb: (rooms: string[]) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, rooms: string[]) =>
+      cb(rooms);
+    ipcRenderer.on("on-chat-rooms-changed", listener);
+    return () => ipcRenderer.removeListener("on-chat-rooms-changed", listener);
+  },
   chatPeerReady: (accessToken: string, peerId: string) =>
     ipcRenderer.invoke("chatPeerReady", accessToken, peerId),
   chatSafetyNumber: (accessToken: string, peerId: string) =>
@@ -1810,6 +1819,22 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.on("on-epic-connect-error", listener);
     return () => ipcRenderer.removeListener("on-epic-connect-error", listener);
   },
+
+  /* Store prices and wishlist */
+  getGamePrices: (objectIds: string[]) =>
+    ipcRenderer.invoke("getGamePrices", objectIds),
+  getFeaturedCategories: () => ipcRenderer.invoke("getFeaturedCategories"),
+  searchSteamCatalogue: (
+    payload: CatalogueSearchPayload & { take: number; skip: number }
+  ) => ipcRenderer.invoke("searchSteamCatalogue", payload),
+  getSteamCatalogueTags: (language: string) =>
+    ipcRenderer.invoke("getSteamCatalogueTags", language),
+  getPriceRegion: () => ipcRenderer.invoke("getPriceRegion"),
+  getWishlist: () => ipcRenderer.invoke("getWishlist"),
+  addToWishlist: (shop: GameShop, objectId: string, title?: string) =>
+    ipcRenderer.invoke("addToWishlist", shop, objectId, title),
+  removeFromWishlist: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("removeFromWishlist", shop, objectId),
 
   /* Notifications */
   publishNewRepacksNotification: (newRepacksCount: number) =>

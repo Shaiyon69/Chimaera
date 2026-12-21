@@ -34,12 +34,12 @@ pub fn parse_steam_app_details(response: &Value, object_id: &str) -> Option<Valu
     Some(Value::Object(data))
 }
 
-async fn fetch_steam_app_details(object_id: &str, language: &str) -> Option<Value> {
+async fn fetch_steam_app_details(object_id: &str, language: &str, region: &str) -> Option<Value> {
     let response = reqwest::Client::new()
         .get("https://store.steampowered.com/api/appdetails")
         // Steam's store API sometimes stalls; the page must not wait on it forever.
         .timeout(std::time::Duration::from_secs(10))
-        .query(&[("appids", object_id), ("l", steam_language(language)), ("cc", "us")])
+        .query(&[("appids", object_id), ("l", steam_language(language)), ("cc", region)])
         .send()
         .await
         .ok()?;
@@ -48,7 +48,7 @@ async fn fetch_steam_app_details(object_id: &str, language: &str) -> Option<Valu
 
 /// Fetches fresh Steam details, renamed to the user's title, and caches them.
 async fn refresh_steam(store: &Store, object_id: &str, language: &str, cache_key: &str, assets: &Value) -> Option<Value> {
-    let mut details = fetch_steam_app_details(object_id, language).await?;
+    let mut details = fetch_steam_app_details(object_id, language, &crate::prices::region(store)).await?;
     if let Some(title) = assets["title"].as_str() {
         details["name"] = json!(title);
     }

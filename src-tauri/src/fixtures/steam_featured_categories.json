@@ -1,0 +1,177 @@
+{
+  "specials": {
+    "id": "cat_specials",
+    "name": "Specials",
+    "items": [
+      {
+        "id": 1245620,
+        "type": 0,
+        "name": "ELDEN RING",
+        "discounted": true,
+        "discount_percent": 35,
+        "original_price": 239900,
+        "final_price": 155935,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/capsule_616x353.jpg?t=1790290043",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/capsule_184x69.jpg?t=1790290043",
+        "windows_available": true,
+        "mac_available": false,
+        "linux_available": false,
+        "streamingvideo_available": false,
+        "discount_expiration": 1799085600,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg?t=1790290043",
+        "controller_support": "full"
+      },
+      {
+        "id": 1086940,
+        "type": 0,
+        "name": "Baldur's Gate 3",
+        "discounted": true,
+        "discount_percent": 35,
+        "original_price": 259900,
+        "final_price": 168935,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/59827b3d0abf2f29adacfe72fdfd11059d6974e2/capsule_616x353.jpg?t=1797422384",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/3dd81008e9c385caf68152450c22353f6a8abec9/capsule_184x69.jpg?t=1797422384",
+        "windows_available": true,
+        "mac_available": true,
+        "linux_available": false,
+        "streamingvideo_available": false,
+        "discount_expiration": 1799085600,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/48a2fcbda8565bb45025e98fd8ebde8a7203f6a0/header.jpg?t=1797422384",
+        "controller_support": "full"
+      }
+    ]
+  },
+  "coming_soon": {
+    "id": "cat_comingsoon",
+    "name": "Coming Soon",
+    "items": [
+      {
+        "id": 5499730,
+        "type": 0,
+        "name": "Ashes of the Swarm Soundtrack",
+        "discounted": false,
+        "discount_percent": 0,
+        "original_price": null,
+        "final_price": 0,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5499730/223c56ce09ec2907975711405e01eef683681285/capsule_616x353.jpg?t=1796251615",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5499730/291db8760fda94f4d5452d5cb1043e31915b4ad0/capsule_184x69.jpg?t=1796251615",
+        "windows_available": true,
+        "mac_available": true,
+        "linux_available": true,
+        "streamingvideo_available": false,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5499730/48e941591a23661b7504201f0b399bf1836217b3/header.jpg?t=1796251615"
+      },
+      {
+        "id": 4838120,
+        "type": 0,
+        "name": "KOUSAI TOSHI",
+        "discounted": false,
+        "discount_percent": 0,
+        "original_price": null,
+        "final_price": 0,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4838120/c4a4aa3a701f02c9830c75a270dd1b4ef1bcfff9/capsule_616x353.jpg?t=1797568952",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4838120/99c778dc5f2ef416d1ef83eac91e52d2c5e49222/capsule_184x69.jpg?t=1797568952",
+        "windows_available": true,
+        "mac_available": false,
+        "linux_available": false,
+        "streamingvideo_available": false,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4838120/ae8ba9548f34da11cc232df31e4834c08d576771/header.jpg?t=1797568952",
+        "controller_support": "full"
+      }
+    ]
+  },
+  "top_sellers": {
+    "id": "cat_topsellers",
+    "name": "Top Sellers",
+    "items": [
+      {
+        "id": 4165890,
+        "type": 0,
+        "name": "Steam Frame",
+        "discounted": false,
+        "discount_percent": 0,
+        "original_price": null,
+        "final_price": 0,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4165890/6bd6853f3271dd0c2ed557d7cc9c04506711462f/capsule_616x353.jpg?t=1793923703",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4165890/ff419e630df3ddfb340afe92faa5db512e7ea56b/capsule_184x69.jpg?t=1793923703",
+        "windows_available": true,
+        "mac_available": true,
+        "linux_available": true,
+        "streamingvideo_available": false,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4165890/866449b5fb3696b4c869e954c1e98d1e19df0721/header.jpg?t=1793923703"
+      },
+      {
+        "id": 4165890,
+        "type": 0,
+        "name": "Steam Frame",
+        "discounted": false,
+        "discount_percent": 0,
+        "original_price": null,
+        "final_price": 0,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4165890/6bd6853f3271dd0c2ed557d7cc9c04506711462f/capsule_616x353.jpg?t=1793923703",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4165890/ff419e630df3ddfb340afe92faa5db512e7ea56b/capsule_184x69.jpg?t=1793923703",
+        "windows_available": true,
+        "mac_available": true,
+        "linux_available": true,
+        "streamingvideo_available": false,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4165890/866449b5fb3696b4c869e954c1e98d1e19df0721/header.jpg?t=1793923703"
+      }
+    ]
+  },
+  "new_releases": {
+    "id": "cat_newreleases",
+    "name": "New Releases",
+    "items": [
+      {
+        "id": 4828800,
+        "type": 0,
+        "name": "Alice's Desktop Adventure",
+        "discounted": true,
+        "discount_percent": 20,
+        "original_price": 14900,
+        "final_price": 11920,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4828800/338cff4107edbc5ebe41616ccb4d67f8a3b1e71e/capsule_616x353.jpg?t=1797812218",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4828800/edf66f4b7968f1cc4d6367922e040dae7b2eb146/capsule_184x69.jpg?t=1797812218",
+        "windows_available": true,
+        "mac_available": false,
+        "linux_available": false,
+        "streamingvideo_available": false,
+        "discount_expiration": 1798999256,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4828800/e8c4d4a061f7e137f6d10ca24ff8dd8a41a7e30d/header.jpg?t=1797812218"
+      },
+      {
+        "id": 4703170,
+        "type": 0,
+        "name": "NOITABIL",
+        "discounted": false,
+        "discount_percent": 0,
+        "original_price": 17900,
+        "final_price": 17900,
+        "currency": "PHP",
+        "large_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4703170/fc36428e43cfe867c0f3fac19334a7bf4d8b6eec/capsule_616x353.jpg?t=1797806619",
+        "small_capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4703170/3f8e4d95acfa610c25f30fb35e7d79968052a497/capsule_184x69.jpg?t=1797806619",
+        "windows_available": true,
+        "mac_available": true,
+        "linux_available": false,
+        "streamingvideo_available": false,
+        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4703170/6f45a48fb10b78585498b914ff59e32f97d59cd9/header.jpg?t=1797806619"
+      }
+    ]
+  },
+  "genres": {
+    "id": "cat_genres",
+    "name": "Genres"
+  },
+  "trailerslideshow": {
+    "id": "cat_trailerslideshow",
+    "name": "Trailer TV"
+  },
+  "status": 1
+}

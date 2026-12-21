@@ -550,7 +550,9 @@ export type LocalNotificationType =
   | "DOWNLOAD_COMPLETE"
   | "UPDATE_AVAILABLE"
   | "ACHIEVEMENT_UNLOCKED"
-  | "SCAN_GAMES_COMPLETE";
+  | "SCAN_GAMES_COMPLETE"
+  | "GAME_DISCOUNTED"
+  | "MESSAGE_RECEIVED";
 
 export interface Notification {
   id: string;
@@ -627,6 +629,21 @@ export interface ComparedAchievements {
   }[];
 }
 
+/** Steam's own store lists, as shown on Home. */
+export type StoreList =
+  | "specials"
+  | "topSellers"
+  | "newReleases"
+  | "comingSoon";
+
+/** The PC a search was checked against; `unchecked` counts games Steam gave no answer for. */
+export interface CataloguePcCheck {
+  gpu: string | null;
+  cpu: string | null;
+  ramGb: number;
+  unchecked: number;
+}
+
 export interface CatalogueSearchPayload {
   title: string;
   sortBy:
@@ -641,17 +658,13 @@ export interface CatalogueSearchPayload {
   publishers: string[];
   genres: string[];
   developers: string[];
-  protondbSupportBadges: (
-    | "borked"
-    | "bronze"
-    | "silver"
-    | "gold"
-    | "platinum"
-  )[];
   deckCompatibility: ("verified" | "playable" | "unsupported" | "unknown")[];
-  releaseYear?: { gte?: number; lte?: number };
   shops?: string[];
   platforms?: string[];
+  /** Steam games only. */
+  list?: StoreList;
+  /** Steam games only: keep the games whose requirements this PC reaches. */
+  pcSpecs?: "minimum" | "recommended";
 }
 
 export interface ProtonDBData {
@@ -710,6 +723,7 @@ export type UserGameDetails = ShopAssets & {
 };
 
 export * from "./game.types";
+export * from "./store-prices.types";
 export * from "./steam.types";
 export * from "./steam-integration.types";
 export * from "./gog-integration.types";
