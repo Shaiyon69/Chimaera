@@ -1,76 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { levelDBService } from "@renderer/services/leveldb.service";
+import { logger } from "@renderer/logger";
 import type { DownloadSource } from "@types";
 import { useAppDispatch } from "./redux";
 import { setGenres, setTags } from "@renderer/features";
-
-const SUPPORTED_STEAM_METADATA_LANGUAGES = new Set([
-  "en",
-  "es",
-  "pt",
-  "ru",
-  "fr",
-]);
-
-async function getLocalizedSteamMetadata<T>(endpoint: string, locale: string) {
-  const language = locale.split("-")[0] || "en";
-  const requestLanguage = SUPPORTED_STEAM_METADATA_LANGUAGES.has(language)
-    ? language
-    : "en";
-  const languages = requestLanguage === "en" ? ["en"] : ["en", requestLanguage];
-  const entries = await Promise.all(
-    languages.map(async (currentLanguage) => {
-      const data = await window.electron.hydraApi.get<T>(endpoint, {
-        params: { language: currentLanguage },
-        needsAuth: false,
-      });
-
-      return [currentLanguage, data] as const;
-    })
-  );
-  const metadata = Object.fromEntries(entries) as Record<string, T>;
-
-  metadata[language] ??= metadata[requestLanguage];
-
-  return metadata;
-}
 
 export function useCatalogue() {
   const dispatch = useAppDispatch();
   const { i18n } = useTranslation();
 
-  const [steamPublishers, setSteamPublishers] = useState<string[]>([]);
-  const [steamDevelopers, setSteamDevelopers] = useState<string[]>([]);
   const [downloadSources, setDownloadSources] = useState<DownloadSource[]>([]);
 
   const getSteamFilters = useCallback(async () => {
-    const [tags, genres] = await Promise.all([
-      getLocalizedSteamMetadata<Record<string, number>>(
-        "/catalogue/steam/tags",
-        i18n.language
-      ),
-      getLocalizedSteamMetadata<string[]>(
-        "/catalogue/steam/genres",
-        i18n.language
-      ),
+    const language = i18n.language.split("-")[0];
+    const [english, local] = await Promise.all([
+      window.electron.getSteamCatalogueTags("en"),
+      language === "en"
+        ? null
+        : window.electron.getSteamCatalogueTags(i18n.language),
     ]);
+    const localized = local ?? english;
 
-    dispatch(setTags(tags));
-    dispatch(setGenres(genres));
+    dispatch(setTags({ en: english.tags, [language]: localized.tags }));
+    dispatch(setGenres({ en: english.genres, [language]: localized.genres }));
   }, [dispatch, i18n.language]);
-
-  const getSteamPublishers = useCallback(() => {
-    window.electron.hydraApi
-      .get<string[]>("/catalogue/steam/publishers", { needsAuth: false })
-      .then(setSteamPublishers);
-  }, []);
-
-  const getSteamDevelopers = useCallback(() => {
-    window.electron.hydraApi
-      .get<string[]>("/catalogue/steam/developers", { needsAuth: false })
-      .then(setSteamDevelopers);
-  }, []);
 
   const getDownloadSources = useCallback(() => {
     levelDBService.values("downloadSources").then((results) => {
@@ -80,16 +34,11 @@ export function useCatalogue() {
   }, []);
 
   useEffect(() => {
-    getSteamFilters();
-    getSteamPublishers();
-    getSteamDevelopers();
+    getSteamFilters().catch((error) =>
+      logger.error("Failed to load the Steam tags", error)
+    );
     getDownloadSources();
-  }, [
-    getSteamFilters,
-    getSteamPublishers,
-    getSteamDevelopers,
-    getDownloadSources,
-  ]);
+  }, [getSteamFilters, getDownloadSources]);
 
-  return { steamPublishers, downloadSources, steamDevelopers };
+  return { downloadSources };
 }

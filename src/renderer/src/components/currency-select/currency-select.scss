@@ -1,0 +1,33 @@
+.currency-select {
+  position: relative;
+  height: 34px;
+  padding: 0 10px 0 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 0.18s var(--ease);
+
+  &:hover {
+    background: var(--fill-hover);
+  }
+
+  &:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  // Covers the pill, so the click, keyboard and list are the native select's own.
+  &__native {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+}

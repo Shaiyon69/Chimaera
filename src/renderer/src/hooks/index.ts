@@ -31,3 +31,5 @@ export * from "./use-game-genres";
 export * from "./use-protondb";
 export * from "./use-prefetch-game";
 export * from "./use-enter-on-scroll";
+export * from "./use-game-prices";
+export * from "./use-wishlist";

@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { GamePriceEntry } from "@types";
+import { createPriceLoader, isOnSale } from "./prices-core.js";
+
+const entry = (objectId: string, discountPercent = 0): GamePriceEntry => ({
+  objectId,
+  price: {
+    initial: 1000,
+    final: 1000,
+    discountPercent,
+    formattedInitial: "$10",
+    formattedFinal: "$10",
+    saleEndsAt: null,
+  },
+});
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test("batches one tick of asks into one request and caches the answers", async () => {
+  const calls: string[][] = [];
+  const loader = createPriceLoader(async (ids) => {
+    calls.push(ids);
+    return Object.fromEntries(
+      ids.filter((id) => id !== "3").map((id) => [id, entry(id)])
+    );
+  }, 0);
+  loader.request(["1", "2"]);
+  loader.request(["2", "3"]);
+  await tick();
+  assert.deepEqual(calls, [["1", "2", "3"]]);
+  assert.equal(loader.get("1")?.objectId, "1");
+  assert.equal(loader.get("3"), undefined, "left out of the answer");
+  loader.request(["1", "3"]);
+  await tick();
+  assert.deepEqual(calls[1], ["3"], "only the id that failed is asked again");
+});
+
+test("refresh asks for every known id again and drops late old answers", async () => {
+  let currency = "$";
+  let release = () => {};
+  const loader = createPriceLoader(async (ids) => {
+    const title = currency;
+    if (title === "$") await new Promise<void>((done) => (release = done));
+    return Object.fromEntries(ids.map((id) => [id, { ...entry(id), title }]));
+  }, 0);
+  loader.request(["1"]);
+  await tick();
+  currency = "₱";
+  loader.refresh();
+  await tick();
+  assert.equal(loader.get("1")?.title, "₱");
+  release();
+  await tick();
+  assert.equal(loader.get("1")?.title, "₱");
+});
+
+test("a failed request is retried on the next ask", async () => {
+  let fail = true;
+  const loader = createPriceLoader(async (ids) => {
+    if (fail) throw new Error("offline");
+    return Object.fromEntries(ids.map((id) => [id, entry(id, 50)]));
+  }, 0);
+  loader.request(["9"]);
+  await tick();
+  assert.equal(loader.get("9"), undefined);
+  fail = false;
+  let heard = 0;
+  loader.subscribe(() => (heard += 1));
+  loader.request(["9"]);
+  await tick();
+  assert.equal(isOnSale(loader.get("9")), true);
+  assert.equal(heard, 1);
+});
+
+test("isOnSale needs a discount", () => {
+  assert.equal(isOnSale(entry("1")), false);
+  assert.equal(isOnSale({ objectId: "1", price: null }), false);
+  assert.equal(isOnSale(undefined), false);
+});

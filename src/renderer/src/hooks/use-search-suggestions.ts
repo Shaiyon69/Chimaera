@@ -14,6 +14,33 @@ export interface SearchSuggestion {
   source: "library" | "catalogue";
 }
 
+type CatalogueSuggestion = Omit<SearchSuggestion, "source">;
+
+async function searchSteamSuggestions(
+  title: string,
+  take: number
+): Promise<CatalogueSuggestion[]> {
+  const { edges } = await window.electron.searchSteamCatalogue({
+    title,
+    sortBy: "popularity",
+    sortOrder: "desc",
+    downloadSourceFingerprints: [],
+    tags: [],
+    publishers: [],
+    genres: [],
+    developers: [],
+    deckCompatibility: [],
+    take,
+    skip: 0,
+  });
+  return edges.map(({ title, objectId, shop, libraryImageUrl }) => ({
+    title,
+    objectId,
+    shop,
+    iconUrl: libraryImageUrl,
+  }));
+}
+
 export function useSearchSuggestions(
   query: string,
   isOnLibraryPage: boolean,
@@ -113,21 +140,16 @@ export function useSearchSuggestions(
       setIsLoading(true);
 
       try {
-        const response = await window.electron.hydraApi.get<
-          {
-            title: string;
-            objectId: string;
-            shop: GameShop;
-            iconUrl: string | null;
-          }[]
-        >("/catalogue/search/suggestions", {
-          params: {
-            query: searchQuery,
-            limit,
-            shop: shopParam,
-          },
-          needsAuth: false,
-        });
+        const response =
+          shopParam === "steam"
+            ? await searchSteamSuggestions(searchQuery, limit)
+            : await window.electron.hydraApi.get<CatalogueSuggestion[]>(
+                "/catalogue/search/suggestions",
+                {
+                  params: { query: searchQuery, limit, shop: shopParam },
+                  needsAuth: false,
+                }
+              );
 
         if (abortController.signal.aborted) return;
 
@@ -155,8 +177,8 @@ export function useSearchSuggestions(
   );
 
   const debouncedFetchCatalogue = useRef(
-    // Short: the API answers fast now that its connection is reused (hydra_api.rs).
-    debounce(fetchCatalogueSuggestions, 150)
+    // Steam takes about half a second, so wait for a pause in the typing.
+    debounce(fetchCatalogueSuggestions, 250)
   ).current;
 
   useEffect(() => {
