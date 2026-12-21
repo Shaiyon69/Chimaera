@@ -1,0 +1,73 @@
+// Lazy chunk: the remark chain loads only once a message holds markup.
+import { lazy, Suspense } from "react";
+import ReactMarkdown, {
+  type Components,
+  type ExtraProps,
+} from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { codeLanguage, safeHttpUrl } from "./messapp/markdown-core";
+
+const CodeBlock = lazy(() => import("./code-block"));
+
+const PLUGINS = [remarkGfm];
+
+type Element = NonNullable<ExtraProps["node"]>;
+
+const textOf = (node: Element) =>
+  node.children
+    .map((child) => (child.type === "text" ? child.value : ""))
+    .join("")
+    .replace(/\n$/, "");
+
+// Module-level, so react-markdown's memo is not defeated by fresh objects.
+const COMPONENTS: Components = {
+  // A fenced block: <pre><code class="language-x">. Inline code never has a <pre>.
+  pre({ node }) {
+    const code = node?.children[0];
+    if (code?.type !== "element") return null;
+    const source = textOf(code);
+    const language = codeLanguage(code.properties.className);
+    const plain = (
+      <pre className="friends__code-block">
+        <code>{source}</code>
+      </pre>
+    );
+    if (!language) return plain;
+    return (
+      <Suspense fallback={plain}>
+        <CodeBlock language={language} source={source} />
+      </Suspense>
+    );
+  },
+  code({ children }) {
+    return <code className="friends__code">{children}</code>;
+  },
+  a({ href, children }) {
+    const url = safeHttpUrl(href);
+    if (!url) return <span>{children}</span>;
+    return (
+      <a
+        href={url}
+        className="friends__link"
+        onClick={(event) => {
+          event.preventDefault();
+          window.electron.openExternal(url);
+        }}
+      >
+        {children}
+      </a>
+    );
+  },
+  // Remote images would leak the reader's IP to whoever hosts them.
+  img: () => null,
+};
+
+export default function MarkdownBody({ text }: Readonly<{ text: string }>) {
+  return (
+    <div className="friends__markdown">
+      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+}

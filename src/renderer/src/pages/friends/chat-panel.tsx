@@ -100,6 +100,7 @@ import "./security/security.scss";
 import { PersonAvatar } from "./person-avatar";
 import { MessageToolbar } from "./message-toolbar";
 import { SpoilerImage } from "./spoiler-image";
+import { MessageText } from "./message-text";
 
 // MESSAPP's undo window: the message is gone from view at once and deleted when this runs out.
 const UNSEND_UNDO_MS = 5000;
@@ -1548,7 +1549,9 @@ export function ChatPanel({
                         <span className="friends__sr-only">
                           {nameOf(line.sender)}:{" "}
                         </span>
-                        {line.text ?? (
+                        {typeof line.text === "string" ? (
+                          <MessageText text={line.text} />
+                        ) : (
                           <span className="friends__bubble-unreadable">
                             {t("unreadable")}
                           </span>
