@@ -38,6 +38,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     css: `:root {
       --bg: #000; --backdrop: #000; --shade: 0 0 0;
       --glass-1: #000; --glass-2: #000; --glass-3: #000;
+      --bar: #000;
       --line: rgb(255 255 255 / 0.1); --line-strong: rgb(255 255 255 / 0.16);
       --rim: inset 0 0 0 1px var(--line);
       --accent: #fff; --accent-text: #fff; --on-accent: #000;

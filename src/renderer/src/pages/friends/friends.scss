@@ -28,6 +28,12 @@
     box-sizing: border-box;
   }
 
+  // The modal already pads and titles it.
+  &__unlock--modal {
+    margin: 0;
+    padding: 0;
+  }
+
   &__title {
     margin: 0;
     color: var(--text);
@@ -574,7 +580,6 @@
     height: 40px;
     border-radius: 10px;
     object-fit: cover;
-    filter: blur(8px);
     user-select: none;
   }
 
@@ -589,6 +594,11 @@
     &__tab-panel {
       animation: none;
     }
+  }
+
+  // Desktop: its children lay out as the thread's own; the phone floats it (below).
+  &__dock {
+    display: contents;
   }
 
   &__body {
@@ -760,11 +770,15 @@
     opacity: 1;
   }
 
-  // Touch screens have no hover to reveal it with.
-  @media (hover: none) {
-    &__tools {
-      opacity: 1;
-    }
+  // Phone: no hover; a tap selects the message (chat-panel.tsx) and shows its actions.
+  html.is-mobile &__tools {
+    display: none;
+  }
+
+  html.is-mobile &__message--selected &__tools,
+  html.is-mobile &__message:has([data-state="open"]) &__tools,
+  html.is-mobile &__tools--open {
+    display: flex;
   }
 
   &__tool {
@@ -881,6 +895,25 @@
   &__time {
     color: var(--faint);
     font-size: globals.$small-font-size;
+  }
+
+  // A sent message's time shows only on hover, focus or a tap; "sending" and "edited" stay.
+  &__message > time.friends__time {
+    display: none;
+  }
+
+  &__message:hover > time.friends__time,
+  &__message:focus-within > time.friends__time,
+  &__message--selected > time.friends__time {
+    display: inline;
+  }
+
+  html.is-mobile &__message:hover > time.friends__time {
+    display: none;
+  }
+
+  html.is-mobile &__message--selected > time.friends__time {
+    display: inline;
   }
 
   // More air above a day label than below it, so it binds to its own messages.
@@ -1050,7 +1083,7 @@
     padding: globals.$spacing-unit;
     overflow-x: auto;
     border-radius: 8px;
-    background-color: #121212;
+    background-color: var(--bg);
     font-size: 0.85em;
     white-space: pre;
 
@@ -1116,7 +1149,7 @@
   &__list,
   &__chat {
     border-radius: 24px;
-    background: #1b1c1f;
+    background: var(--glass-1);
   }
 
   &__heading {
@@ -1143,7 +1176,7 @@
   &__online {
     width: 14px;
     height: 14px;
-    border: 3px solid #1b1c1f;
+    border: 3px solid var(--glass-1);
     background: #adc6ff;
   }
 
@@ -1154,7 +1187,7 @@
     border-radius: 16px;
 
     &:hover {
-      background-color: #24262a;
+      background-color: var(--fill);
     }
 
     &--active,
@@ -1179,7 +1212,7 @@
     background: transparent;
 
     &:hover {
-      background-color: #24262a;
+      background-color: var(--fill);
     }
   }
 
@@ -1222,7 +1255,7 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: #2a2a2a;
+    background: var(--fill);
     color: #adc6ff;
 
     &--text {
@@ -1241,7 +1274,7 @@
     width: 44px;
     height: 44px;
     border-radius: 50%;
-    background: #2a2a2a;
+    background: var(--fill);
   }
 
   &__members-toggle {
@@ -1261,7 +1294,9 @@
   &__bubble {
     padding: 12px 16px;
     border-radius: 22px;
-    background-color: #2a2a2a;
+    background-color: var(--glass-2);
+    // OLED draws bubbles black; its rim keeps them visible (transparent in other themes).
+    box-shadow: var(--rim);
     color: var(--text);
     font-size: 15px;
 
@@ -1275,7 +1310,8 @@
     gap: 8px;
     padding: 8px;
     border-radius: 999px;
-    background: #2a2a2a;
+    background: var(--glass-2);
+    box-shadow: var(--rim);
 
     > .button--outline {
       width: 40px;
@@ -1324,5 +1360,228 @@
   from {
     opacity: 0;
     transform: scale(0.6);
+  }
+}
+
+// Phone, Messenger-style: the chat list fills the screen; a chat opens over everything
+// (no app header, no dock) with a back button, and closes back to the list.
+html.is-mobile .friends {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 4px;
+
+  .friends__chat {
+    display: none;
+  }
+
+  .friends__list {
+    flex: 1;
+    gap: 10px;
+    padding: 4px 8px 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .friends__tabs {
+    flex-shrink: 0;
+  }
+
+  .friends__tab {
+    height: 40px;
+  }
+
+  .friends__select {
+    min-height: 68px;
+    padding: 8px 10px;
+  }
+
+  // Messenger's rows: a bigger avatar leads, name over the last message.
+  .friends__select .friends__letter,
+  .friends__select .friends__avatar img {
+    width: 52px;
+    height: 52px;
+  }
+
+  .friends__online {
+    border-color: var(--backdrop, #121212);
+  }
+
+  // Phone list rows have no hover; only the press shows.
+  .friends__select:hover {
+    background-color: transparent;
+  }
+
+  .friends__select:active {
+    background-color: var(--fill);
+  }
+
+  // A locked chat shows only its PIN modal (chat-panel.tsx), over the list.
+  &.friends--chat-open:has(.friends__locked) {
+    .friends__list {
+      display: flex;
+    }
+
+    .friends__chat {
+      display: none;
+    }
+  }
+
+  &.friends--chat-open:not(:has(.friends__locked)) {
+    .friends__list {
+      display: none;
+    }
+
+    .friends__chat {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      padding: calc(8px + var(--safe-top)) 12px calc(8px + var(--safe-bottom));
+      border-radius: 0;
+      background: var(--bg);
+      box-shadow: none;
+    }
+  }
+
+  .friends__back {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    margin-left: -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    -webkit-tap-highlight-color: transparent;
+
+    &:active {
+      background: var(--fill);
+    }
+  }
+
+  // The header holds back, avatar, name and actions in 408px: names truncate, the text badge goes.
+  .friends__header {
+    gap: 8px;
+  }
+
+  .friends__header .friends__title {
+    overflow: hidden;
+    font-size: 17px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .friends__e2ee--text {
+    display: none;
+  }
+
+  // Floating bars, like the app header and dock: the header and composer are pills over the
+  // messages, which scroll under them. chat-panel.tsx sets --chat-top/--chat-bottom.
+  &.friends--chat-open:not(:has(.friends__locked)) .friends__chat {
+    padding: 0;
+  }
+
+  .friends__thread {
+    gap: 0;
+  }
+
+  // The open chat sits above app.scss's status-bar band, so it brings its own: messages
+  // scroll under the header pill, never under the status bar or beside the pill.
+  .friends__thread::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--chat-top, 64px) + 8px + var(--safe-top));
+    background: var(--bg);
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .friends__thread > .friends__header {
+    position: absolute;
+    top: calc(8px + var(--safe-top));
+    left: 8px;
+    right: 8px;
+    z-index: 2;
+    padding: 6px 10px 6px 12px;
+    border-radius: 999px;
+    // Opaque: no blur on mobile (main.tsx); outline, as WebView draws shadows as a slab.
+    background: var(--bar, #1e1e1e);
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+
+  .friends__thread > .friends__header .friends__letter--large,
+  .friends__thread > .friends__header .friends__avatar img {
+    width: 40px;
+    height: 40px;
+    font-size: 17px;
+  }
+
+  .friends__dock {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + var(--safe-bottom));
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+
+    > * {
+      pointer-events: auto;
+    }
+  }
+
+  // Status lines over the messages get the bar's fill so they stay readable.
+  .friends__dock > :not(.friends__composer, .friends__typing:empty) {
+    padding: 6px 14px;
+    border-radius: 16px;
+    background: var(--bar, #1e1e1e);
+  }
+
+  .friends__dock > .friends__typing:empty {
+    display: none;
+  }
+
+  .friends__dock > .friends__composer {
+    background: var(--bar, #1e1e1e);
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+
+  .friends__body {
+    padding: 0 12px;
+  }
+
+  .friends__messages {
+    padding-top: calc(var(--chat-top, 64px) + 16px + var(--safe-top));
+    padding-bottom: calc(var(--chat-bottom, 64px) + 16px + var(--safe-bottom));
+  }
+
+  // The members list is not a scroller under the header, so it clears it itself.
+  .friends__body:has(.friends__members) {
+    padding-top: calc(var(--chat-top, 64px) + 16px + var(--safe-top));
+
+    .friends__messages {
+      padding-top: 0;
+    }
+  }
+
+  // Groups: the members list overlays the chat instead of squeezing it.
+  .friends__members {
+    max-height: 45%;
+  }
+}
+
+// An open chat owns the whole screen.
+html.is-mobile:has(.friends--chat-open) {
+  .nav-dock,
+  .header {
+    display: none;
   }
 }

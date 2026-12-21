@@ -233,3 +233,76 @@
     transform: translateY(-50%);
   }
 }
+
+// Phone: ~400px wide, so the card tightens, the text gets two lines, and dismiss
+// moves to the corner instead of reserving a 56px column.
+html.is-mobile .notification-item {
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px 40px 12px 12px;
+  border-radius: 18px;
+  // Theme-aware fill (OLED black) instead of the fixed desktop grey.
+  background: var(--glass-2, #1b1c1f);
+  box-shadow: var(--rim);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+
+  &:hover {
+    background: var(--glass-2, #1b1c1f);
+  }
+
+  &:active {
+    background: var(--fill-hover);
+  }
+
+  // The unread dot crowded the picture on a phone; the user asked for it gone.
+  &__dot {
+    display: none;
+  }
+
+  &__picture {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+
+    &--game_discounted {
+      width: 78px;
+    }
+  }
+
+  &__heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  // The column is flex-start, so without a cap a long title runs under the dismiss button.
+  &__title,
+  &--unread .notification-item__title {
+    max-width: 100%;
+    font-size: 15px;
+  }
+
+  &__description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  &__actions {
+    flex-wrap: wrap;
+  }
+
+  &__dismiss {
+    top: 6px;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    transform: none;
+  }
+}

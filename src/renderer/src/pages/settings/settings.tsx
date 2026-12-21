@@ -5,11 +5,15 @@ import {
 } from "@renderer/context";
 import { SettingsProfileData } from "./settings-profile-data";
 import { useUserDetails } from "@renderer/hooks";
+import { isMobile } from "@renderer/helpers";
 import { Fragment, useMemo } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import "./settings.scss";
 import type { CSSProperties, ReactNode } from "react";
 import {
+  ArrowLeft,
   Bell,
+  ChevronRight,
   Download,
   Gamepad2,
   Layers,
@@ -32,6 +36,15 @@ import { SettingsContextCompatibility } from "./settings-context-compatibility";
 import { SettingsContextBigPicture } from "./settings-context-big-picture";
 import { SettingsContextEmulation } from "./emulation/settings-context-emulation";
 
+// A phone runs no PC games: no downloads page, Big Picture, Wine or emulators to set up.
+const MOBILE_HIDDEN = new Set([
+  "downloads",
+  "download_sources",
+  "big_picture",
+  "compatibility",
+  "emulation",
+]);
+
 // Each section's icon has its own colour (palette blues, gold, teal, slate, soft pink, error
 // red; no green, orange or purple), so the list scans by colour as well as by name.
 const tile = (
@@ -50,8 +63,14 @@ export default function Settings() {
   const { t } = useTranslation("settings");
 
   const { userDetails } = useUserDetails();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Phone: a list of sections first, like a messenger app; one opens as its own page.
+  // It lives in the URL so Android's back gesture returns to the list.
+  const mobileSectionOpen =
+    searchParams.has("section") || searchParams.has("tab");
 
-  const categories = useMemo(
+  const allCategories = useMemo(
     () => [
       {
         id: "general" as const,
@@ -122,14 +141,20 @@ export default function Settings() {
     ],
     [t, userDetails]
   );
+  const categories = isMobile
+    ? allCategories.filter(({ id }) => !MOBILE_HIDDEN.has(id))
+    : allCategories;
 
   return (
     <SettingsContextProvider>
       <SettingsContextConsumer>
         {({ currentCategoryId, setCurrentCategoryId, appearance }) => {
           const currentCategory =
-            categories.find((category) => category.id === currentCategoryId) ??
-            categories[0];
+            categories.find(
+              (category) =>
+                category.id ===
+                ((isMobile && searchParams.get("section")) || currentCategoryId)
+            ) ?? categories[0];
           const selectedCategoryId = currentCategory.id;
 
           const renderCategory = () => {
@@ -178,7 +203,15 @@ export default function Settings() {
 
           return (
             <section className="settings__container">
-              <div className="settings__content">
+              <div
+                className={`settings__content ${
+                  isMobile
+                    ? mobileSectionOpen
+                      ? "settings__content--section"
+                      : "settings__content--list"
+                    : ""
+                }`}
+              >
                 <aside className="settings__sidebar">
                   {categories.map((category, index) => {
                     const prevGroup =
@@ -203,7 +236,11 @@ export default function Settings() {
                               ? "settings__sidebar-button--active"
                               : ""
                           }`}
-                          onClick={() => setCurrentCategoryId(category.id)}
+                          onClick={() => {
+                            setCurrentCategoryId(category.id);
+                            if (isMobile)
+                              setSearchParams({ section: category.id });
+                          }}
                         >
                           <span className="settings__sidebar-button-icon">
                             {category.icon}
@@ -211,6 +248,13 @@ export default function Settings() {
                           <span className="settings__sidebar-button-label">
                             {category.label}
                           </span>
+                          {isMobile && (
+                            <ChevronRight
+                              className="settings__sidebar-chevron"
+                              size={18}
+                              aria-hidden
+                            />
+                          )}
                         </button>
                       </Fragment>
                     );
@@ -218,8 +262,22 @@ export default function Settings() {
                 </aside>
 
                 <div key={selectedCategoryId} className="settings__panel">
-                  {selectedCategoryId !== "emulation" && (
-                    <h2>{currentCategory.label}</h2>
+                  {isMobile ? (
+                    <div className="settings__panel-header">
+                      <button
+                        type="button"
+                        className="settings__back"
+                        aria-label={t("back_to_settings")}
+                        onClick={() => navigate(-1)}
+                      >
+                        <ArrowLeft size={20} />
+                      </button>
+                      <h2>{currentCategory.label}</h2>
+                    </div>
+                  ) : (
+                    selectedCategoryId !== "emulation" && (
+                      <h2>{currentCategory.label}</h2>
+                    )
                   )}
                   {renderCategory()}
                 </div>

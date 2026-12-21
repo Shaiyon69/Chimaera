@@ -2,8 +2,8 @@
 
 // Floating box on the left edge, centred top to bottom, like the macOS dock turned on its side.
 .nav-dock {
-  // --fill, not --glass-2: OLED's glass is pure black and hid the pill.
-  @include globals.glass(var(--fill), 999px);
+  // --bar (OLED black) else --fill; the pill is --accent-container, so it stays visible on black.
+  @include globals.glass(var(--bar, var(--fill)), 999px);
   align-self: center;
   flex-shrink: 0;
   width: 62px;
@@ -161,5 +161,113 @@
     &__button--active svg {
       animation: none;
     }
+  }
+}
+
+// Phone: a compact floating pill, like Messapp's dock. Each tab is a 44px pill; only the
+// active one shows its label, so the dock hugs its icons instead of spanning the screen.
+// Lifted above the gesture bar so a home swipe never lands on a tab.
+html.is-mobile .nav-dock {
+  // Floats over the page; app.scss pads pages by --dock-clearance (52px dock + 10px lift + 16px).
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + var(--safe-bottom));
+  z-index: 20;
+  width: auto;
+  max-width: calc(100% - 24px);
+  height: auto;
+  margin: 0;
+  padding: 4px;
+  flex-direction: row;
+  gap: 2px;
+  transform: translateX(-50%);
+  // Half the 52px row, so it reads as a pill.
+  border-radius: 26px;
+  background: var(--bar, #121212);
+  // Outline instead of a shadow: Android's WebView draws shadows as a hard slab.
+  border: 0;
+  box-shadow: 0 0 0 1px var(--line-strong);
+
+  .nav-dock__indicator {
+    display: none;
+  }
+
+  .nav-dock__button {
+    flex-direction: row;
+    width: auto;
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+    // Long-press should not select the label or flash the WebView's tap fill.
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 0.2s var(--ease),
+      color 0.2s var(--ease),
+      transform 0.37s var(--spring);
+
+    &:hover {
+      background-color: transparent;
+    }
+
+    svg {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  // Tinted pill plus its label: the active tab reads by shape and text, not by colour alone.
+  .nav-dock__button--active {
+    background-color: var(--accent-container);
+  }
+
+  // Grows from 0fr to 1fr: the track animates to the label's real width, so the whole curve
+  // is visible (a max-width cap spends most of it past the text).
+  .nav-dock__label {
+    display: grid;
+    grid-template-columns: 0fr;
+    margin-left: 0;
+    opacity: 0;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    transition:
+      grid-template-columns 0.32s var(--ease),
+      margin-left 0.32s var(--ease),
+      opacity 0.2s var(--ease);
+
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+  }
+
+  .nav-dock__button--active .nav-dock__label {
+    grid-template-columns: 1fr;
+    margin-left: 8px;
+    opacity: 1;
+    transition-delay: 0s, 0s, 0.06s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nav-dock__button,
+    .nav-dock__label {
+      transition: none;
+    }
+  }
+
+  // Beside the icon, not in the corner of the pill.
+  .nav-dock__badge {
+    top: 8px;
+    right: auto;
+    left: 26px;
+  }
+
+  .nav-dock__status {
+    bottom: auto;
+    top: 4px;
+    left: 30px;
   }
 }

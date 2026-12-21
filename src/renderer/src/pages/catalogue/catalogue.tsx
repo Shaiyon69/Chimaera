@@ -688,86 +688,88 @@ export default function Catalogue() {
         >
           <CatalogueModeToggle />
 
-          {mode === "modern" &&
-            filterSections.map((section) => (
-              <FilterSection
-                key={section.key}
-                title={section.title}
-                onClear={() =>
-                  dispatch(
-                    setFilters({
-                      [section.key]: clearAllCategoryFilters[section.key],
-                    })
-                  )
-                }
-                color={filterCategoryColors[section.key]}
-                onSelect={(value) => selectSteamFilter(section.key, value)}
-                items={section.items}
-              />
-            ))}
-
-          {mode === "classics" &&
-            classicsFilterSections.map((section) => {
-              const currentValues =
-                section.key === "platforms"
-                  ? classicsPlatforms
-                  : (filters[section.key] as string[]);
-
-              return (
+          <div className="catalogue__filters">
+            {mode === "modern" &&
+              filterSections.map((section) => (
                 <FilterSection
                   key={section.key}
                   title={section.title}
-                  onClear={() => dispatch(setFilters({ [section.key]: [] }))}
-                  color={filterCategoryColors[section.key]}
-                  onSelect={(value) => {
-                    const stringValue = String(value);
-                    const next = currentValues.includes(stringValue)
-                      ? currentValues.filter((item) => item !== stringValue)
-                      : [...currentValues, stringValue];
-
-                    dispatch(setFilters({ [section.key]: next }));
-                  }}
-                  items={section.items}
-                  groups={
-                    section.key === "platforms"
-                      ? classicsPlatformGroups
-                      : undefined
+                  onClear={() =>
+                    dispatch(
+                      setFilters({
+                        [section.key]: clearAllCategoryFilters[section.key],
+                      })
+                    )
                   }
+                  color={filterCategoryColors[section.key]}
+                  onSelect={(value) => selectSteamFilter(section.key, value)}
+                  items={section.items}
                 />
-              );
-            })}
-
-          <FilterPopover
-            title={
-              sortOptions.find((option) => option.value === selectedSortValue)
-                ?.label ?? t("sort_by")
-            }
-            className="catalogue__sort"
-            popClassName="catalogue__sort-pop"
-          >
-            <div className="catalogue__sort-list">
-              {sortOptions.map((option) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  aria-pressed={option.value === selectedSortValue}
-                  onClick={(event) => {
-                    const [sortBy, sortOrder] = option.value.split(":") as [
-                      CatalogueSearchPayload["sortBy"],
-                      CatalogueSearchPayload["sortOrder"],
-                    ];
-
-                    dispatch(setFilters({ sortBy, sortOrder }));
-                    event.currentTarget
-                      .closest<HTMLElement>("[popover]")
-                      ?.hidePopover();
-                  }}
-                >
-                  {option.label}
-                </button>
               ))}
-            </div>
-          </FilterPopover>
+
+            {mode === "classics" &&
+              classicsFilterSections.map((section) => {
+                const currentValues =
+                  section.key === "platforms"
+                    ? classicsPlatforms
+                    : (filters[section.key] as string[]);
+
+                return (
+                  <FilterSection
+                    key={section.key}
+                    title={section.title}
+                    onClear={() => dispatch(setFilters({ [section.key]: [] }))}
+                    color={filterCategoryColors[section.key]}
+                    onSelect={(value) => {
+                      const stringValue = String(value);
+                      const next = currentValues.includes(stringValue)
+                        ? currentValues.filter((item) => item !== stringValue)
+                        : [...currentValues, stringValue];
+
+                      dispatch(setFilters({ [section.key]: next }));
+                    }}
+                    items={section.items}
+                    groups={
+                      section.key === "platforms"
+                        ? classicsPlatformGroups
+                        : undefined
+                    }
+                  />
+                );
+              })}
+
+            <FilterPopover
+              title={
+                sortOptions.find((option) => option.value === selectedSortValue)
+                  ?.label ?? t("sort_by")
+              }
+              className="catalogue__sort"
+              popClassName="catalogue__sort-pop"
+            >
+              <div className="catalogue__sort-list">
+                {sortOptions.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={option.value === selectedSortValue}
+                    onClick={(event) => {
+                      const [sortBy, sortOrder] = option.value.split(":") as [
+                        CatalogueSearchPayload["sortBy"],
+                        CatalogueSearchPayload["sortOrder"],
+                      ];
+
+                      dispatch(setFilters({ sortBy, sortOrder }));
+                      event.currentTarget
+                        .closest<HTMLElement>("[popover]")
+                        ?.hidePopover();
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </FilterPopover>
+          </div>
 
           <span className="catalogue__result-count">
             {pcCheck

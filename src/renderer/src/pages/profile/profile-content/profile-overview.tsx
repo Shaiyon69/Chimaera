@@ -3,9 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowRightIcon } from "lucide-react";
 import { userProfileContext } from "@renderer/context";
-import { buildGameDetailsPath } from "@renderer/helpers";
+import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import { useFormat } from "@renderer/hooks";
-import { Avatar } from "@renderer/components";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
@@ -16,6 +15,7 @@ import {
 } from "@renderer/pages/friends/messapp/use-messapp";
 import { usePresence } from "@renderer/pages/friends/messapp/presence";
 import { shownName } from "@renderer/pages/friends/messapp/profile-merge";
+import { PersonAvatar } from "@renderer/pages/friends/person-avatar";
 import type { UserGame } from "@types";
 import "./profile-overview.scss";
 
@@ -38,7 +38,8 @@ export function ProfileRecentlyPlayed({
     () =>
       [...(userProfile?.recentGames ?? [])]
         .sort((a, b) => playedAt(b) - playedAt(a))
-        .slice(0, 4),
+        // A phone scrolls the row sideways, so it has room for more.
+        .slice(0, isMobile ? 8 : 4),
     [userProfile?.recentGames]
   );
 
@@ -148,7 +149,8 @@ export function ProfileFriendsCard() {
       presence: presenceOf(profile.id),
     }))
     .sort((a, b) => rank(b.presence) - rank(a.presence))
-    .slice(0, shownCount);
+    // A phone stacks the card under the rest, so no column height to fill.
+    .slice(0, isMobile ? 5 : shownCount);
 
   return (
     <aside className="profile-friends">
@@ -176,7 +178,7 @@ export function ProfileFriendsCard() {
                 className="profile-friends__row"
                 onClick={() => navigate(`/profile/${profile.id}`)}
               >
-                <Avatar size={40} src={profile.avatar_url} alt="" />
+                <PersonAvatar profile={profile} />
                 <span className="profile-friends__text">
                   <span className="profile-friends__name">{name}</span>
                   <span

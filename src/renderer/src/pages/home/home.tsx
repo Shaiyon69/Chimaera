@@ -8,7 +8,7 @@ import { SkeletonTheme } from "react-loading-skeleton";
 
 import type { Steam250Game } from "@types";
 
-import { ArrowDown, Plus, Shuffle } from "lucide-react";
+import { ArrowDown, ChevronRight, Plus, Shuffle } from "lucide-react";
 
 import {
   useAppDispatch,
@@ -22,7 +22,7 @@ import {
   useStoreRows,
   type StoreRowKey,
 } from "@renderer/hooks/use-store-rows";
-import { buildGameDetailsPath } from "@renderer/helpers";
+import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
@@ -37,7 +37,13 @@ import "./home.scss";
 
 // Two rows of the five-column grid.
 const SHELF_SIZE = 10;
-const RECENT_GAMES = 4;
+const RECENT_GAMES = isMobile ? 8 : 4;
+// Steam's app leads its store with a featured carousel of big capsules.
+const FEATURED_ROW: StoreRowKey = "topSellers";
+const PHONE_ROW_ORDER: StoreRowKey[] = [
+  FEATURED_ROW,
+  ...STORE_ROW_KEYS.filter((key) => key !== FEATURED_ROW),
+];
 
 const TAB_LABELS: Record<StoreRowKey, string> = {
   specials: "store_prices:specials",
@@ -107,15 +113,53 @@ export default function Home() {
 
   const dispatch = useAppDispatch();
   // Steam has no list for the user's own wishlist, so that tab opens the whole catalogue.
-  const browseList = tab === "wishlistOnSale" ? undefined : tab;
-  const browse = () => {
-    if (browseList) {
+  const listOf = (key: StoreRowKey | undefined) =>
+    key === "wishlistOnSale" ? undefined : key;
+  const browseList = listOf(tab);
+  const browse = (list = browseList) => {
+    if (list) {
       dispatch(setMode("modern"));
       dispatch(clearFilters());
-      dispatch(setFilters({ list: browseList }));
+      dispatch(setFilters({ list }));
     }
     scrollToStoreBrowse();
   };
+
+  const renderCard = (game: (typeof games)[number], key: StoreRowKey) => (
+    <button
+      type="button"
+      key={`${key}:${game.objectId}`}
+      className="home__card"
+      data-art-tint
+      onClick={() =>
+        navigate(
+          buildGameDetailsPath({
+            shop: "steam",
+            objectId: game.objectId,
+            title: game.title ?? "",
+          })
+        )
+      }
+    >
+      <span className="home__card-media">
+        <GameArt
+          sources={[game.headerImage]}
+          loading="lazy"
+          onLoad={tintFromArt}
+          fallback={<ArtFallback title={game.title ?? ""} variant="banner" />}
+        />
+      </span>
+      <span className="owned-row">
+        <span className="home__card-title">{game.title}</span>
+        {owned.has(game.objectId) && <OwnedTag />}
+      </span>
+      <PriceTag
+        entry={game}
+        owned={owned.has(game.objectId)}
+        showSaleEnd={key === "specials"}
+      />
+    </button>
+  );
 
   const cardsRef = useRef<HTMLDivElement>(null);
   useEnterOnScroll(cardsRef, ":scope > button");
@@ -133,95 +177,128 @@ export default function Home() {
           <FriendsPlaying />
         </div>
 
-        <div className="home__toolbar">
-          {tabs.map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={key === tab}
-              className={cn("home__chip", { "home__chip--on": key === tab })}
-              onClick={() => setSelectedTab(key)}
-            >
-              {t(TAB_LABELS[key])}
-            </button>
-          ))}
+        {isMobile ? (
+          <>
+            {PHONE_ROW_ORDER.filter((key) => storeRows[key].length > 0).map(
+              (key) => (
+                <section
+                  key={key}
+                  className={cn("home__row", {
+                    "home__row--featured": key === FEATURED_ROW,
+                  })}
+                  aria-label={t(TAB_LABELS[key])}
+                >
+                  <button
+                    type="button"
+                    className="home__row-head"
+                    onClick={() => browse(listOf(key))}
+                  >
+                    <h2 className="home__heading">{t(TAB_LABELS[key])}</h2>
+                    <ChevronRight size={22} aria-hidden="true" />
+                  </button>
+                  <div className="home__cards">
+                    {storeRows[key]
+                      .slice(0, SHELF_SIZE)
+                      .map((game) => renderCard(game, key))}
+                  </div>
+                </section>
+              )
+            )}
+            <div className="home__tools">
+              <button
+                type="button"
+                className="home__round"
+                onClick={handleRandomizerClick}
+                disabled={!randomGame}
+                aria-label={t("surprise_me")}
+                title={t("surprise_me")}
+              >
+                <Shuffle size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="home__round"
+                onClick={() => setShowAddGame(true)}
+                aria-label={t("add_custom_game")}
+                title={t("add_custom_game")}
+              >
+                <Plus size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="home__link"
+                onClick={() => browse(undefined)}
+              >
+                {t("store_prices:browse_all")}
+                <ArrowDown size={18} aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="home__toolbar">
+              <div className="home__chips">
+                {tabs.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={key === tab}
+                    className={cn("home__chip", {
+                      "home__chip--on": key === tab,
+                    })}
+                    onClick={() => setSelectedTab(key)}
+                  >
+                    {t(TAB_LABELS[key])}
+                  </button>
+                ))}
+              </div>
 
-          <div className="home__tools">
-            <button
-              type="button"
-              className="home__round"
-              onClick={handleRandomizerClick}
-              disabled={!randomGame}
-              aria-label={t("surprise_me")}
-              title={t("surprise_me")}
-            >
-              <Shuffle size={18} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="home__round"
-              onClick={() => setShowAddGame(true)}
-              aria-label={t("add_custom_game")}
-              title={t("add_custom_game")}
-            >
-              <Plus size={18} aria-hidden="true" />
-            </button>
-            <button type="button" className="home__link" onClick={browse}>
-              {browseList
-                ? t("store_prices:browse_list", {
-                    list: t(TAB_LABELS[browseList]),
-                  })
-                : t("store_prices:browse_all")}
-              <ArrowDown size={18} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+              <div className="home__tools">
+                <button
+                  type="button"
+                  className="home__round"
+                  onClick={handleRandomizerClick}
+                  disabled={!randomGame}
+                  aria-label={t("surprise_me")}
+                  title={t("surprise_me")}
+                >
+                  <Shuffle size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="home__round"
+                  onClick={() => setShowAddGame(true)}
+                  aria-label={t("add_custom_game")}
+                  title={t("add_custom_game")}
+                >
+                  <Plus size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="home__link"
+                  onClick={() => browse()}
+                >
+                  {browseList
+                    ? t("store_prices:browse_list", {
+                        list: t(TAB_LABELS[browseList]),
+                      })
+                    : t("store_prices:browse_all")}
+                  <ArrowDown size={18} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
 
-        {/* Always mounted: useEnterOnScroll only looks for it once, before the rows load. */}
-        <div
-          className="home__cards"
-          ref={cardsRef}
-          role="group"
-          aria-label={tab && t(TAB_LABELS[tab])}
-        >
-          {games.map((game) => (
-            <button
-              type="button"
-              key={`${tab}:${game.objectId}`}
-              className="home__card"
-              data-art-tint
-              onClick={() =>
-                navigate(
-                  buildGameDetailsPath({
-                    shop: "steam",
-                    objectId: game.objectId,
-                    title: game.title ?? "",
-                  })
-                )
-              }
+            {/* Always mounted: useEnterOnScroll only looks for it once, before the rows load. */}
+            <div
+              className="home__cards"
+              ref={cardsRef}
+              role="group"
+              aria-label={tab && t(TAB_LABELS[tab])}
             >
-              <span className="home__card-media">
-                <GameArt
-                  sources={[game.headerImage]}
-                  loading="lazy"
-                  onLoad={tintFromArt}
-                  fallback={
-                    <ArtFallback title={game.title ?? ""} variant="banner" />
-                  }
-                />
-              </span>
-              <span className="owned-row">
-                <span className="home__card-title">{game.title}</span>
-                {owned.has(game.objectId) && <OwnedTag />}
-              </span>
-              <PriceTag
-                entry={game}
-                owned={owned.has(game.objectId)}
-                showSaleEnd={tab === "specials"}
-              />
-            </button>
-          ))}
-        </div>
+              {games.map((game) => renderCard(game, tab!))}
+            </div>
+          </>
+        )}
       </section>
 
       <Catalogue />

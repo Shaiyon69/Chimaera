@@ -1129,7 +1129,7 @@ export default function Library() {
                     position: "absolute",
                     top: 0,
                     left: 0,
-                    right: isListView ? 0 : GAP,
+                    right: 0,
                     transform: `translateY(${virtualRow.start}px)`,
                     display: "grid",
                     gridTemplateColumns: `repeat(${columnsCount}, 1fr)`,

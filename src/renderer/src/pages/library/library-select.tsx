@@ -28,7 +28,7 @@ export function LibrarySelect({
   disabled = false,
   ariaLabel,
 }: Readonly<LibrarySelectProps>) {
-  const [open, setOpen] = useCloseOnLibraryScroll();
+  const [open, setOpen, tapTrigger] = useCloseOnLibraryScroll();
 
   const selected = options.find((option) => option.value === value);
 
@@ -38,7 +38,11 @@ export function LibrarySelect({
       open={open}
       onOpenChange={setOpen}
     >
-      <DropdownMenuPrimitive.Trigger asChild disabled={disabled}>
+      <DropdownMenuPrimitive.Trigger
+        asChild
+        disabled={disabled}
+        {...tapTrigger}
+      >
         <button
           type="button"
           className="library-select__trigger"

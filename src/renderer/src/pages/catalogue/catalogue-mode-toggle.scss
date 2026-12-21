@@ -33,4 +33,14 @@
       }
     }
   }
+
+  // Phone: the toggle has its own row, so the two halves split it evenly.
+  html.is-mobile & {
+    width: 100%;
+  }
+
+  html.is-mobile &__option {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
 }

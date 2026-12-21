@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { CommentDiscussionIcon } from "@primer/octicons-react";
 
 import { useLastMessages } from "./messapp/use-last-messages";
@@ -14,6 +14,7 @@ import { FriendsList } from "./friends-list";
 import { ChatPanel } from "./chat-panel";
 import { ChatBanner } from "./security/chat-banner";
 import type { FriendRow } from "./messapp/api";
+import { isMobile } from "@renderer/helpers";
 import "./friends.scss";
 
 export default function Friends() {
@@ -25,9 +26,23 @@ export default function Friends() {
   // Looked up each time, so leaving or being removed closes the chat by itself.
   const activeGroup = groups?.find((group) => group.id === activeGroupId);
   const activeId = activeGroup?.id ?? active?.profile.id ?? null;
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Phone: an open chat fills the screen and is a history entry (?open=), so Android's back
+  // gesture returns to the list like any other screen.
+  const openParam = searchParams.get("open");
+  const pushOpen = (id: string) => {
+    if (isMobile) setSearchParams({ open: id });
+  };
+  useEffect(() => {
+    if (!isMobile || openParam) return;
+    setActive(null);
+    setActiveGroupId(null);
+  }, [openParam]);
   const openGroup = (groupId: string) => {
     setActive(null);
     setActiveGroupId(groupId);
+    pushOpen(groupId);
   };
   const [activity, setActivity] = useState(0);
   // Stable so the chat's realtime subscription isn't rebuilt on every render.
@@ -51,7 +66,6 @@ export default function Friends() {
     setActiveGroupId(null);
   }, [messappState.userId]);
   // A message notification links here with the chat to open: a group id or a friend's id.
-  const [searchParams, setSearchParams] = useSearchParams();
   const linkedChat = searchParams.get("chat");
   const linkedGroup = groups?.find((group) => group.id === linkedChat);
   const linkedFriend = messappState.friends.find(
@@ -61,8 +75,10 @@ export default function Friends() {
     if (!linkedGroup && !linkedFriend) return;
     setActiveGroupId(linkedGroup?.id ?? null);
     setActive(linkedGroup ? null : (linkedFriend ?? null));
-    setSearchParams({}, { replace: true });
-  }, [linkedGroup, linkedFriend, setSearchParams]);
+    setSearchParams(isMobile && linkedChat ? { open: linkedChat } : {}, {
+      replace: true,
+    });
+  }, [linkedGroup, linkedFriend, linkedChat, setSearchParams]);
 
   // Tells the inbox which chat is on screen so its messages count as read.
   useEffect(() => {
@@ -90,7 +106,7 @@ export default function Friends() {
   }
 
   return (
-    <div className="friends">
+    <div className={`friends ${activeId ? "friends--chat-open" : ""}`}>
       <FriendsList
         userId={messappState.userId}
         friends={messappState.friends}
@@ -102,6 +118,7 @@ export default function Friends() {
         onSelect={(friend) => {
           setActiveGroupId(null);
           setActive(friend);
+          pushOpen(friend.profile.id);
         }}
         onSelectGroup={openGroup}
         onGroupCreated={async (groupId) => {
@@ -148,6 +165,7 @@ export default function Friends() {
             presence={presenceOf(activeGroup.id)}
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
+            onBack={isMobile ? () => navigate(-1) : undefined}
           />
         ) : active ? (
           <ChatPanel
@@ -163,6 +181,7 @@ export default function Friends() {
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onActivity={bumpActivity}
+            onBack={isMobile ? () => navigate(-1) : undefined}
           />
         ) : (
           <div className="friends__placeholder">

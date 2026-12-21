@@ -29,6 +29,7 @@ import { loadPreset } from "./themes";
 import { localeBackend, localeInitOptions } from "@locales";
 
 import { logger } from "./logger";
+import { isMobile } from "./helpers";
 import { addCookieInterceptor } from "./cookies";
 import { clearStateFromPreviousSession } from "./session-state";
 import { ErrorBoundary } from "./components/error-boundary/error-boundary";
@@ -145,10 +146,14 @@ globalThis.electron.onUserPreferencesUpdated((preferences) => {
   }
 });
 
-// Pairs with html.no-backdrop-blur in app.scss (WebKitGTK scroll deadlock).
-if (window.electron.platform === "linux") {
+// Pairs with html.no-backdrop-blur in app.scss (WebKitGTK scroll deadlock). Android too:
+// blur over a scrolling page costs WebView a full repaint per frame.
+if (window.electron.platform === "linux" || isMobile) {
   document.documentElement.classList.add("no-backdrop-blur");
 }
+
+// Pairs with html.is-mobile in app.scss and nav-dock.scss.
+if (isMobile) document.documentElement.classList.add("is-mobile");
 
 loadPreset();
 

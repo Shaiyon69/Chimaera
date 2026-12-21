@@ -227,3 +227,82 @@ progress[value] {
 #cw-widget-holder {
   bottom: 56px !important;
 }
+
+// Phone layout: pages on top, the nav dock as a tab bar under them, no desktop bottom bar.
+html.is-mobile {
+  // MainActivity.kt sets --android-inset-*: WebView before M144 reports 0 for env().
+  --safe-top: var(--android-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--android-inset-bottom, env(safe-area-inset-bottom, 0px));
+  // Taps anywhere should not flash the WebView's blue fill; buttons show :active instead.
+  -webkit-tap-highlight-color: transparent;
+  // No double-tap zoom wait: taps fire at once.
+  touch-action: manipulation;
+
+  // The dock floats over the page (nav-dock.scss); pages scroll under it, padded to clear it.
+  --dock-clearance: calc(78px + var(--safe-bottom));
+
+  .container__content {
+    padding-top: calc(52px + var(--safe-top));
+    padding-bottom: var(--dock-clearance);
+    // A scroll that hits the end stops there instead of stretching the page behind it.
+    overscroll-behavior-y: contain;
+  }
+
+  .bottom-panel {
+    display: none;
+  }
+
+  // An open chat is fixed at z-index 30 (friends.scss); portaled modals and menus go over it.
+  .backdrop {
+    z-index: 40;
+  }
+
+  .dropdown-menu__content {
+    z-index: 41;
+  }
+
+  // Android's WebView draws these shadows as a hard black slab under the pill.
+  // Solid: no blur on mobile (see main.tsx), so the translucent fill would show the page.
+  .header {
+    top: calc(4px + var(--safe-top));
+    // Above the status-bar band below, which now reaches past the pill.
+    z-index: 11;
+    // --bar: opaque per theme (OLED black); glass tokens are translucent in some themes.
+    background: var(--bar, #1e1e1e);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  .header:has(.header__search--focused) {
+    box-shadow: inset 0 0 0 1px #7fa7e0;
+  }
+
+  // The continue card and recent list sit beside the rows on desktop; a phone has no room,
+  // and the rows already list every game.
+  .library__side {
+    display: none;
+  }
+
+  // Play and download run PC games, which a phone cannot; the title gets the room instead.
+  .library-row__action {
+    display: none;
+  }
+
+  // Two columns fit a phone; three or more squeeze the cards past the screen edge.
+  .catalogue__games-container {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  // Pages scroll under the floating header; this band keeps them off the status bar.
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    // Down to the content's top padding, so rows never show around the header pill.
+    height: calc(52px + var(--safe-top));
+    // Theme backdrop, so the band matches the page instead of sitting on it as a dark strip.
+    background: var(--backdrop);
+    z-index: 10;
+    pointer-events: none;
+  }
+}

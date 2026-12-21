@@ -22,6 +22,7 @@ import {
 import { useAppSelector, useUserDetails } from "@renderer/hooks";
 import { useDmInbox } from "@renderer/pages/friends/messapp/use-dm-inbox";
 import { useUnreadPeers } from "@renderer/pages/friends/messapp/unread";
+import { isMobile } from "@renderer/helpers";
 import { routes } from "../sidebar/routes";
 import { dockDownloadState } from "./download-state";
 import "./nav-dock.scss";
@@ -35,6 +36,9 @@ const DOWNLOAD_ICONS = {
   paused: ColumnsIcon,
   queued: ClockIcon,
 };
+
+// No torrents or mod manager on the phone.
+const MOBILE_HIDDEN = new Set(["/downloads", "/mods"]);
 
 type Indicator = { top: number; height: number; tint: string } | null;
 
@@ -95,6 +99,14 @@ export function NavDock() {
     return () => observer.disconnect();
   }, [measure, userDetails]);
 
+  // Written to the element, not through React's style: a re-render at drag start would otherwise
+  // clear the transform and flash the box at the top before the pointer handler moves it.
+  useLayoutEffect(() => {
+    if (indicator && !isDragging && indicatorRef.current) {
+      indicatorRef.current.style.transform = `translate3d(0, ${indicator.top}px, 0)`;
+    }
+  }, [indicator, isDragging]);
+
   const pathAt = (clientY: number) => {
     const buttons =
       dockRef.current?.querySelectorAll<HTMLElement>("[data-dock-path]");
@@ -110,7 +122,8 @@ export function NavDock() {
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
+    // Reordering by drag is a desktop gesture; on a phone it fights scrolling taps.
+    if (isMobile || event.button !== 0) return;
     if (!(event.target as HTMLElement).closest("[data-dock-path]")) return;
     drag.current = { startY: event.clientY, moved: false };
   };
@@ -203,6 +216,11 @@ export function NavDock() {
       }}
     >
       {icon}
+      {isMobile && (
+        <span className="nav-dock__label">
+          <span>{label}</span>
+        </span>
+      )}
       {badge}
     </button>
   );
@@ -250,10 +268,6 @@ export function NavDock() {
         style={
           indicator
             ? ({
-                // While dragging the pointer handler owns the position; React only sets it at rest.
-                ...(isDragging
-                  ? {}
-                  : { transform: `translate3d(0, ${indicator.top}px, 0)` }),
                 height: indicator.height,
                 "--tint": indicator.tint,
               } as CSSProperties)
@@ -262,6 +276,7 @@ export function NavDock() {
       />
       {routes
         .filter(({ requiresAuth }) => !requiresAuth || userDetails)
+        .filter(({ path }) => !isMobile || !MOBILE_HIDDEN.has(path))
         .map(({ nameKey, path, render, tint }) =>
           dockButton(
             path,
@@ -279,7 +294,9 @@ export function NavDock() {
                 )
           )
         )}
-      <Tooltip id={tooltipId} place="right" hidden={isDragging} />
+      {!isMobile && (
+        <Tooltip id={tooltipId} place="right" hidden={isDragging} />
+      )}
     </nav>
   );
 }

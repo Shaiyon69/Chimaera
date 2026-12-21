@@ -32,7 +32,7 @@ import { setFilters, setLibrarySearchQuery } from "@renderer/features";
 import cn from "classnames";
 import { SearchDropdown } from "@renderer/components";
 import { CurrencySelect } from "@renderer/components/currency-select/currency-select";
-import { buildGameDetailsPath } from "@renderer/helpers";
+import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import type { GameShop } from "@types";
 import type { SuggestionShop } from "@renderer/hooks/use-search-suggestions";
 import { debounce } from "lodash-es";
@@ -397,7 +397,8 @@ export function Header() {
           "header--is-windows": window.electron.platform === "win32",
         })}
       >
-        {location.key !== "default" && (
+        {/* Phones go back with the system gesture; the pill keeps the room for search. */}
+        {!isMobile && location.key !== "default" && (
           <button
             type="button"
             className="header__back-button"

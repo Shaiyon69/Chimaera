@@ -12,6 +12,7 @@ import {
 import type { DownloadDirectoryPreference, UserPreferences } from "@types";
 import { settingsContext } from "@renderer/context";
 import { useAppSelector } from "@renderer/hooks";
+import { isMobile } from "@renderer/helpers";
 import { usePriceRegion } from "@renderer/hooks/use-price-region";
 import { currencyOptions } from "@renderer/components/currency-select/currency-options";
 import { languageNames } from "@locales";
@@ -179,17 +180,20 @@ export function SettingsContextGeneral() {
       <div className="settings-context-panel__group">
         <h3>{t("app_basics")}</h3>
 
-        <TextField
-          label={t("downloads_path")}
-          value={form.downloadsPath}
-          readOnly
-          disabled
-          rightContent={
-            <Button theme="outline" onClick={handleChooseDownloadsPath}>
-              {t("change")}
-            </Button>
-          }
-        />
+        {/* A phone downloads no PC games, and has no tray or login items. */}
+        {!isMobile && (
+          <TextField
+            label={t("downloads_path")}
+            value={form.downloadsPath}
+            readOnly
+            disabled
+            rightContent={
+              <Button theme="outline" onClick={handleChooseDownloadsPath}>
+                {t("change")}
+              </Button>
+            }
+          />
+        )}
 
         <SelectField
           label={t("language")}
@@ -217,54 +221,60 @@ export function SettingsContextGeneral() {
       <div className="settings-context-panel__group">
         <h3>{t("startup_behavior")}</h3>
 
-        <CheckboxField
-          label={t("quit_app_instead_hiding")}
-          checked={form.preferQuitInsteadOfHiding}
-          onChange={() =>
-            handleChange({
-              preferQuitInsteadOfHiding: !form.preferQuitInsteadOfHiding,
-            })
-          }
-        />
+        {!isMobile && (
+          <>
+            <CheckboxField
+              label={t("quit_app_instead_hiding")}
+              checked={form.preferQuitInsteadOfHiding}
+              onChange={() =>
+                handleChange({
+                  preferQuitInsteadOfHiding: !form.preferQuitInsteadOfHiding,
+                })
+              }
+            />
 
-        <CheckboxField
-          label={t("hide_to_tray_on_game_start")}
-          checked={form.hideToTrayOnGameStart}
-          onChange={() =>
-            handleChange({
-              hideToTrayOnGameStart: !form.hideToTrayOnGameStart,
-            })
-          }
-        />
+            <CheckboxField
+              label={t("hide_to_tray_on_game_start")}
+              checked={form.hideToTrayOnGameStart}
+              onChange={() =>
+                handleChange({
+                  hideToTrayOnGameStart: !form.hideToTrayOnGameStart,
+                })
+              }
+            />
 
-        {showRunAtStartup && (
-          <CheckboxField
-            label={t("launch_with_system")}
-            onChange={() => {
-              handleChange({ runAtStartup: !form.runAtStartup });
-              window.electron.autoLaunch({
-                enabled: !form.runAtStartup,
-                minimized: form.startMinimized,
-              });
-            }}
-            checked={form.runAtStartup}
-          />
-        )}
+            {showRunAtStartup && (
+              <CheckboxField
+                label={t("launch_with_system")}
+                onChange={() => {
+                  handleChange({ runAtStartup: !form.runAtStartup });
+                  window.electron.autoLaunch({
+                    enabled: !form.runAtStartup,
+                    minimized: form.startMinimized,
+                  });
+                }}
+                checked={form.runAtStartup}
+              />
+            )}
 
-        {showRunAtStartup && (
-          <CheckboxField
-            label={t("launch_minimized")}
-            style={{ cursor: form.runAtStartup ? "pointer" : "not-allowed" }}
-            checked={form.runAtStartup && form.startMinimized}
-            disabled={!form.runAtStartup}
-            onChange={() => {
-              handleChange({ startMinimized: !form.startMinimized });
-              window.electron.autoLaunch({
-                minimized: !form.startMinimized,
-                enabled: form.runAtStartup,
-              });
-            }}
-          />
+            {showRunAtStartup && (
+              <CheckboxField
+                label={t("launch_minimized")}
+                style={{
+                  cursor: form.runAtStartup ? "pointer" : "not-allowed",
+                }}
+                checked={form.runAtStartup && form.startMinimized}
+                disabled={!form.runAtStartup}
+                onChange={() => {
+                  handleChange({ startMinimized: !form.startMinimized });
+                  window.electron.autoLaunch({
+                    minimized: !form.startMinimized,
+                    enabled: form.runAtStartup,
+                  });
+                }}
+              />
+            )}
+          </>
         )}
 
         <CheckboxField
@@ -278,7 +288,7 @@ export function SettingsContextGeneral() {
         />
       </div>
 
-      {window.electron.platform === "linux" && (
+      {window.electron.platform === "linux" && !isMobile && (
         <div className="settings-context-panel__group">
           <h3>{t("behavior")}</h3>
 

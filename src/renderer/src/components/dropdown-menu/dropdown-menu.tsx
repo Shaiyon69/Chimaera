@@ -1,4 +1,6 @@
+import { useState } from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
+import { useTapTrigger } from "./tap-trigger";
 import "./dropdown-menu.scss";
 
 export interface DropdownMenuItem {
@@ -35,9 +37,12 @@ export function DropdownMenu({
   collisionPadding = 16,
   onCloseAutoFocus,
 }: Readonly<DropdownMenuProps>) {
+  const [open, setOpen] = useState(false);
+  const tapTrigger = useTapTrigger(open, setOpen);
+
   return (
-    <DropdownMenuPrimitive.Root>
-      <DropdownMenuPrimitive.Trigger asChild>
+    <DropdownMenuPrimitive.Root open={open} onOpenChange={setOpen}>
+      <DropdownMenuPrimitive.Trigger asChild {...tapTrigger}>
         <div aria-label={title}>{children}</div>
       </DropdownMenuPrimitive.Trigger>
 

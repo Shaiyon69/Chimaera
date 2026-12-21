@@ -85,10 +85,6 @@
     align-items: center;
     gap: 4px;
     width: 100%;
-
-    @container (max-width: 260px) {
-      align-items: flex-start;
-    }
   }
 
   &__top-left {
@@ -148,9 +144,12 @@
     min-width: 0;
     margin-left: auto;
 
-    @container (max-width: 260px) {
-      flex-direction: column-reverse;
-      align-items: flex-end;
+    // Narrow cards: ProtonDB shows its logo only (tier stays in the colour and the tooltip),
+    // so playtime and badges keep one row instead of stacking over the art.
+    @container (max-width: 180px) {
+      .protondb-badge > span {
+        display: none;
+      }
     }
   }
 

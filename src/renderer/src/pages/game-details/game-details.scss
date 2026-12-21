@@ -159,10 +159,14 @@
 }
 
 // Orion game page: hero card and content on the left, the sidebar cards on the right.
+// Narrow windows and phones keep the one-column rule above (the sidebar moves under).
 .game-details__description-container {
-  grid-template-columns: minmax(0, 1fr) 380px;
   padding: 8px 12px 24px;
   gap: 20px;
+
+  @media (min-width: 1025px) {
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
 }
 
 .game-details__description-content {
@@ -447,4 +451,107 @@
 .game-details__description-content .gallery-slider__viewport {
   width: min(100%, calc(46vh * 16 / 9));
   border-radius: 20px;
+}
+
+// Phone, Steam-app style: art on top, a small poster beside the title, stats in a 2x2 grid
+// and a full-width gold Play.
+html.is-mobile {
+  .game-details__description-container {
+    padding: 4px 8px 16px;
+    gap: 16px;
+  }
+
+  .game-hero-card {
+    padding: 16px;
+    gap: 16px;
+    border-radius: 18px;
+
+    &__art-spacer {
+      margin: -16px -16px -48px;
+    }
+
+    &__head {
+      gap: 14px;
+      align-items: flex-end;
+    }
+
+    &__cover {
+      width: 92px;
+      max-height: 138px;
+      border-radius: 10px;
+    }
+
+    &__badge {
+      width: 72px;
+      height: 72px;
+      font-size: 32px;
+    }
+
+    &__name {
+      gap: 6px;
+    }
+
+    &__title {
+      font-size: 24px;
+      line-height: 30px;
+    }
+
+    &__edit {
+      width: 36px;
+      height: 36px;
+      align-self: flex-start;
+    }
+
+    .description-header__facts,
+    .description-header__fact dd {
+      font-size: 13px;
+    }
+
+    &__stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    &__stat {
+      padding: 10px 8px;
+      border-radius: 12px;
+      background: rgb(255 255 255 / 0.04);
+
+      & + & {
+        border-left: 0;
+      }
+
+      dd {
+        font-size: 18px;
+        line-height: 24px;
+      }
+
+      dt {
+        font-size: 12px;
+      }
+    }
+
+    .hero-panel {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .hero-panel__actions {
+      justify-content: stretch;
+    }
+
+    .hero-panel-actions__container {
+      flex-wrap: wrap;
+    }
+
+    .hero-panel-actions__action {
+      height: 48px;
+      padding: 0 16px;
+
+      &:first-child {
+        flex: 1 0 100%;
+      }
+    }
+  }
 }

@@ -21,7 +21,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    width: 100%;
+    // auto, not 100%: the -4px margins must widen the box, or it ends 8px short on the right.
+    width: auto;
     padding: 4px;
     margin: -4px;
 
@@ -875,6 +876,60 @@
 
     &:hover {
       filter: brightness(1.2);
+    }
+  }
+}
+
+// Phone: the filters are one swipeable row instead of a third of the screen, and the
+// grid fills the width.
+// The library scrolls in its own box: run that box under the floating dock instead of
+// stopping above it, and pad its end so the last row clears the dock.
+html.is-mobile .container__content:has(.library__content) {
+  padding-bottom: 0;
+}
+
+html.is-mobile .library {
+  &__games-scroll {
+    padding-bottom: var(--dock-clearance);
+  }
+
+  &__page-header {
+    padding-right: 0;
+  }
+
+  &__controls-row {
+    flex-wrap: nowrap;
+    margin: 0 -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    // overflow-x alone makes the row scroll vertically too.
+    overflow-y: hidden;
+    scrollbar-width: none;
+
+    > * {
+      flex-shrink: 0;
+    }
+  }
+
+  // The row scrolls, so there is no gap to grow into.
+  &__grow {
+    display: none;
+  }
+
+  &__chip {
+    height: 36px;
+    border-radius: 18px;
+  }
+
+  &__games-grid {
+    gap: 10px;
+
+    &--grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    &--compact {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 }

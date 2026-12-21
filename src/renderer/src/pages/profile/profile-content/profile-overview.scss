@@ -183,6 +183,19 @@
     }
   }
 
+  // The Friends page's letter avatar; its stylesheet loads only with that page.
+  .friends__letter {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-family: Outfit, sans-serif;
+    font-size: 18px;
+    font-weight: 600;
+  }
+
   &__text {
     display: flex;
     flex-direction: column;
@@ -207,5 +220,53 @@
     &--playing {
       color: #adc6ff;
     }
+  }
+}
+
+// Phone: four cards in a row squeeze the titles to two letters, so the row scrolls
+// sideways with wider cards, and the friends card drops its desktop padding.
+html.is-mobile {
+  .profile-recent__grid {
+    display: flex;
+    gap: 10px;
+    margin: 0 -12px;
+    padding: 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 12px;
+  }
+
+  .profile-recent__card {
+    flex: 0 0 68%;
+    padding: 14px;
+    scroll-snap-align: start;
+  }
+
+  .profile-recent__art {
+    margin: -14px -14px 6px;
+  }
+
+  .profile-recent__name {
+    font-size: 17px;
+  }
+
+  .profile-friends {
+    padding: 16px 10px;
+    border-radius: 22px;
+  }
+
+  .profile-friends__list {
+    min-height: 0;
+    flex: none;
+
+    li {
+      flex: none;
+      height: 60px;
+    }
+  }
+
+  .profile-friends__row:active {
+    background: #24262a;
   }
 }

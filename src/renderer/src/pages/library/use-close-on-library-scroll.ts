@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTapTrigger } from "@renderer/components/dropdown-menu/tap-trigger";
 
 export function useCloseOnLibraryScroll() {
   const [open, setOpen] = useState(false);
@@ -19,5 +20,7 @@ export function useCloseOnLibraryScroll() {
     };
   }, [open]);
 
-  return [open, setOpen] as const;
+  const tapTrigger = useTapTrigger(open, setOpen);
+
+  return [open, setOpen, tapTrigger] as const;
 }

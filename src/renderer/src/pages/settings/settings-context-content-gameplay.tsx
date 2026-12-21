@@ -1,3 +1,4 @@
+import { isMobile } from "@renderer/helpers";
 import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -198,80 +199,83 @@ export function SettingsContextContentGameplay() {
         />
       </div>
 
-      <div className="settings-context-panel__group">
-        <h3>{t("gameplay_metadata")}</h3>
+      {/* Steam files, souvenirs and screenshots come from PC games. */}
+      {!isMobile && (
+        <div className="settings-context-panel__group">
+          <h3>{t("gameplay_metadata")}</h3>
 
-        <CheckboxField
-          label={t("enable_steam_achievements")}
-          checked={form.enableSteamAchievements}
-          onChange={() =>
-            handleChange({
-              enableSteamAchievements: !form.enableSteamAchievements,
-            })
-          }
-        />
-
-        {SHOW_SOUVENIR_SETTING &&
-          (hasActiveSubscription ? (
-            <CheckboxField
-              id="achievement-souvenirs"
-              label={t("enable_achievement_souvenirs")}
-              checked={form.enableAchievementSouvenirs}
-              onChange={handleAchievementSouvenirsChange}
-            />
-          ) : (
-            <CheckboxField
-              id="achievement-souvenirs"
-              label={t("enable_achievement_souvenirs")}
-              checked={false}
-              disabled
-              readOnly
-            />
-          ))}
-
-        <div className="settings-behavior__screenshots-directory">
-          <TextField
-            label={t("screenshots_directory")}
-            value={screenshotsPath}
-            readOnly
-            disabled
-            rightContent={
-              <>
-                <Button
-                  theme="outline"
-                  disabled={!canManageScreenshots}
-                  onClick={handleChooseScreenshotsPath}
-                >
-                  <FileDirectoryIcon size={14} />
-                  {t("change_screenshots_directory")}
-                </Button>
-                {hasCustomScreenshotsPath && (
-                  <Button
-                    className="settings-behavior__reset-screenshots-button"
-                    theme="outline"
-                    disabled={!canManageScreenshots}
-                    tooltip={t("reset_screenshots_directory")}
-                    aria-label={t("reset_screenshots_directory")}
-                    onClick={handleResetScreenshotsPath}
-                  >
-                    <HistoryIcon size={14} />
-                  </Button>
-                )}
-              </>
+          <CheckboxField
+            label={t("enable_steam_achievements")}
+            checked={form.enableSteamAchievements}
+            onChange={() =>
+              handleChange({
+                enableSteamAchievements: !form.enableSteamAchievements,
+              })
             }
           />
 
-          <Button
-            className="settings-behavior__open-screenshots-button"
-            theme="outline"
-            disabled={!canManageScreenshots}
-            onClick={handleOpenScreenshotsPath}
-          >
-            <FileDirectoryIcon size={14} />
-            {t("open_screenshots_directory")}
-          </Button>
+          {SHOW_SOUVENIR_SETTING &&
+            (hasActiveSubscription ? (
+              <CheckboxField
+                id="achievement-souvenirs"
+                label={t("enable_achievement_souvenirs")}
+                checked={form.enableAchievementSouvenirs}
+                onChange={handleAchievementSouvenirsChange}
+              />
+            ) : (
+              <CheckboxField
+                id="achievement-souvenirs"
+                label={t("enable_achievement_souvenirs")}
+                checked={false}
+                disabled
+                readOnly
+              />
+            ))}
+
+          <div className="settings-behavior__screenshots-directory">
+            <TextField
+              label={t("screenshots_directory")}
+              value={screenshotsPath}
+              readOnly
+              disabled
+              rightContent={
+                <>
+                  <Button
+                    theme="outline"
+                    disabled={!canManageScreenshots}
+                    onClick={handleChooseScreenshotsPath}
+                  >
+                    <FileDirectoryIcon size={14} />
+                    {t("change_screenshots_directory")}
+                  </Button>
+                  {hasCustomScreenshotsPath && (
+                    <Button
+                      className="settings-behavior__reset-screenshots-button"
+                      theme="outline"
+                      disabled={!canManageScreenshots}
+                      tooltip={t("reset_screenshots_directory")}
+                      aria-label={t("reset_screenshots_directory")}
+                      onClick={handleResetScreenshotsPath}
+                    >
+                      <HistoryIcon size={14} />
+                    </Button>
+                  )}
+                </>
+              }
+            />
+
+            <Button
+              className="settings-behavior__open-screenshots-button"
+              theme="outline"
+              disabled={!canManageScreenshots}
+              onClick={handleOpenScreenshotsPath}
+            >
+              <FileDirectoryIcon size={14} />
+              {t("open_screenshots_directory")}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="settings-context-panel__group">
         <h3>{t("library_appearance")}</h3>
@@ -338,29 +342,32 @@ export function SettingsContextContentGameplay() {
         />
       </div>
 
-      <div className="settings-context-panel__group">
-        <h3>{t("classics_appearance")}</h3>
+      {/* A phone runs no emulators, so it has no classics. */}
+      {!isMobile && (
+        <div className="settings-context-panel__group">
+          <h3>{t("classics_appearance")}</h3>
 
-        <CheckboxField
-          label={t("hide_classics_bookmark")}
-          checked={form.hideClassicsBookmark}
-          onChange={() =>
-            handleChange({
-              hideClassicsBookmark: !form.hideClassicsBookmark,
-            })
-          }
-        />
+          <CheckboxField
+            label={t("hide_classics_bookmark")}
+            checked={form.hideClassicsBookmark}
+            onChange={() =>
+              handleChange({
+                hideClassicsBookmark: !form.hideClassicsBookmark,
+              })
+            }
+          />
 
-        <CheckboxField
-          label={t("classics_use_hero_layout")}
-          checked={form.classicsUseHeroLayout}
-          onChange={() =>
-            handleChange({
-              classicsUseHeroLayout: !form.classicsUseHeroLayout,
-            })
-          }
-        />
-      </div>
+          <CheckboxField
+            label={t("classics_use_hero_layout")}
+            checked={form.classicsUseHeroLayout}
+            onChange={() =>
+              handleChange({
+                classicsUseHeroLayout: !form.classicsUseHeroLayout,
+              })
+            }
+          />
+        </div>
+      )}
       <ConfirmationModal
         visible={showWaylandSouvenirsWarning}
         title={t("wayland_souvenirs_warning_title")}

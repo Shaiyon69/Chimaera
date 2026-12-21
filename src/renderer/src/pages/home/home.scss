@@ -15,6 +15,11 @@
     flex-wrap: wrap;
   }
 
+  // A wrapper only so phones can scroll the chips on their own row.
+  &__chips {
+    display: contents;
+  }
+
   // Continue playing beside online friends; either one alone fills the row.
   &__activity {
     display: flex;
@@ -216,45 +221,58 @@
     background: #7fa7e0;
   }
 
+  &__heading {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  // Steam library's recent shelf: portrait covers, titles wrap instead of cutting off.
   &__recent {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    flex-direction: column;
     gap: 12px;
   }
 
+  &__recent-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
   &__recent-game {
-    display: flex;
-    align-items: center;
-    gap: 12px;
     min-width: 0;
-    padding: 8px;
-    border-radius: 16px;
-    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     color: var(--text);
     text-align: left;
     cursor: pointer;
-    transition: background-color 0.18s var(--ease);
+    border-radius: 14px;
 
-    &:hover {
-      background: var(--fill-hover);
+    &:hover .home__recent-art {
+      transform: translateY(-2px);
     }
 
     &:focus-visible {
       outline: 2px solid var(--accent);
-      outline-offset: 2px;
+      outline-offset: 4px;
     }
   }
 
   &__recent-art {
     position: relative;
-    width: 96px;
-    height: 56px;
-    flex-shrink: 0;
-    border-radius: 10px;
+    aspect-ratio: 2 / 3;
+    margin-bottom: 4px;
+    border-radius: 14px;
     overflow: hidden;
     background: var(--fill);
+    transition: transform 0.2s var(--ease);
 
-    img {
+    img,
+    .art-fallback {
       display: block;
       width: 100%;
       height: 100%;
@@ -262,25 +280,11 @@
     }
   }
 
-  &__recent-text {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  &__recent-name,
-  &__recent-time {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    @include globals.art-label;
-  }
-
   &__recent-name {
     font-size: 14px;
     font-weight: 600;
-    @include globals.art-title;
+    line-height: 18px;
+    overflow-wrap: anywhere;
   }
 
   &__recent-time {
@@ -456,15 +460,138 @@
       display: none;
     }
 
-    &__recent {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    &__recent-row {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    &__recent-game:nth-child(n + 4) {
+      display: none;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     &__round,
-    &__card {
+    &__card,
+    &__recent-art {
       transition: none;
     }
+  }
+}
+
+// Phone, like Steam's app: list chips scroll on one row, the tools sit on a row under them,
+// and the shelf is a swipeable row that peeks the next card.
+html.is-mobile .home {
+  .home__toolbar {
+    flex-wrap: nowrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .home__chips {
+    display: flex;
+    gap: 8px;
+    margin: 0 -12px;
+    padding: 0 12px;
+    overflow-x: auto;
+    // overflow-x alone makes the row scroll vertically too, so an upward swipe nudged it.
+    overflow-y: hidden;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+
+    > * {
+      flex-shrink: 0;
+      scroll-snap-align: start;
+    }
+  }
+
+  .home__chip {
+    height: 36px;
+    border-radius: 18px;
+  }
+
+  .home__tools {
+    margin-left: 0;
+    gap: 8px;
+  }
+
+  .home__round {
+    width: 40px;
+    height: 40px;
+  }
+
+  .home__link {
+    margin-left: auto;
+    height: 40px;
+    padding: 0 12px;
+  }
+
+  .home__cards {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 72%;
+    grid-template-columns: none;
+    gap: 12px;
+    margin: 0 -12px;
+    padding: 0 12px 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 12px;
+  }
+
+  // Every card fits in a swipe row; the narrow-window rule hides the tenth.
+  .home__card {
+    display: flex;
+    scroll-snap-align: start;
+  }
+
+  // Store rows stacked like Steam's app; one heading per list, tapped to browse it.
+  .home__row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .home__row-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text);
+    cursor: pointer;
+    align-self: flex-start;
+  }
+
+  .home__cards > button {
+    animation: none;
+  }
+
+  .home__row--featured .home__cards {
+    grid-auto-columns: 88%;
+  }
+
+  .home__row--featured .home__card-title {
+    font-size: 17px;
+  }
+
+  // Covers swipe sideways, about three on screen, the next one peeking.
+  .home__recent-row {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 30%;
+    gap: 12px;
+    margin: 0 -12px;
+    padding: 0 12px 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    scroll-padding: 0 12px;
+  }
+
+  .home__recent-game {
+    display: flex;
+    scroll-snap-align: start;
   }
 }

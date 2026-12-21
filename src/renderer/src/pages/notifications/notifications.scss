@@ -228,3 +228,42 @@
     font-weight: 500;
   }
 }
+
+// Phone: the filters scroll sideways in one row, and the list keeps clear of the dock.
+html.is-mobile .notifications {
+  min-height: 0;
+  padding: 4px 12px 16px;
+
+  &__header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  &__filter-tabs {
+    flex-wrap: nowrap;
+    margin: 0 -12px;
+    padding: 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  &__tab {
+    flex-shrink: 0;
+    min-height: 40px;
+    border-radius: 999px;
+  }
+
+  &__actions {
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  &__list {
+    gap: 18px;
+  }
+
+  &__group {
+    gap: 8px;
+  }
+}

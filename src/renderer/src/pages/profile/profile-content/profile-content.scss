@@ -18,6 +18,8 @@
 
   &__main {
     flex: 1;
+    // Without this a wide toolbar stretches the column past a phone screen.
+    min-width: 0;
   }
 
   &__right-content {

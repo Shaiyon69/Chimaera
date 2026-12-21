@@ -657,3 +657,10 @@ export const readStoredSouvenirGrouping = (): SouvenirGrouping => {
 export const getShopsForProfilePlatform = (
   platform: ProfilePlatformFilter
 ): string[] => getProfileLibraryFilter(platform).shops;
+
+/** The Android build: one phone-sized window, the nav dock as a bottom tab bar. */
+// Read from the Rust-injected globals: this module can load before the preload sets
+// window.electron, and Node tests import it with no window at all.
+export const isMobile =
+  (globalThis as { __CHIMAERA_PROCESS__?: { platform?: string } })
+    .__CHIMAERA_PROCESS__?.platform === "android";

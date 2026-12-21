@@ -40,7 +40,7 @@ export function LibraryMultiSelect({
   disabled = false,
   ariaLabel,
 }: Readonly<LibraryMultiSelectProps>) {
-  const [open, setOpen] = useCloseOnLibraryScroll();
+  const [open, setOpen, tapTrigger] = useCloseOnLibraryScroll();
 
   const handleSelect = (event: Event) => {
     if (!singleSelect) event.preventDefault();
@@ -72,7 +72,11 @@ export function LibraryMultiSelect({
       open={open}
       onOpenChange={setOpen}
     >
-      <DropdownMenuPrimitive.Trigger asChild disabled={disabled}>
+      <DropdownMenuPrimitive.Trigger
+        asChild
+        disabled={disabled}
+        {...tapTrigger}
+      >
         <button
           type="button"
           className="library-multi-select__trigger"

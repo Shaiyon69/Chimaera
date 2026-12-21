@@ -65,7 +65,7 @@ export function CollectionsFilter({
 }: Readonly<CollectionsFilterProps>) {
   const { t } = useTranslation(["library", "sidebar"]);
 
-  const [open, setOpen] = useCloseOnLibraryScroll();
+  const [open, setOpen, tapTrigger] = useCloseOnLibraryScroll();
 
   const selectedCollection = collections.find(
     (collection) => collection.id === selectedCollectionId
@@ -83,7 +83,7 @@ export function CollectionsFilter({
       open={open}
       onOpenChange={setOpen}
     >
-      <DropdownMenuPrimitive.Trigger asChild>
+      <DropdownMenuPrimitive.Trigger asChild {...tapTrigger}>
         <button
           type="button"
           className="collections-filter__trigger"

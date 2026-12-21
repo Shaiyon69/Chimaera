@@ -21,6 +21,7 @@ import {
   ShieldCheckIcon,
   InfoIcon,
   PeopleIcon,
+  ArrowLeftIcon,
 } from "@primer/octicons-react";
 
 import {
@@ -31,6 +32,7 @@ import {
 } from "@renderer/components";
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { logger } from "@renderer/logger";
+import { isMobile } from "@renderer/helpers";
 import {
   MESSAGE_PAGE_SIZE,
   deleteMessage,
@@ -154,11 +156,14 @@ interface ChatPanelProps {
   onRemoved: () => Promise<void>;
   /** Called when a message is sent or arrives, so the friends list can refresh its preview. */
   onActivity?: () => void;
+  /** Phone only: the chat fills the screen, so its header leads with a way back to the list. */
+  onBack?: () => void;
 }
 
 function UnlockForm({
   onUnlock,
-}: Readonly<{ onUnlock: (pin: string) => Promise<void> }>) {
+  inModal = false,
+}: Readonly<{ onUnlock: (pin: string) => Promise<void>; inModal?: boolean }>) {
   const { t } = useTranslation("messapp");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -179,8 +184,11 @@ function UnlockForm({
   };
 
   return (
-    <form className="friends__unlock" onSubmit={submit}>
-      <h3 className="friends__title">{t("unlock_title")}</h3>
+    <form
+      className={`friends__unlock ${inModal ? "friends__unlock--modal" : ""}`}
+      onSubmit={submit}
+    >
+      {!inModal && <h3 className="friends__title">{t("unlock_title")}</h3>}
       <p className="friends__hint">{t("unlock_description")}</p>
       <TextField
         type="password"
@@ -213,6 +221,7 @@ export function ChatPanel({
   onUnlock,
   onRemoved,
   onActivity,
+  onBack,
 }: Readonly<ChatPanelProps>) {
   const { t } = useTranslation("messapp");
   const { t: ts } = useTranslation("chat_security");
@@ -234,6 +243,25 @@ export function ChatPanel({
   const [typist, setTypist] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // Phone: no hover, so a tap picks the message whose time and actions show.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [thread, setThread] = useState<HTMLDivElement | null>(null);
+
+  // Phone: the header and composer float over the messages, which pad by their heights.
+  useEffect(() => {
+    if (!isMobile || !thread) return;
+    const header = thread.querySelector<HTMLElement>(
+      ":scope > .friends__header"
+    );
+    const dock = thread.querySelector<HTMLElement>(":scope > .friends__dock");
+    const observer = new ResizeObserver(() => {
+      thread.style.setProperty("--chat-top", `${header?.offsetHeight ?? 0}px`);
+      thread.style.setProperty("--chat-bottom", `${dock?.offsetHeight ?? 0}px`);
+    });
+    if (header) observer.observe(header);
+    if (dock) observer.observe(dock);
+    return () => observer.disconnect();
+  }, [thread]);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   // The new format takes over once both people have a device, and stays (spec decision 10):
   // a server that hides the friend's devices then locks the composer instead of downgrading.
@@ -850,7 +878,19 @@ export function ChatPanel({
       </div>
     );
   }
-  if (!e2ee && !keyring) return <UnlockForm onUnlock={onUnlock} />;
+  if (!e2ee && !keyring) {
+    if (!onBack) return <UnlockForm onUnlock={onUnlock} />;
+    // Phone: a PIN prompt over the chat list, not a full-screen chat that only asks for it.
+    // The marker lets friends.scss keep the list showing behind the modal.
+    return (
+      <>
+        <span className="friends__locked" hidden />
+        <Modal visible title={t("unlock_title")} onClose={onBack}>
+          <UnlockForm onUnlock={onUnlock} inModal />
+        </Modal>
+      </>
+    );
+  }
 
   // The old format seals in the renderer with the unlocked keyring.
   const sealText = async (text: string) => {
@@ -1278,6 +1318,16 @@ export function ChatPanel({
 
   const header = (
     <header className="friends__header">
+      {onBack && (
+        <button
+          type="button"
+          className="friends__back"
+          aria-label={t("back_to_chats")}
+          onClick={onBack}
+        >
+          <ArrowLeftIcon size={20} />
+        </button>
+      )}
       <span className="friends__avatar">
         <PersonAvatar
           profile={peer}
@@ -1436,6 +1486,7 @@ export function ChatPanel({
 
   return (
     <div
+      ref={setThread}
       className={`friends__thread ${dragging ? "friends__thread--dragging" : ""}`}
       onDragOver={(event) => {
         if (roomId && event.dataTransfer.types.includes("Files")) {
@@ -1548,10 +1599,27 @@ export function ChatPanel({
               const hasBubble = line.text !== "" || !images.length;
 
               return (
+                // The tap only stands in for hover on a phone; keyboard users reach the
+                // toolbar's buttons by Tab, which already shows it (:focus-within).
+                // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
                 <div
                   key={line.id}
                   id={`message-${line.id}`}
-                  className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""}`}
+                  className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""} ${selectedId === line.id ? "friends__message--selected" : ""}`}
+                  onClick={
+                    isMobile
+                      ? (event) => {
+                          // Taps on links, images and the toolbar do their own thing.
+                          const target = event.target as HTMLElement;
+                          if (target.closest("button, a, img, [role='menu']")) {
+                            return;
+                          }
+                          setSelectedId((id) =>
+                            id === line.id ? null : line.id
+                          );
+                        }
+                      : undefined
+                  }
                 >
                   {isGroup && !line.mine && startsGroup && (
                     <span className="friends__sender" aria-hidden="true">
@@ -1667,18 +1735,16 @@ export function ChatPanel({
                   ) : line.status === "sending" ? (
                     <span className="friends__time">{t("sending")}</span>
                   ) : (
-                    endsGroup && (
-                      <time
-                        className="friends__time"
-                        dateTime={line.createdAt}
-                        title={new Date(line.createdAt).toLocaleString()}
-                      >
-                        {new Date(line.createdAt).toLocaleTimeString([], {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </time>
-                    )
+                    <time
+                      className="friends__time"
+                      dateTime={line.createdAt}
+                      title={new Date(line.createdAt).toLocaleString()}
+                    >
+                      {new Date(line.createdAt).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </time>
                   )}
                 </div>
               );
@@ -1710,196 +1776,198 @@ export function ChatPanel({
         {showMembers && membersPanel}
       </div>
 
-      {/* Beside the composer it locks, not up in a long history. */}
-      {e2ee && peerState && !peerState.ready && (
-        <p className="friends__empty">
-          {ts("peer_not_ready", { name: shownName(keyPeer) })}
+      <div className="friends__dock">
+        {/* Beside the composer it locks, not up in a long history. */}
+        {e2ee && peerState && !peerState.ready && (
+          <p className="friends__empty">
+            {ts("peer_not_ready", { name: shownName(keyPeer) })}
+          </p>
+        )}
+        {/* Always rendered so the line appearing never shifts the composer. */}
+        <p className="friends__typing" role="status">
+          {typist ? t("typing", { name: nameOf(typist) }) : ""}
         </p>
-      )}
-      {/* Always rendered so the line appearing never shifts the composer. */}
-      <p className="friends__typing" role="status">
-        {typist ? t("typing", { name: nameOf(typist) }) : ""}
-      </p>
 
-      {!connected && (
-        <p className="friends__hint" role="status">
-          {t("reconnecting")}
-        </p>
-      )}
+        {!connected && (
+          <p className="friends__hint" role="status">
+            {t("reconnecting")}
+          </p>
+        )}
 
-      {error && (
-        <div className="friends__retry" role="alert">
-          <p className="friends__error">{error}</p>
-          {!roomId && (
+        {error && (
+          <div className="friends__retry" role="alert">
+            <p className="friends__error">{error}</p>
+            {!roomId && (
+              <Button
+                theme="outline"
+                onClick={() => setReloadKey((key) => key + 1)}
+              >
+                {t("retry")}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {unsending.length > 0 && (
+          <div className="friends__pending" role="status">
+            <span className="friends__name">{t("unsent")}</span>
+            <button
+              type="button"
+              className="friends__link"
+              onClick={() => endUnsend(unsending[unsending.length - 1])}
+            >
+              {t("undo")}
+            </button>
+          </div>
+        )}
+
+        {e2ee && peerState?.blocked && (
+          <KeyNotice
+            name={shownName(keyPeer)}
+            onCompare={() => setVerifying(true)}
+            onAccept={() => void acceptKey()}
+          />
+        )}
+
+        {composing && (
+          <div className="friends__composing">
+            {composing.mode === "edit" ? (
+              <PencilIcon size={14} />
+            ) : (
+              <ReplyIcon size={14} />
+            )}
+            <span className="friends__quote-name">
+              {composing.mode === "edit"
+                ? t("editing")
+                : t("replying_to", {
+                    name: nameOf(composing.line.sender),
+                  })}
+            </span>
+            <span className="friends__name">{snippet(composing.line)}</span>
+            <button
+              type="button"
+              className="friends__tool"
+              aria-label={t("cancel")}
+              onClick={stopComposing}
+            >
+              <XIcon size={14} />
+            </button>
+          </div>
+        )}
+
+        {pending && (
+          <div className="friends__pending">
+            {/* Shown clear: only the sender sees it, to check the pick before sending. */}
+            <img
+              src={pending.previewUrl}
+              alt=""
+              draggable={false}
+              className="friends__pending-image"
+            />
+            <span className="friends__name">{pending.image.name}</span>
             <Button
               theme="outline"
-              onClick={() => setReloadKey((key) => key + 1)}
+              aria-label={t("remove_image")}
+              disabled={sending}
+              onClick={clearPending}
             >
-              {t("retry")}
+              <XIcon size={16} />
             </Button>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
-      {unsending.length > 0 && (
-        <div className="friends__pending" role="status">
-          <span className="friends__name">{t("unsent")}</span>
-          <button
-            type="button"
-            className="friends__link"
-            onClick={() => endUnsend(unsending[unsending.length - 1])}
-          >
-            {t("undo")}
-          </button>
-        </div>
-      )}
-
-      {e2ee && peerState?.blocked && (
-        <KeyNotice
-          name={shownName(keyPeer)}
-          onCompare={() => setVerifying(true)}
-          onAccept={() => void acceptKey()}
-        />
-      )}
-
-      {composing && (
-        <div className="friends__composing">
-          {composing.mode === "edit" ? (
-            <PencilIcon size={14} />
-          ) : (
-            <ReplyIcon size={14} />
-          )}
-          <span className="friends__quote-name">
-            {composing.mode === "edit"
-              ? t("editing")
-              : t("replying_to", {
-                  name: nameOf(composing.line.sender),
-                })}
-          </span>
-          <span className="friends__name">{snippet(composing.line)}</span>
-          <button
-            type="button"
-            className="friends__tool"
-            aria-label={t("cancel")}
-            onClick={stopComposing}
-          >
-            <XIcon size={14} />
-          </button>
-        </div>
-      )}
-
-      {pending && (
-        <div className="friends__pending">
-          {/* Blurred like every chat image; the preview is never shown clear. */}
-          <img
-            src={pending.previewUrl}
-            alt=""
-            draggable={false}
-            className="friends__pending-image"
+        <form className="friends__composer" onSubmit={send}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            hidden
+            accept={IMAGE_TYPES.join(",")}
+            onChange={pickImage}
           />
-          <span className="friends__name">{pending.image.name}</span>
           <Button
             theme="outline"
-            aria-label={t("remove_image")}
-            disabled={sending}
-            onClick={clearPending}
+            aria-label={t("attach_image")}
+            disabled={
+              sending || !roomId || composerLocked || composing?.mode === "edit"
+            }
+            onClick={() => fileInputRef.current?.click()}
           >
-            <XIcon size={16} />
+            <ImageIcon size={16} />
           </Button>
-        </div>
-      )}
-
-      <form className="friends__composer" onSubmit={send}>
-        <input
-          ref={fileInputRef}
-          type="file"
-          hidden
-          accept={IMAGE_TYPES.join(",")}
-          onChange={pickImage}
-        />
-        <Button
-          theme="outline"
-          aria-label={t("attach_image")}
-          disabled={
-            sending || !roomId || composerLocked || composing?.mode === "edit"
-          }
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <ImageIcon size={16} />
-        </Button>
-        <textarea
-          ref={draftRef}
-          className="friends__input"
-          rows={1}
-          aria-label={t("message_placeholder")}
-          placeholder={t("message_placeholder")}
-          value={draft}
-          disabled={composerLocked}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            if (composing?.mode === "edit") return;
-            if (event.target.value.trim() && allowTypingRef.current()) {
-              sendTypingRef.current(userId);
-            }
-          }}
-          onPaste={(event) => {
-            const file = event.clipboardData.files[0];
-            if (roomId && file) {
-              event.preventDefault();
-              void attachFile(file);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && composing) {
-              event.preventDefault();
-              stopComposing();
-              return;
-            }
-            // Up in an empty composer edits your last text message.
-            if (event.key === "ArrowUp" && !draft && !composing) {
-              const last = visibleLines.findLast(
-                (l) => l.mine && !l.status && !l.system
-              );
-              if (last?.text && !last.attachments.length) {
-                event.preventDefault();
-                startEdit(last);
+          <textarea
+            ref={draftRef}
+            className="friends__input"
+            rows={1}
+            aria-label={t("message_placeholder")}
+            placeholder={t("message_placeholder")}
+            value={draft}
+            disabled={composerLocked}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              if (composing?.mode === "edit") return;
+              if (event.target.value.trim() && allowTypingRef.current()) {
+                sendTypingRef.current(userId);
               }
-              return;
+            }}
+            onPaste={(event) => {
+              const file = event.clipboardData.files[0];
+              if (roomId && file) {
+                event.preventDefault();
+                void attachFile(file);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && composing) {
+                event.preventDefault();
+                stopComposing();
+                return;
+              }
+              // Up in an empty composer edits your last text message.
+              if (event.key === "ArrowUp" && !draft && !composing) {
+                const last = visibleLines.findLast(
+                  (l) => l.mine && !l.status && !l.system
+                );
+                if (last?.text && !last.attachments.length) {
+                  event.preventDefault();
+                  startEdit(last);
+                }
+                return;
+              }
+              // Enter sends, Shift+Enter breaks the line; skip while an IME is composing.
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <Button
+            type="submit"
+            className={
+              composing?.mode === "edit" ? undefined : "friends__send-button"
             }
-            // Enter sends, Shift+Enter breaks the line; skip while an IME is composing.
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
+            aria-label={t(composing?.mode === "edit" ? "save" : "send")}
+            disabled={
+              !roomId ||
+              sending ||
+              composerLocked ||
+              (!draft.trim() &&
+                (composing?.mode === "edit"
+                  ? !composing.line.attachments.length
+                  : !pending))
             }
-          }}
-        />
-        <Button
-          type="submit"
-          className={
-            composing?.mode === "edit" ? undefined : "friends__send-button"
-          }
-          aria-label={t(composing?.mode === "edit" ? "save" : "send")}
-          disabled={
-            !roomId ||
-            sending ||
-            composerLocked ||
-            (!draft.trim() &&
-              (composing?.mode === "edit"
-                ? !composing.line.attachments.length
-                : !pending))
-          }
-        >
-          {composing?.mode === "edit" ? (
-            t("save")
-          ) : (
-            <PaperAirplaneIcon size={18} />
-          )}
-        </Button>
-      </form>
+          >
+            {composing?.mode === "edit" ? (
+              t("save")
+            ) : (
+              <PaperAirplaneIcon size={18} />
+            )}
+          </Button>
+        </form>
+      </div>
 
       <ConfirmationModal
         visible={confirming !== null}

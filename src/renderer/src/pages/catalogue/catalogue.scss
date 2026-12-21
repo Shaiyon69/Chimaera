@@ -29,6 +29,38 @@
     @include globals.surface(var(--glass-2), 14px);
   }
 
+  // Desktop: the chips wrap inline with the mode toggle, as before.
+  &__filters {
+    display: contents;
+  }
+
+  // Phone: mode toggle on top, then one row of filter chips that scrolls sideways.
+  html.is-mobile & {
+    &__filter-bar {
+      flex-direction: column;
+      align-items: stretch;
+      flex-wrap: nowrap;
+    }
+
+    &__filters {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      // overflow-x alone makes the row scroll vertically too.
+      overflow-y: hidden;
+      scrollbar-width: none;
+
+      > * {
+        flex-shrink: 0;
+      }
+    }
+
+    // No room on a phone; the count was the least useful thing in the bar.
+    &__result-count {
+      display: none;
+    }
+  }
+
   &__pills-row {
     display: flex;
     gap: 12px;
