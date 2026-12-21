@@ -37,6 +37,7 @@ import { NavigationAudioService, type FocusOverrides } from "./services";
 import { BigPictureI18nBridge, ensureBigPictureI18nResources } from "./i18n";
 
 import "./styles/globals.scss";
+import "./styles/price-tag.scss";
 
 export default function App() {
   ensureBigPictureI18nResources();

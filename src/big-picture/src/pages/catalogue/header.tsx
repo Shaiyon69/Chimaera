@@ -25,7 +25,7 @@ import {
   getCatalogueActiveFilterChipFocusId,
 } from "./navigation";
 import {
-  CATALOGUE_SORT_OPTIONS,
+  getCatalogueSortOptions,
   type CatalogueSortValue,
   type CatalogueData,
   type CatalogueMode,
@@ -207,11 +207,12 @@ export function CatalogueHeader({
   const [filterMeasurements, setFilterMeasurements] = useState(
     EMPTY_FILTER_MEASUREMENTS
   );
+  const sortOptions = getCatalogueSortOptions(mode);
   const selectedSortOption =
-    CATALOGUE_SORT_OPTIONS.find(
+    sortOptions.find(
       (option) =>
         option.sortBy === values.sortBy && option.sortOrder === values.sortOrder
-    ) ?? CATALOGUE_SORT_OPTIONS[0];
+    ) ?? sortOptions[0];
 
   const activeFilters = useMemo<FilterItem[]>(
     () => [
@@ -499,6 +500,15 @@ export function CatalogueHeader({
 
       updateSearchParams({
         mode: nextMode,
+        // Steam and the classics catalogue do not offer the same sorts or names.
+        sortBy: undefined,
+        sortOrder: undefined,
+        platforms: [],
+        genres: [],
+        tags: [],
+        publishers: [],
+        developers: [],
+        downloadSourceFingerprints: [],
       });
     },
     [mode, updateSearchParams]
@@ -506,8 +516,7 @@ export function CatalogueHeader({
 
   const handleSortChange = (value: CatalogueSortValue) => {
     const sortOption =
-      CATALOGUE_SORT_OPTIONS.find((option) => option.value === value) ??
-      CATALOGUE_SORT_OPTIONS[0];
+      sortOptions.find((option) => option.value === value) ?? sortOptions[0];
 
     updateSearchParams({
       sortBy: sortOption.sortBy,
@@ -689,7 +698,7 @@ export function CatalogueHeader({
               navigationOverridesById[CATALOGUE_SORT_SELECT_ID]
             }
             value={selectedSortOption.value}
-            options={CATALOGUE_SORT_OPTIONS.map(({ value, label }) => ({
+            options={sortOptions.map(({ value, label }) => ({
               value,
               label,
             }))}

@@ -6,12 +6,15 @@ import { FocusItem, SourceAnchor, Typography } from "../../components";
 import { getBigPictureGameDetailsPath } from "../../helpers";
 import type { FocusOverrides } from "../../services";
 import { getCatalogueCardFocusId } from "./navigation";
+import { OwnedTag, PriceTag } from "@renderer/components/price-tag/price-tag";
+import { useGamePrice } from "@renderer/hooks/use-game-prices";
 
 type DownloadSourceSize = "small" | "medium" | "large";
 
 export interface CatalogueCardProps {
   game: CatalogueSearchResult;
   navigationOverrides?: FocusOverrides;
+  owned?: boolean;
 }
 
 interface CatalogueCardShellProps extends CatalogueCardProps {
@@ -28,6 +31,7 @@ interface CatalogueCardShellProps extends CatalogueCardProps {
 export function CatalogueCardShell({
   game,
   navigationOverrides,
+  owned,
   className,
   imageClassName,
   bodyClassName,
@@ -38,6 +42,7 @@ export function CatalogueCardShell({
   renderEmptyDownloadSources = false,
 }: Readonly<CatalogueCardShellProps>) {
   const navigate = useNavigate();
+  const price = useGamePrice(game.shop === "steam" ? game.objectId : null);
 
   const uniqueDownloadSources = useMemo(() => {
     return Array.from(new Set(game.downloadSources));
@@ -78,13 +83,14 @@ export function CatalogueCardShell({
 
         <div className={cn("catalogue-card__body", bodyClassName)}>
           <div className="catalogue-card__content">
-            <div className="catalogue-card__content__title">
+            <div className="catalogue-card__content__title owned-row">
               <Typography
                 variant="label"
                 className="catalogue-card__content__title-text"
               >
                 {game.title}
               </Typography>
+              {owned && <OwnedTag bigPicture />}
             </div>
 
             <div className="catalogue-card__content__genres">
@@ -95,6 +101,8 @@ export function CatalogueCardShell({
                 {game.genres.slice(0, 3).join(", ")}
               </Typography>
             </div>
+
+            <PriceTag entry={price} owned={owned} bigPicture />
           </div>
 
           {uniqueDownloadSources.length > 0 || renderEmptyDownloadSources ? (

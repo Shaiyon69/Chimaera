@@ -1,5 +1,6 @@
 import {
   ArchiveIcon,
+  BookmarkSimpleIcon,
   DownloadSimpleIcon,
   FileIcon,
   GearIcon,
@@ -9,7 +10,12 @@ import {
   PlusCircleIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
-import type { LibraryGame, ShopDetailsWithAssets } from "@types";
+import type {
+  GamePriceEntry,
+  LibraryGame,
+  ShopDetailsWithAssets,
+} from "@types";
+import { OwnedTag, PriceTag } from "@renderer/components/price-tag/price-tag";
 import type { GamePageDownloadStep } from "@renderer/hooks/use-finished-download-step";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -37,6 +43,7 @@ import {
   GAME_HERO_OPEN_SETTINGS_ID,
   GAME_HERO_PRIMARY_ACTION_ID,
   GAME_HERO_TOGGLE_FAVORITE_ID,
+  GAME_HERO_TOGGLE_WISHLIST_ID,
 } from "../navigation";
 import { useHeroBackgroundLayers } from "../../library/hero/use-hero-background-layers";
 import cn from "classnames";
@@ -47,6 +54,9 @@ export interface HeroProps {
   isGameRunning: boolean;
   isFavorite: boolean;
   toggleFavorite: () => void;
+  price?: GamePriceEntry;
+  /** Steam games outside the library get a wishlist toggle after Download. */
+  wishlist?: { active: boolean; onToggle: () => void };
   onPlay: () => void;
   onDownload: () => void;
   installStep?: GamePageDownloadStep | null;
@@ -90,6 +100,8 @@ export function Hero({
   isGameRunning,
   isFavorite,
   toggleFavorite,
+  price,
+  wishlist,
   onPlay,
   onDownload,
   installStep = null,
@@ -145,6 +157,7 @@ export function Hero({
     canAddToLibrary;
   const shouldShowCatalogActions = !game && canAddToLibrary;
   const shouldShowFavoriteButton = Boolean(game);
+  const showWishlist = Boolean(wishlist) && !game && canAddToLibrary;
   const lastActionRightTarget = useMemo<FocusOverrideTarget>(
     () => sidebarEntryTarget ?? { type: "block" },
     [sidebarEntryTarget]
@@ -260,7 +273,9 @@ export function Hero({
               type: "item",
               itemId: GAME_HERO_OPEN_SETTINGS_ID,
             }
-          : lastActionRightTarget,
+          : showWishlist
+            ? { type: "item", itemId: GAME_HERO_TOGGLE_WISHLIST_ID }
+            : lastActionRightTarget,
         down: heroDownNavigationTarget,
       };
       const settingsLeftTargetId = getSettingsLeftTargetId(
@@ -409,6 +424,7 @@ export function Hero({
       };
     }, [
       canAddToLibrary,
+      showWishlist,
       dominantColor,
       game,
       hasPrimaryAction,
@@ -457,21 +473,32 @@ export function Hero({
       })}
 
       <div className="game-page__hero-overlay">
-        {preferredAssets.logoSrc ? (
-          <img
-            src={preferredAssets.logoSrc}
-            alt={preferredAssets.title}
-            className="game-page__hero-logo"
-          />
-        ) : (
-          <h1 className="game-page__hero-title">{preferredAssets.title}</h1>
-        )}
+        <div className="game-page__hero-name owned-row">
+          {preferredAssets.logoSrc ? (
+            <img
+              src={preferredAssets.logoSrc}
+              alt={preferredAssets.title}
+              className="game-page__hero-logo"
+            />
+          ) : (
+            <h1 className="game-page__hero-title">{preferredAssets.title}</h1>
+          )}
+          {game?.hasActiveSteamImport && <OwnedTag bigPicture />}
+        </div>
 
         <Typography
           className="game-page__hero-description"
           dangerouslySetInnerHTML={{
             __html: shopDetails.short_description || "",
           }}
+        />
+
+        <PriceTag
+          entry={price}
+          owned={game?.hasActiveSteamImport === true}
+          showSaleEnd
+          bigPicture
+          className="game-page__hero-price"
         />
 
         <HorizontalFocusGroup
@@ -488,6 +515,31 @@ export function Hero({
           )}
 
           {settingsButton}
+
+          {showWishlist && wishlist && (
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label={
+                wishlist.active
+                  ? t("price_remove_from_wishlist", { ns: "big_picture" })
+                  : t("price_add_to_wishlist", { ns: "big_picture" })
+              }
+              aria-pressed={wishlist.active}
+              onClick={wishlist.onToggle}
+              focusId={GAME_HERO_TOGGLE_WISHLIST_ID}
+              focusNavigationOverrides={{
+                left: { type: "item", itemId: GAME_HERO_DOWNLOAD_OPTIONS_ID },
+                right: lastActionRightTarget,
+                down: heroDownNavigationTarget,
+              }}
+            >
+              <BookmarkSimpleIcon
+                size={24}
+                weight={wishlist.active ? "fill" : "regular"}
+              />
+            </Button>
+          )}
 
           {shouldShowFavoriteButton && (
             <Button

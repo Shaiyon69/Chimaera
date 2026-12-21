@@ -10,6 +10,8 @@ import type {
   CatalogueMode,
   SearchGamesResponseData,
 } from "./use-catalogue-data";
+import { useOwnedSteamIds } from "@renderer/hooks/use-store-rows";
+import { useLibrary } from "../../hooks";
 import { CatalogueCard } from "./card";
 import { CatalogueSkeletonCard } from "./skeleton-card";
 import { useCatalogueGridNavigation } from "./use-catalogue-grid-navigation";
@@ -82,6 +84,9 @@ export function CatalogueGrid({
     search.isLoadingMore,
   ]);
 
+  const { library } = useLibrary();
+  const owned = useOwnedSteamIds(library);
+
   return (
     <GridFocusGroup
       regionId={CATALOGUE_GRID_REGION_ID}
@@ -102,6 +107,7 @@ export function CatalogueGrid({
         <CatalogueCard
           key={item.id}
           game={item}
+          owned={item.shop === "steam" && owned.has(item.objectId)}
           navigationOverrides={
             navigationOverridesByItemId[getCatalogueCardFocusId(item.id)]
           }

@@ -5,7 +5,6 @@ export * from "./bumper-badge";
 export * from "./controller-button-glyph";
 export * from "./button";
 export * from "./checkbox";
-export * from "./challenge-game-card";
 export * from "./chip";
 export * from "./divider";
 export * from "./game-card";

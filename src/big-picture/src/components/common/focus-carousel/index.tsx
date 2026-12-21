@@ -1,4 +1,5 @@
-import type { ShopAssets } from "@types";
+import type { GamePriceEntry, ShopAssets } from "@types";
+import { PriceTag } from "@renderer/components/price-tag/price-tag";
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import useEmblaCarousel from "embla-carousel-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -50,6 +51,9 @@ interface FocusCarouselGame extends ShopAssets {
   playTimeInMilliseconds?: number | null;
   achievementCount?: number | null;
   unlockedAchievementCount?: number | null;
+  /** Shown in place of the download sources count on horizontal store cards. */
+  priceEntry?: GamePriceEntry;
+  owned?: boolean;
 }
 
 interface FocusCarouselProps {
@@ -568,6 +572,12 @@ function FocusCarouselCard({
         coverImageUrl={getGameLandscapeImageSource(game)}
         gameTitle={game.title}
         downloadSourceCount={game.downloadSources.length}
+        owned={game.owned}
+        subtitle={
+          game.priceEntry ? (
+            <PriceTag entry={game.priceEntry} owned={game.owned} bigPicture />
+          ) : undefined
+        }
         onClick={onClick}
         onContextMenu={onContextMenu}
       />

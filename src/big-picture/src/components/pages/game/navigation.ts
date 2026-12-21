@@ -43,3 +43,4 @@ export function getGameCommentVoteItemId(
 ) {
   return `game-comment-${reviewId}-${voteType}`;
 }
+export const GAME_HERO_TOGGLE_WISHLIST_ID = "game-hero-toggle-wishlist";

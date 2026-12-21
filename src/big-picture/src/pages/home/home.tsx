@@ -1,32 +1,25 @@
-import type { LibraryGame, ShopAssets } from "@types";
+import type {
+  GamePriceEntry,
+  LibraryGame,
+  ShopAssets,
+  TrendingGame,
+} from "@types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MouseEventHandler } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { logger } from "@renderer/logger";
 
 import { HomePageHero } from "./hero";
-import { useFeaturedGame } from "./hero/use-featured-game";
-import { type HomeChallengeGame } from "./home-data";
-import { useHotGames } from "./use-hot-games";
-import { useHomeChallengeGridNavigation } from "./use-home-challenge-grid-navigation";
-import { useHardPlatinums } from "./use-hard-platinums";
-import { useWeeklyGames } from "./use-weekly-games";
 import {
-  getHomeChallengeGameItemId,
-  getHomeTrendingGameItemId,
-  getHomeWeeklyGameItemId,
-  HOME_HARD_PLATINUMS_GRID_REGION_ID,
+  getHomeStoreGameItemId,
+  getHomeStoreRowRegionId,
   HOME_HERO_ACTIONS_REGION_ID,
   HOME_PAGE_REGION_ID,
-  HOME_TRENDING_GAMES_CAROUSEL_REGION_ID,
-  HOME_WEEKLY_GAMES_CAROUSEL_REGION_ID,
 } from "./navigation";
 import {
   buildLibraryToastOptions,
   getBigPictureGameAchievementsPath,
   getBigPictureGameDetailsPath,
-  getGameLandscapeImageSource,
   getItemFocusTarget,
 } from "../../helpers";
 import {
@@ -34,11 +27,8 @@ import {
   BIG_PICTURE_SIDEBAR_ITEM_IDS,
 } from "../../layout";
 import {
-  ChallengeGameCard,
   ContextMenu,
   FocusCarousel,
-  FocusItem,
-  GridFocusGroup,
   VerticalFocusGroup,
 } from "../../components";
 import { ConfirmationModal, DownloadGameModal } from "../../components/modals";
@@ -59,9 +49,62 @@ import {
 } from "../../hooks";
 import type { FocusOverrideTarget, FocusOverrides } from "../../services";
 
+import {
+  STORE_ROW_KEYS,
+  useOwnedSteamIds,
+  useStoreRows,
+  type StoreRowKey,
+} from "@renderer/hooks/use-store-rows";
+
 import "./page.scss";
 
-const HOME_SECTION_ORDER = ["hero", "weekly", "trending", "challenge"] as const;
+const STORE_ROW_TITLES: Record<StoreRowKey, string> = {
+  specials: "price_specials",
+  topSellers: "price_top_sellers",
+  newReleases: "price_new_releases",
+  comingSoon: "price_coming_soon",
+  wishlistOnSale: "price_wishlist_on_sale",
+};
+
+type StoreItem = Pick<ShopAssets, "shop" | "objectId">;
+
+const storeItemIdGetters = Object.fromEntries(
+  STORE_ROW_KEYS.map((row) => [
+    row,
+    (game: StoreItem) => getHomeStoreGameItemId(row, game),
+  ])
+) as Record<StoreRowKey, (game: StoreItem) => string>;
+
+const toStoreGame = (entry: GamePriceEntry, owned: boolean) => ({
+  objectId: entry.objectId,
+  shop: "steam" as const,
+  title: entry.title ?? "",
+  iconUrl: null,
+  libraryHeroImageUrl: null,
+  libraryImageUrl: entry.headerImage ?? null,
+  logoImageUrl: null,
+  logoPosition: null,
+  coverImageUrl: null,
+  downloadSources: [],
+  priceEntry: entry,
+  owned,
+});
+
+/** The hero is the best seller that has wide art. */
+const toFeaturedGame = (entries: GamePriceEntry[]): TrendingGame | null => {
+  const entry = entries.find(({ title, heroImage }) => title && heroImage);
+
+  if (!entry) return null;
+
+  return {
+    ...toStoreGame(entry, false),
+    libraryHeroImageUrl: entry.heroImage ?? null,
+    description: entry.description ?? null,
+    uri: "",
+  };
+};
+
+const HOME_SECTION_ORDER = ["hero", ...STORE_ROW_KEYS] as const;
 
 type HomeSectionId = (typeof HOME_SECTION_ORDER)[number];
 type DownloadModalGame = Pick<
@@ -339,41 +382,44 @@ export default function Home() {
     toggleFavorite,
   ]);
 
-  const { featuredGame } = useFeaturedGame();
-  const hardPlatinums = useHardPlatinums();
-  const hotGames = useHotGames();
-  const weeklyGames = useWeeklyGames();
+  const storeRows = useStoreRows();
+  const featuredGame = useMemo(
+    () => toFeaturedGame(storeRows.topSellers),
+    [storeRows.topSellers]
+  );
+  const ownedSteamIds = useOwnedSteamIds(library);
+  // Stable lists: the carousel realigns whenever its games change identity.
+  const storeGames = useMemo(
+    () =>
+      STORE_ROW_KEYS.map((row) => ({
+        row,
+        games: storeRows[row].map((entry) =>
+          toStoreGame(entry, ownedSteamIds.has(entry.objectId))
+        ),
+      })),
+    [ownedSteamIds, storeRows]
+  );
 
   useEffect(() => {
     void updateLibrary();
   }, [updateLibrary]);
 
   const hasHero = featuredGame != null;
-  const hasWeekly = weeklyGames.length > 0;
-  const hasTrending = hotGames.length > 0;
-  const hasChallenge = hardPlatinums.length > 0;
 
   const homeSectionRegionIdById: Record<
     Exclude<HomeSectionId, "hero">,
     string
   > = {
-    weekly: HOME_WEEKLY_GAMES_CAROUSEL_REGION_ID,
-    trending: HOME_TRENDING_GAMES_CAROUSEL_REGION_ID,
-    challenge: HOME_HARD_PLATINUMS_GRID_REGION_ID,
+    specials: getHomeStoreRowRegionId("specials"),
+    topSellers: getHomeStoreRowRegionId("topSellers"),
+    newReleases: getHomeStoreRowRegionId("newReleases"),
+    comingSoon: getHomeStoreRowRegionId("comingSoon"),
+    wishlistOnSale: getHomeStoreRowRegionId("wishlistOnSale"),
   };
 
-  const availableSections = HOME_SECTION_ORDER.filter((sectionId) => {
-    switch (sectionId) {
-      case "hero":
-        return hasHero;
-      case "weekly":
-        return hasWeekly;
-      case "trending":
-        return hasTrending;
-      case "challenge":
-        return hasChallenge;
-    }
-  });
+  const availableSections = HOME_SECTION_ORDER.filter((sectionId) =>
+    sectionId === "hero" ? hasHero : storeRows[sectionId].length > 0
+  );
 
   const getRegionTarget = (
     sectionId: Exclude<HomeSectionId, "hero"> | undefined,
@@ -437,10 +483,10 @@ export default function Home() {
     entryDirection: "down",
   };
 
-  const getWeeklyGameNavigationOverrides = (
-    _game: (typeof weeklyGames)[number],
+  const getStoreRowNavigationOverrides = (
+    row: StoreRowKey,
     index: number,
-    games: typeof weeklyGames
+    games: unknown[]
   ): FocusOverrides => ({
     ...(index === 0
       ? {
@@ -455,49 +501,14 @@ export default function Home() {
         }
       : {}),
     up: {
-      type: "region",
-      regionId: HOME_HERO_ACTIONS_REGION_ID,
-      entryDirection: "right",
+      ...getPreviousRegionAbove(row),
     },
-    ...(getNextRegionBelow("weekly")
+    ...(getNextRegionBelow(row)
       ? {
-          down: getNextRegionBelow("weekly"),
+          down: getNextRegionBelow(row),
         }
       : {}),
   });
-
-  const getHotGameNavigationOverrides = (
-    _game: (typeof hotGames)[number],
-    index: number,
-    games: typeof hotGames
-  ): FocusOverrides => ({
-    ...(index === 0
-      ? {
-          left: getItemFocusTarget(BIG_PICTURE_SIDEBAR_ITEM_IDS.home),
-        }
-      : {}),
-    ...(index === games.length - 1
-      ? {
-          right: {
-            type: "block",
-          },
-        }
-      : {}),
-    up: {
-      ...getPreviousRegionAbove("trending"),
-    },
-    ...(getNextRegionBelow("trending")
-      ? {
-          down: getNextRegionBelow("trending"),
-        }
-      : {}),
-  });
-
-  const challengeGridUpRegionId = getPreviousRegionAbove("challenge").regionId;
-  const challengeNavigationOverridesByItemId = useHomeChallengeGridNavigation(
-    hardPlatinums,
-    challengeGridUpRegionId
-  );
 
   return (
     <VerticalFocusGroup regionId={HOME_PAGE_REGION_ID} asChild>
@@ -507,108 +518,24 @@ export default function Home() {
           downNavigationTarget={heroDownNavigationTarget}
           upNavigationTarget={heroUpNavigationTarget}
         />
-        <FocusCarousel
-          title="Popular"
-          cardVariant="vertical"
-          games={weeklyGames}
-          regionId={HOME_WEEKLY_GAMES_CAROUSEL_REGION_ID}
-          getItemId={getHomeWeeklyGameItemId}
-          getItemNavigationOverrides={getWeeklyGameNavigationOverrides}
-          onCarouselItemOpenContextMenu={openCatalogMenu}
-          onItemActivate={(game) => {
-            navigate(getBigPictureGameDetailsPath(game));
-          }}
-          showRightFade
-        />
-        <FocusCarousel
-          title="Trending Right Now"
-          cardVariant="horizontal"
-          games={hotGames}
-          regionId={HOME_TRENDING_GAMES_CAROUSEL_REGION_ID}
-          getItemId={getHomeTrendingGameItemId}
-          getItemNavigationOverrides={getHotGameNavigationOverrides}
-          onCarouselItemOpenContextMenu={openCatalogMenu}
-          onItemActivate={(game) => {
-            navigate(getBigPictureGameDetailsPath(game));
-          }}
-          showRightFade
-        />
-        {hardPlatinums.length > 0 ? (
-          <section className="home-page__challenge-section">
-            <h2 className="home-page__challenge-title">
-              Challenge yourself: Hard platinums
-            </h2>
-            <GridFocusGroup
-              className="home-page__challenge-grid"
-              regionId={HOME_HARD_PLATINUMS_GRID_REGION_ID}
-            >
-              {hardPlatinums.map((game: HomeChallengeGame) => {
-                const itemId = getHomeChallengeGameItemId(game);
-
-                const openChallengeContextMenuSecondary = () => {
-                  const element = document.getElementById(itemId);
-                  const rect = element?.getBoundingClientRect();
-
-                  if (!rect) return;
-
-                  openCatalogMenu(
-                    game,
-                    {
-                      x: rect.left + rect.width / 2,
-                      y: rect.top + rect.height / 2,
-                    },
-                    itemId
-                  );
-                };
-
-                const openChallengePointerMenu: MouseEventHandler<
-                  HTMLElement
-                > = (event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-
-                  openCatalogMenu(
-                    game,
-                    { x: event.clientX, y: event.clientY },
-                    itemId
-                  );
-                };
-
-                return (
-                  <FocusItem
-                    key={itemId}
-                    actions={{
-                      primary: () => {
-                        navigate(getBigPictureGameDetailsPath(game));
-                      },
-                      press: {
-                        y: () => {
-                          openChallengeContextMenuSecondary();
-                        },
-                      },
-                    }}
-                    navigationOverrides={
-                      challengeNavigationOverridesByItemId[itemId]
-                    }
-                    id={itemId}
-                  >
-                    <ChallengeGameCard
-                      coverImageUrl={getGameLandscapeImageSource(game)}
-                      downloadSources={game.downloadSources}
-                      gameTitle={game.title}
-                      genres={game.genres}
-                      onClick={() => {
-                        navigate(getBigPictureGameDetailsPath(game));
-                      }}
-                      onContextMenu={openChallengePointerMenu}
-                    />
-                  </FocusItem>
-                );
-              })}
-            </GridFocusGroup>
-          </section>
-        ) : null}
-
+        {storeGames.map(({ row, games }) => (
+          <FocusCarousel
+            key={row}
+            title={t(STORE_ROW_TITLES[row])}
+            cardVariant="horizontal"
+            games={games}
+            regionId={getHomeStoreRowRegionId(row)}
+            getItemId={storeItemIdGetters[row]}
+            getItemNavigationOverrides={(_game, index, rowGames) =>
+              getStoreRowNavigationOverrides(row, index, rowGames)
+            }
+            onCarouselItemOpenContextMenu={openCatalogMenu}
+            onItemActivate={(game) => {
+              navigate(getBigPictureGameDetailsPath(game));
+            }}
+            showRightFade
+          />
+        ))}
         <ContextMenu
           ariaLabel="Game context menu"
           items={menuItems}

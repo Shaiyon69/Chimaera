@@ -449,10 +449,17 @@ const CatalogueFiltersModalList = forwardRef<
     return () => resizeObserver.disconnect();
   }, []);
 
+  // Steam's search takes one developer and one publisher.
+  const isSinglePick =
+    values.mode !== "classics" &&
+    (name === FilterType.Developers || name === FilterType.Publishers);
+
   const handleChange = (value: string | number, checked: boolean) => {
+    const kept = isSinglePick ? [] : selected;
+
     updateSearchParams({
       [name]: checked
-        ? [...selected, value]
+        ? [...kept, value]
         : selected.filter((item) => item !== value),
     });
   };

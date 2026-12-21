@@ -483,7 +483,6 @@
     "Main Story": "Main Story",
     "Main + Sides": "Main + Sides",
     "Completionist": "Completionist",
-    "Cloud": "Cloud",
     "This user is required to have Cloud in order to display achievements in his profile.": "This user is required to have Cloud in order to display achievements in his profile.",
     "You need Cloud in order to display achievements in your own profile.": "You need Cloud in order to display achievements in your own profile.",
     "Chimaera could not identify an emulator for this platform.": "Chimaera could not identify an emulator for this platform.",
@@ -820,6 +819,19 @@
     "additional_options_description": "Configure per-game overrides for GameMode and MangoHud",
     "never_played": "Never played",
     "compact_hours": "{{count}}h",
-    "compact_minutes": "{{count}}min"
+    "compact_minutes": "{{count}}min",
+    "price_free": "Free",
+    "price_owned": "Owned",
+    "price_not_for_sale": "Not for sale",
+    "price_discount": "{{percent}}%",
+    "price_was": "Was {{price}}",
+    "price_sale_ends": "Until {{date}}",
+    "price_specials": "Specials",
+    "price_add_to_wishlist": "Add to wishlist",
+    "price_remove_from_wishlist": "Remove from wishlist",
+    "price_top_sellers": "Top sellers",
+    "price_new_releases": "New releases",
+    "price_coming_soon": "Coming soon",
+    "price_wishlist_on_sale": "Wishlist on sale"
   }
 }

@@ -1,3 +1,6 @@
+import { useGamePrice } from "@renderer/hooks/use-game-prices";
+import { useWishlist } from "@renderer/hooks/use-wishlist";
+import { logger } from "@renderer/logger";
 import { StarIcon } from "@phosphor-icons/react";
 import {
   formatNumber,
@@ -498,6 +501,10 @@ export default function Game() {
   const { t } = useTranslation("big_picture");
   const { showErrorToast, showSuccessToast } = useBigPictureToast();
   const { shop, objectId } = useParams<{ shop: GameShop; objectId: string }>();
+  const steamPrice = useGamePrice(shop === "steam" ? objectId : null);
+  const wishlistStore = useWishlist();
+  const wishlisted =
+    shop === "steam" && Boolean(objectId) && wishlistStore.has(shop, objectId!);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -1498,6 +1505,20 @@ export default function Game() {
           isGameRunning={isGameRunning}
           isFavorite={game?.favorite ?? false}
           toggleFavorite={toggleFavorite}
+          price={steamPrice}
+          wishlist={
+            shop === "steam" && objectId
+              ? {
+                  active: wishlisted,
+                  onToggle: () =>
+                    void wishlistStore
+                      .toggle(shop, objectId, shopDetails.name)
+                      .catch((error) =>
+                        logger.error("Failed to update the wishlist", error)
+                      ),
+                }
+              : undefined
+          }
           onPlay={handlePlayGame}
           onDownload={handleOpenDownloadModal}
           installStep={installStep}

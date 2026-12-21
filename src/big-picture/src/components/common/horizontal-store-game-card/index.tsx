@@ -1,13 +1,17 @@
 import "./styles.scss";
 
 import cn from "classnames";
-import type { MouseEventHandler } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { OwnedTag } from "@renderer/components/price-tag/price-tag";
 
 export interface HorizontalStoreGameCardProps {
   coverImageUrl?: string | null;
   gameTitle: string;
   downloadSourceCount: number;
+  /** Replaces the download sources line, e.g. with a price. */
+  subtitle?: ReactNode;
+  owned?: boolean;
   forceHovered?: boolean;
   className?: string;
   onClick?: () => void;
@@ -19,6 +23,8 @@ export function HorizontalStoreGameCard({
   coverImageUrl,
   gameTitle,
   downloadSourceCount,
+  subtitle,
+  owned = false,
   forceHovered = false,
   className,
   onClick,
@@ -50,13 +56,17 @@ export function HorizontalStoreGameCard({
       </div>
 
       <div className="horizontal-store-game-card__body">
-        <TitleTag className="horizontal-store-game-card__title">
-          {gameTitle}
-        </TitleTag>
+        <div className="owned-row">
+          <TitleTag className="horizontal-store-game-card__title">
+            {gameTitle}
+          </TitleTag>
+          {owned && <OwnedTag bigPicture />}
+        </div>
         <p className="horizontal-store-game-card__subtitle">
-          {t("download_sources_count", {
-            count: Math.max(0, downloadSourceCount),
-          })}
+          {subtitle ??
+            t("download_sources_count", {
+              count: Math.max(0, downloadSourceCount),
+            })}
         </p>
       </div>
     </>

@@ -671,6 +671,16 @@
     background: linear-gradient(180deg, #101010 0%, #0a0a0a 100%);
   }
 
+  // Full width, so the title and logo keep their 50% cap.
+  &__hero-name {
+    width: 100%;
+
+    .owned-tag {
+      margin-left: 0;
+      font-size: 16px;
+    }
+  }
+
   &__hero-title {
     font-size: 48px;
     font-weight: 700;
@@ -1492,4 +1502,8 @@
     color: rgba(255, 255, 255, 0.5);
     font-size: 12px;
   }
+}
+
+.price-tag.game-page__hero-price {
+  font-size: 18px;
 }

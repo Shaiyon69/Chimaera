@@ -4,11 +4,13 @@ import { CatalogueCardShell, type CatalogueCardProps } from "./card-shell";
 export function CatalogueStandardCard({
   game,
   navigationOverrides,
+  owned,
 }: Readonly<CatalogueCardProps>) {
   return (
     <CatalogueCardShell
       game={game}
       navigationOverrides={navigationOverrides}
+      owned={owned}
       imageContent={
         game.libraryImageUrl ? (
           <img

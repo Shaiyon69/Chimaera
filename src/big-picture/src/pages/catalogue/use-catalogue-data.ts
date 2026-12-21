@@ -15,6 +15,9 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 
+// Typing waits for a pause; a filter pick only waits for state to settle.
+const TYPING_DELAY_MS = 200;
+const FILTER_DELAY_MS = 30;
 const DEFAULT_PAGE_SIZE = 20;
 const WIDE_PAGE_SIZE = 30;
 const WIDE_GRID_MEDIA_QUERY = "(min-width: 1440px)";
@@ -90,7 +93,7 @@ export interface SearchGamesFormValues {
   [FilterType.DownloadSourceFingerprints]?: string[];
 }
 
-export const CATALOGUE_SORT_OPTIONS = [
+const CLASSICS_SORT_OPTIONS = [
   {
     value: "popularity:desc",
     label: "Popularity",
@@ -140,10 +143,51 @@ export const CATALOGUE_SORT_OPTIONS = [
   sortOrder: CatalogueSearchPayload["sortOrder"];
 }>;
 
-export type CatalogueSortValue =
-  (typeof CATALOGUE_SORT_OPTIONS)[number]["value"];
+// Steam sorts each of these one way only.
+const STEAM_SORT_OPTIONS = [
+  {
+    value: "popularity:desc",
+    label: "Popularity",
+    sortBy: "popularity",
+    sortOrder: "desc",
+  },
+  {
+    value: "releaseDate:desc",
+    label: "Newest releases",
+    sortBy: "releaseDate",
+    sortOrder: "desc",
+  },
+  {
+    value: "alphabetical:asc",
+    label: "Title (A-Z)",
+    sortBy: "alphabetical",
+    sortOrder: "asc",
+  },
+  {
+    value: "reviewScore:desc",
+    label: "Highest rating",
+    sortBy: "reviewScore",
+    sortOrder: "desc",
+  },
+] as const satisfies ReadonlyArray<{
+  value: string;
+  label: string;
+  sortBy: CatalogueSearchPayload["sortBy"];
+  sortOrder: CatalogueSearchPayload["sortOrder"];
+}>;
 
-const DEFAULT_CATALOGUE_SORT_OPTION = CATALOGUE_SORT_OPTIONS[0];
+export type CatalogueSortOption =
+  | (typeof CLASSICS_SORT_OPTIONS)[number]
+  | (typeof STEAM_SORT_OPTIONS)[number];
+
+export type CatalogueSortValue = CatalogueSortOption["value"];
+
+export const getCatalogueSortOptions = (
+  mode: CatalogueMode
+): readonly CatalogueSortOption[] =>
+  mode === "classics" ? CLASSICS_SORT_OPTIONS : STEAM_SORT_OPTIONS;
+
+const DEFAULT_CATALOGUE_SORT_OPTION = STEAM_SORT_OPTIONS[0];
 const DEFAULT_LAUNCHBOX_FILTERS: LaunchboxCatalogueFilters = {
   platforms: [],
   genres: [],
@@ -154,7 +198,6 @@ const DEFAULT_LAUNCHBOX_FILTERS: LaunchboxCatalogueFilters = {
 export const MODERN_CATALOGUE_FILTER_TYPES = [
   FilterType.Genres,
   FilterType.Tags,
-  FilterType.DownloadSourceFingerprints,
   FilterType.Developers,
   FilterType.Publishers,
 ] as const;
@@ -170,6 +213,8 @@ export const CLASSICS_CATALOGUE_FILTER_TYPES = [
 export interface SearchGamesResponseData {
   edges: CatalogueSearchResult[];
   count: number;
+  /** Rows asked for so far; edges can be fewer, since some rows are dropped. */
+  loaded: number;
 }
 
 interface LaunchboxFiltersResponse {
@@ -216,11 +261,14 @@ function parseNumberArrayParam(value: string | null) {
   );
 }
 
-function getCatalogueSortOption(searchParams: URLSearchParams) {
+function getCatalogueSortOption(
+  searchParams: URLSearchParams,
+  mode: CatalogueMode
+) {
   const value = `${searchParams.get("sortBy")}:${searchParams.get("sortOrder")}`;
 
   return (
-    CATALOGUE_SORT_OPTIONS.find((option) => option.value === value) ??
+    getCatalogueSortOptions(mode).find((option) => option.value === value) ??
     DEFAULT_CATALOGUE_SORT_OPTION
   );
 }
@@ -228,6 +276,14 @@ function getCatalogueSortOption(searchParams: URLSearchParams) {
 function getCatalogueMode(searchParams: URLSearchParams): CatalogueMode {
   return searchParams.get("mode") === "classics" ? "classics" : "modern";
 }
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+
+const mergeNames = (known: string[], names: string[]) => {
+  const merged = new Set([...known, ...names]);
+
+  return merged.size === known.length ? known : [...merged];
+};
 
 function normalizeLaunchboxFilters(
   filters: LaunchboxFiltersResponse
@@ -251,11 +307,14 @@ function normalizeLaunchboxFilters(
 
 export function useCatalogueData() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const isClassics = getCatalogueMode(searchParams) === "classics";
   const deferredTitle = useDeferredValue(searchParams.get("title") ?? "");
   const [pageSize, setPageSize] = useState(getCataloguePageSize);
 
   const [steamGenres, setSteamGenres] = useState<string[]>([]);
   const [steamTags, setSteamTags] = useState<Record<string, number>>({});
+  // Steam has no list of every developer or publisher, so the filters offer the
+  // ones seen in the results so far.
   const [steamDevelopers, setSteamDevelopers] = useState<string[]>([]);
   const [steamPublishers, setSteamPublishers] = useState<string[]>([]);
   const [launchboxFilters, setLaunchboxFilters] =
@@ -268,9 +327,10 @@ export function useCatalogueData() {
   const requestIdRef = useRef(0);
   const isFetchingSearchRef = useRef(false);
   const activeSearchKeyRef = useRef("");
+  const searchedTitleRef = useRef("");
   const downloadSourceIds = useMemo(
-    () => downloadSources.map((source) => source.id),
-    [downloadSources]
+    () => (isClassics ? downloadSources.map((source) => source.id) : []),
+    [downloadSources, isClassics]
   );
 
   useEffect(() => {
@@ -285,8 +345,8 @@ export function useCatalogueData() {
   }, []);
 
   const values = useMemo<SearchGamesFormValues>(() => {
-    const sortOption = getCatalogueSortOption(searchParams);
     const mode = getCatalogueMode(searchParams);
+    const sortOption = getCatalogueSortOption(searchParams, mode);
 
     return {
       mode,
@@ -298,9 +358,13 @@ export function useCatalogueData() {
       genres: parseStringArrayParam(searchParams.get("genres")),
       publishers: parseStringArrayParam(searchParams.get("publishers")),
       developers: parseStringArrayParam(searchParams.get("developers")),
-      downloadSourceFingerprints: parseStringArrayParam(
-        searchParams.get("downloadSourceFingerprints")
-      ),
+      // Steam knows nothing about download sources.
+      downloadSourceFingerprints:
+        mode === "classics"
+          ? parseStringArrayParam(
+              searchParams.get("downloadSourceFingerprints")
+            )
+          : [],
     };
   }, [searchParams]);
 
@@ -379,60 +443,25 @@ export function useCatalogueData() {
     let cancelled = false;
 
     const loadMetadata = async () => {
-      const [
-        genresResponse,
-        tagsResponse,
-        developersResponse,
-        publishersResponse,
-        launchboxFiltersResponse,
-        rawDownloadSources,
-      ] = await Promise.allSettled([
-        globalThis.window.electron.hydraApi.get<string[]>(
-          "/catalogue/steam/genres",
-          { params: { language: "en" }, needsAuth: false }
-        ),
-        globalThis.window.electron.hydraApi.get<Record<string, number>>(
-          "/catalogue/steam/tags",
-          { params: { language: "en" }, needsAuth: false }
-        ),
-        globalThis.window.electron.hydraApi.get<string[]>(
-          "/catalogue/steam/developers",
-          { needsAuth: false }
-        ),
-        globalThis.window.electron.hydraApi.get<string[]>(
-          "/catalogue/steam/publishers",
-          { needsAuth: false }
-        ),
-        globalThis.window.electron.hydraApi.get<LaunchboxFiltersResponse>(
-          "/catalogue/filters?shop=launchbox",
-          { needsAuth: false }
-        ),
-        levelDBService.values("downloadSources"),
-      ]);
+      const [steamTagsResponse, launchboxFiltersResponse, rawDownloadSources] =
+        await Promise.allSettled([
+          globalThis.window.electron.getSteamCatalogueTags("en"),
+          globalThis.window.electron.hydraApi.get<LaunchboxFiltersResponse>(
+            "/catalogue/filters?shop=launchbox",
+            { needsAuth: false }
+          ),
+          levelDBService.values("downloadSources"),
+        ]);
 
       if (cancelled) return;
 
-      logRejectedMetadataRequest("steam-genres", genresResponse);
-      logRejectedMetadataRequest("steam-user-tags", tagsResponse);
-      logRejectedMetadataRequest("steam-developers", developersResponse);
-      logRejectedMetadataRequest("steam-publishers", publishersResponse);
+      logRejectedMetadataRequest("steam-tags", steamTagsResponse);
       logRejectedMetadataRequest("launchbox-filters", launchboxFiltersResponse);
       logRejectedMetadataRequest("download-sources", rawDownloadSources);
 
-      if (genresResponse.status === "fulfilled") {
-        setSteamGenres(genresResponse.value);
-      }
-
-      if (tagsResponse.status === "fulfilled") {
-        setSteamTags(tagsResponse.value);
-      }
-
-      if (developersResponse.status === "fulfilled") {
-        setSteamDevelopers(developersResponse.value);
-      }
-
-      if (publishersResponse.status === "fulfilled") {
-        setSteamPublishers(publishersResponse.value);
+      if (steamTagsResponse.status === "fulfilled") {
+        setSteamGenres(steamTagsResponse.value.genres);
+        setSteamTags(steamTagsResponse.value.tags);
       }
 
       if (launchboxFiltersResponse.status === "fulfilled") {
@@ -477,10 +506,9 @@ export function useCatalogueData() {
 
       try {
         const catalogueMode = values.mode ?? "modern";
-        const payload: Omit<CatalogueSearchPayload, "tags"> & {
-          tags?: CatalogueSearchPayload["tags"];
-          shops?: string[];
-          platforms?: string[];
+        const payload: CatalogueSearchPayload & {
+          take: number;
+          skip: number;
         } = {
           title: deferredTitle,
           sortBy: values.sortBy ?? DEFAULT_CATALOGUE_SORT_OPTION.sortBy,
@@ -490,30 +518,29 @@ export function useCatalogueData() {
           publishers: values.publishers ?? [],
           genres: values.genres ?? [],
           developers: values.developers ?? [],
-          protondbSupportBadges: [],
+          tags: values.tags ?? [],
           deckCompatibility: [],
+          take: pageSize,
+          skip,
         };
 
-        if (catalogueMode === "modern") {
-          payload.tags = values.tags ?? [];
-        } else {
-          payload.shops = ["launchbox"];
-          payload.platforms = values.platforms ?? [];
-        }
-
+        const { tags: _steamTags, ...classicsPayload } = payload;
+        // Steam has no retro games, so classics still come from Hydra.
         const response =
-          await globalThis.window.electron.hydraApi.post<SearchGamesResponseData>(
-            "/catalogue/search",
-            {
-              data: {
-                ...payload,
-                downloadSourceIds,
-                take: pageSize,
-                skip,
-              },
-              needsAuth: false,
-            }
-          );
+          catalogueMode === "classics"
+            ? await globalThis.window.electron.hydraApi.post<
+                Omit<SearchGamesResponseData, "loaded">
+              >("/catalogue/search", {
+                data: {
+                  ...classicsPayload,
+                  shops: ["launchbox"],
+                  platforms: values.platforms ?? [],
+                  downloadSourceIds,
+                },
+                needsAuth: false,
+              })
+            : await globalThis.window.electron.searchSteamCatalogue(payload);
+        const loaded = skip + pageSize;
 
         if (
           requestIdRef.current !== requestId ||
@@ -522,8 +549,25 @@ export function useCatalogueData() {
           return;
         }
 
+        if (catalogueMode === "modern") {
+          const { edges } = response;
+
+          setSteamDevelopers((known) =>
+            mergeNames(
+              known,
+              edges.flatMap((edge) => edge.developers ?? [])
+            )
+          );
+          setSteamPublishers((known) =>
+            mergeNames(
+              known,
+              edges.flatMap((edge) => edge.publishers ?? [])
+            )
+          );
+        }
+
         setSearchData((currentData) => {
-          if (mode === "initial") return response;
+          if (mode === "initial") return { ...response, loaded };
 
           const currentEdges = currentData?.edges ?? [];
           const currentIds = new Set(currentEdges.map((edge) => edge.id));
@@ -533,6 +577,7 @@ export function useCatalogueData() {
 
           return {
             count: response.count,
+            loaded,
             edges: [...currentEdges, ...nextEdges],
           };
         });
@@ -587,19 +632,24 @@ export function useCatalogueData() {
     setIsLoadingSearch(true);
     setIsLoadingMore(false);
 
-    const timeoutId = globalThis.window.setTimeout(() => {
-      void fetchCataloguePage(0, "initial", searchKey);
-    }, 200);
+    const isTyping = searchedTitleRef.current !== deferredTitle;
+    const timeoutId = globalThis.window.setTimeout(
+      () => {
+        searchedTitleRef.current = deferredTitle;
+        void fetchCataloguePage(0, "initial", searchKey);
+      },
+      isTyping ? TYPING_DELAY_MS : FILTER_DELAY_MS
+    );
 
     return () => {
       requestIdRef.current += 1;
       isFetchingSearchRef.current = false;
       globalThis.window.clearTimeout(timeoutId);
     };
-  }, [fetchCataloguePage, searchKey]);
+  }, [deferredTitle, fetchCataloguePage, searchKey]);
 
   const hasNextPage =
-    Boolean(searchData) && searchData!.edges.length < searchData!.count;
+    Boolean(searchData) && searchData!.loaded < searchData!.count;
 
   const loadMore = useCallback(() => {
     if (
@@ -613,7 +663,7 @@ export function useCatalogueData() {
       return;
     }
 
-    void fetchCataloguePage(searchData.edges.length, "more");
+    void fetchCataloguePage(searchData.loaded, "more");
   }, [
     fetchCataloguePage,
     hasNextPage,
@@ -661,12 +711,20 @@ export function useCatalogueData() {
         color: "red",
       },
       [FilterType.Developers]: {
-        data: isClassicsMode ? launchboxFilters.developers : steamDevelopers,
+        data: isClassicsMode
+          ? launchboxFilters.developers
+          : mergeNames(steamDevelopers, values.developers ?? []).toSorted(
+              byName
+            ),
         label: "Developers",
         color: "cyan",
       },
       [FilterType.Publishers]: {
-        data: isClassicsMode ? launchboxFilters.publishers : steamPublishers,
+        data: isClassicsMode
+          ? launchboxFilters.publishers
+          : mergeNames(steamPublishers, values.publishers ?? []).toSorted(
+              byName
+            ),
         label: "Publishers",
         color: "lime",
       },
@@ -678,7 +736,9 @@ export function useCatalogueData() {
     steamGenres,
     steamPublishers,
     steamTags,
+    values.developers,
     values.mode,
+    values.publishers,
   ]);
 
   const filterTypes = useMemo(
