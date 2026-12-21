@@ -41,3 +41,12 @@ test("keeps a literal % that is not an escape", () => {
     `http://local.localhost/${encodeURIComponent("C:/100%.png")}`
   );
 });
+
+test("leaves an already converted URL alone", () => {
+  const converted = "local://localhost/%2Fhome%2Fme%2Fa.png";
+  assert.equal(rewriteLocalUrls(converted, convert), converted);
+  assert.equal(
+    rewriteLocalUrls(`url("${converted}")`, convert),
+    `url("${converted}")`
+  );
+});
