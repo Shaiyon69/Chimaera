@@ -13,12 +13,10 @@
   z-index: globals.$backdrop-z-index;
   top: 0;
   padding: calc(globals.$spacing-unit * 3);
-  backdrop-filter: blur(2px);
-  transition: all ease 0.2s;
 
   &--closing {
     animation-name: backdrop-fade-out;
-    backdrop-filter: blur(0px);
+    animation-duration: 0.2s;
     background-color: rgba(0, 0, 0, 0);
   }
 
@@ -29,22 +27,18 @@
 
 @keyframes backdrop-fade-in {
   0% {
-    backdrop-filter: blur(0px);
-    background-color: rgb(var(--shade) / 0.5);
+    background-color: rgb(var(--shade) / 0);
   }
   100% {
-    backdrop-filter: blur(2px);
     background-color: rgb(var(--shade) / 0.7);
   }
 }
 
 @keyframes backdrop-fade-out {
   0% {
-    backdrop-filter: blur(2px);
     background-color: rgb(var(--shade) / 0.7);
   }
   100% {
-    backdrop-filter: blur(0px);
     background-color: rgba(0, 0, 0, 0);
   }
 }

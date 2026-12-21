@@ -42,7 +42,7 @@
     gap: globals.$spacing-unit;
     color: var(--text);
     font-size: 15px;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     font-weight: 700;
     pointer-events: none;
   }

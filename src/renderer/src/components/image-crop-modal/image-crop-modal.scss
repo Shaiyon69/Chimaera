@@ -165,7 +165,7 @@
     background-color: transparent;
     color: globals.$muted-color;
     cursor: pointer;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
 
     &:hover:not(:disabled) {
       background-color: var(--line);

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   useAppSelector,
-  useDownload,
+  useDownloadActions,
   useDownloadLayout,
   useLibrary,
   useToast,
@@ -40,7 +40,7 @@ export default function Downloads() {
   const [showBinaryNotFoundModal, setShowBinaryNotFoundModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
-  const { removeGameInstaller, pauseSeeding } = useDownload();
+  const { removeGameInstaller, pauseSeeding } = useDownloadActions();
 
   const handleDeleteGame = async (deleteSourceArchive: boolean) => {
     if (gameToBeDeleted.current) {
@@ -51,7 +51,7 @@ export default function Downloads() {
     }
   };
 
-  const { lastPacket } = useDownload();
+  const { activeGameId } = useDownloadActions();
 
   const [seedingStatus, setSeedingStatus] = useState<SeedingStatus[]>([]);
   const [runningGameIds, setRunningGameIds] =
@@ -137,7 +137,7 @@ export default function Downloads() {
 
       const bucket = getRendererDownloadBucket(next.download, {
         hasLiveProgress:
-          lastPacket?.gameId === next.id && next.download.status === "active",
+          activeGameId === next.id && next.download.status === "active",
         isExtracting: extraction?.visibleId === next.id,
       });
 
@@ -186,7 +186,7 @@ export default function Downloads() {
       queued,
       complete,
     };
-  }, [extraction?.visibleId, lastPacket?.gameId, layoutState, library]);
+  }, [extraction?.visibleId, activeGameId, layoutState, library]);
 
   const queuedGameIds = useMemo(
     () => libraryGroup.queued.map((game) => game.id),

@@ -35,6 +35,7 @@ export function GameCard({ game, ...props }: GameCardProps) {
           alt=""
           className="game-card__cover"
           loading="lazy"
+          decoding="async"
         />
       </div>
       <div className="game-card__label">

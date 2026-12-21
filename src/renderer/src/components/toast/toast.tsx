@@ -19,7 +19,8 @@ export interface ToastProps {
   onClose: () => void;
 }
 
-const INITIAL_PROGRESS = 100;
+// Matches the exit animation in toast.scss.
+const CLOSING_MS = 200;
 
 export function Toast({
   visible,
@@ -31,53 +32,24 @@ export function Toast({
 }: Readonly<ToastProps>) {
   const { t } = useTranslation();
   const [isClosing, setIsClosing] = useState(false);
-  const [progress, setProgress] = useState(INITIAL_PROGRESS);
-
-  const closingAnimation = useRef(-1);
-  const progressAnimation = useRef(-1);
+  const closingTimer = useRef<number>();
 
   const startAnimateClosing = useCallback(() => {
     setIsClosing(true);
-    const zero = performance.now();
-
-    closingAnimation.current = requestAnimationFrame(
-      function animateClosing(time) {
-        if (time - zero <= 150) {
-          closingAnimation.current = requestAnimationFrame(animateClosing);
-        } else {
-          onClose();
-        }
-      }
-    );
+    window.clearTimeout(closingTimer.current);
+    closingTimer.current = window.setTimeout(onClose, CLOSING_MS);
   }, [onClose]);
 
   useEffect(() => {
-    if (visible) {
-      const zero = performance.now();
-      progressAnimation.current = requestAnimationFrame(
-        function animateProgress(time) {
-          const elapsed = time - zero;
-          const progress = Math.min(elapsed / duration, 1);
-          const currentValue =
-            INITIAL_PROGRESS + (0 - INITIAL_PROGRESS) * progress;
-          setProgress(currentValue);
-          if (progress < 1) {
-            progressAnimation.current = requestAnimationFrame(animateProgress);
-          } else {
-            cancelAnimationFrame(progressAnimation.current);
-            startAnimateClosing();
-          }
-        }
-      );
+    if (!visible) return undefined;
 
-      return () => {
-        setProgress(INITIAL_PROGRESS);
-        cancelAnimationFrame(closingAnimation.current);
-        cancelAnimationFrame(progressAnimation.current);
-        setIsClosing(false);
-      };
-    }
-    return () => {};
+    const durationTimer = window.setTimeout(startAnimateClosing, duration);
+
+    return () => {
+      window.clearTimeout(durationTimer);
+      window.clearTimeout(closingTimer.current);
+      setIsClosing(false);
+    };
   }, [startAnimateClosing, duration, visible]);
 
   if (!visible) return null;
@@ -126,7 +98,11 @@ export function Toast({
         </div>
       </div>
 
-      <progress className="toast__progress" value={progress} max={100} />
+      <div
+        className="toast__progress"
+        style={{ animationDuration: `${duration}ms` }}
+        aria-hidden="true"
+      />
     </div>
   );
 }

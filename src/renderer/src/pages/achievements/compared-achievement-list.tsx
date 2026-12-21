@@ -5,7 +5,8 @@ import {
   EyeClosedIcon,
   LockIcon,
 } from "@primer/octicons-react";
-import { useDate } from "@renderer/hooks";
+import { useDate, useEnterOnScroll } from "@renderer/hooks";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 export interface ComparedAchievementListProps {
@@ -18,8 +19,11 @@ export function ComparedAchievementList({
   const { t } = useTranslation("achievement");
   const { formatDateTime } = useDate();
 
+  const listRef = useRef<HTMLUListElement>(null);
+  useEnterOnScroll(listRef, ".achievements__item");
+
   return (
-    <ul className="achievements__list">
+    <ul ref={listRef} className="achievements__list">
       {achievements.achievements.map((achievement, index) => (
         <li
           key={index}

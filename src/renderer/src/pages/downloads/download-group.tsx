@@ -108,37 +108,25 @@ interface AnimatedPercentageProps {
 
 function AnimatedPercentage({ value }: Readonly<AnimatedPercentageProps>) {
   const percentageText = formatDownloadProgress(value);
-  const prevTextRef = useRef<string>(percentageText);
   const chars = percentageText.split("");
-  const prevChars = prevTextRef.current.split("");
-
-  useEffect(() => {
-    prevTextRef.current = percentageText;
-  }, [percentageText]);
 
   return (
     <>
-      {chars.map((char, index) => {
-        const prevChar = prevChars[index];
-        const charChanged = prevChar !== char;
-
-        return (
-          <AnimatePresence key={`${index}`} mode="wait" initial={false}>
-            <motion.span
-              key={`${char}-${value}-${index}`}
-              initial={
-                charChanged ? { y: 10, opacity: 0 } : { y: 0, opacity: 1 }
-              }
-              animate={{ y: 0, opacity: 1 }}
-              exit={charChanged ? { y: -10, opacity: 0 } : undefined}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-              style={{ display: "inline-block" }}
-            >
-              {char}
-            </motion.span>
-          </AnimatePresence>
-        );
-      })}
+      {/* Keyed by character, so only the digits that changed move. */}
+      {chars.map((char, index) => (
+        <AnimatePresence key={`${index}`} mode="wait" initial={false}>
+          <motion.span
+            key={char}
+            initial={{ y: 10, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -10, opacity: 0 }}
+            transition={{ duration: 0.15, ease: "easeOut" }}
+            style={{ display: "inline-block" }}
+          >
+            {char}
+          </motion.span>
+        </AnimatePresence>
+      ))}
     </>
   );
 }
@@ -163,16 +151,10 @@ function SpeedChart({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let animationFrameId: number;
-    let resizeObserver: ResizeObserver | null = null;
-
     const draw = () => {
       const clientWidth = canvas.clientWidth;
       const clientHeight = canvas.clientHeight;
-      if (clientWidth <= 0 || clientHeight <= 0) {
-        animationFrameId = requestAnimationFrame(draw);
-        return;
-      }
+      if (clientWidth <= 0 || clientHeight <= 0) return;
 
       const dpr = window.devicePixelRatio || 1;
 
@@ -247,24 +229,13 @@ function SpeedChart({
           }
         }
       }
-      animationFrameId = requestAnimationFrame(draw);
     };
 
-    animationFrameId = requestAnimationFrame(draw);
-    resizeObserver = new ResizeObserver(() => {
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-      }
-      draw();
-    });
+    // Observing also reports the current size, so this draws once per data change.
+    const resizeObserver = new ResizeObserver(draw);
     resizeObserver.observe(canvas);
 
-    return () => {
-      cancelAnimationFrame(animationFrameId);
-      if (resizeObserver) {
-        resizeObserver.disconnect();
-      }
-    };
+    return () => resizeObserver.disconnect();
   }, [speeds, peakSpeed, color]);
 
   return (

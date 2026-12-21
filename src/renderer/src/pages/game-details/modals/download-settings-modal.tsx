@@ -20,7 +20,6 @@ import {
 import { DOWNLOADER_NAME } from "@renderer/constants";
 import {
   useAppSelector,
-  useDownload,
   useFeature,
   useToast,
   useUserDetails,
@@ -290,10 +289,11 @@ export function DownloadSettingsModal({
     (state) => state.userPreferences.value
   );
 
-  const { lastPacket } = useDownload();
   const { showErrorToast } = useToast();
 
-  const hasActiveDownload = lastPacket !== null;
+  const hasActiveDownload = useAppSelector(
+    (state) => state.download.lastPacket !== null
+  );
 
   const [diskFreeSpace, setDiskFreeSpace] = useState<number | null>(null);
   const [selectedPath, setSelectedPath] = useState("");

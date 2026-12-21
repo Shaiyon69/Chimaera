@@ -22,6 +22,11 @@
     animation-duration: 0.2s;
     animation-timing-function: var(--ease);
     transform: translateY(100%);
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 
   &__content {
@@ -45,14 +50,9 @@
   &__progress {
     width: 100%;
     height: 5px;
-
-    &::-webkit-progress-bar {
-      background-color: globals.$dark-background-color;
-    }
-
-    &::-webkit-progress-value {
-      background-color: globals.$muted-color;
-    }
+    background-color: globals.$muted-color;
+    transform-origin: left;
+    animation: toast-progress linear forwards;
   }
 
   &__close-button {
@@ -79,6 +79,12 @@
     &--warning {
       color: globals.$warning-color;
     }
+  }
+}
+
+@keyframes toast-progress {
+  to {
+    transform: scaleX(0);
   }
 }
 

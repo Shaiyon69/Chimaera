@@ -522,7 +522,7 @@ $disc-menu-transition-duration: 0.15s;
   cursor: pointer;
   width: 100%;
   text-align: left;
-  transition: all 0.15s;
+  @include globals.transition-paint(0.15s);
 
   &:hover:not(:disabled) {
     background: var(--fill);

@@ -141,7 +141,7 @@ $logo-max-width: 200px;
     overflow: hidden;
     width: 100%;
     height: 100%;
-    transition: all ease 0.3s;
+    @include globals.transition-paint(0.3s);
 
     &__section {
       width: 100%;
@@ -204,7 +204,7 @@ $logo-max-width: 200px;
           flex-direction: column;
           position: relative;
           z-index: 2;
-          transition: all ease 0.2s;
+          @include globals.transition-paint;
 
           &__content {
             padding: globals.$spacing-unit * 2;
@@ -217,7 +217,7 @@ $logo-max-width: 200px;
               width: $logo-max-width;
               height: $logo-height;
               object-fit: contain;
-              transition: all ease 0.2s;
+              @include globals.transition-paint;
 
               &:hover {
                 transform: scale(1.05);
@@ -234,7 +234,7 @@ $logo-max-width: 200px;
               line-height: 1.1;
               color: var(--text);
               text-shadow: 0 2px 8px rgb(var(--shade) / 0.6);
-              transition: all ease 0.2s;
+              @include globals.transition-paint;
 
               &:hover {
                 transform: scale(1.05);
@@ -261,7 +261,7 @@ $logo-max-width: 200px;
       &__table-header {
         width: 100%;
         background-color: globals.$background-color;
-        transition: all ease 0.2s;
+        @include globals.transition-paint;
         border-bottom: 1px solid globals.$border-color;
         position: sticky;
         top: 0;
@@ -411,11 +411,12 @@ $logo-max-width: 200px;
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
+    @include globals.art-title;
   }
 
   &__count,
   &__percent {
-    color: var(--muted);
+    @include globals.art-label;
     font-size: 13px;
   }
 }

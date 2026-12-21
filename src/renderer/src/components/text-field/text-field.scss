@@ -8,7 +8,7 @@
 
   &__text-field {
     display: inline-flex;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     width: 100%;
     align-items: center;
     border-radius: 16px;

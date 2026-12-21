@@ -217,7 +217,7 @@ export default function Settings() {
                   })}
                 </aside>
 
-                <div className="settings__panel">
+                <div key={selectedCategoryId} className="settings__panel">
                   {selectedCategoryId !== "emulation" && (
                     <h2>{currentCategory.label}</h2>
                   )}

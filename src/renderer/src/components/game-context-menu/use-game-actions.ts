@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  useDownload,
+  useDownloadActions,
   useGameCollections,
   useLibrary,
   useToast,
@@ -29,9 +29,9 @@ export function useGameActions(game: GameContextMenuGame) {
     removeGameInstaller,
     removeGameFromLibrary,
     isGameDeleting,
-    lastPacket,
+    activeGameId,
     cancelDownload,
-  } = useDownload();
+  } = useDownloadActions();
 
   const [creatingSteamShortcut, setCreatingSteamShortcut] = useState(false);
   const [creatingShortcut, setCreatingShortcut] = useState(false);
@@ -48,7 +48,7 @@ export function useGameActions(game: GameContextMenuGame) {
     (isClassics && hasClassicsDiscs);
   const isDeleting = isGameDeleting(game.id ?? "");
   const isGameDownloading =
-    game.download?.status === "active" && lastPacket?.gameId === game.id;
+    game.download?.status === "active" && activeGameId === game.id;
   const hasRepacks = true;
   useEffect(() => {
     const unsubscribe = window.electron.onGamesRunning((gamesIds) => {

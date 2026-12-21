@@ -370,6 +370,7 @@
     padding: 10px 14px 10px 12px;
     border-radius: 6px;
     background: var(--bg-2);
+    @include globals.enter;
   }
 
   &__simple-list > &__simple-card:first-child {

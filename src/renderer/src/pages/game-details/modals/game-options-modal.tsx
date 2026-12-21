@@ -27,7 +27,7 @@ import { gameDetailsContext } from "@renderer/context";
 import { DeleteGameModal } from "@renderer/pages/downloads/delete-game-modal";
 import {
   useAppSelector,
-  useDownload,
+  useDownloadActions,
   useGameCollections,
   useIsNonSteamExecutable,
   useLibrary,
@@ -161,7 +161,7 @@ export function GameOptionsModal({
     removeGameFromLibrary,
     isGameDeleting,
     cancelDownload,
-  } = useDownload();
+  } = useDownloadActions();
   const { userDetails } = useUserDetails();
   const userPreferences = useAppSelector(
     (state) => state.userPreferences.value
@@ -172,9 +172,9 @@ export function GameOptionsModal({
   const hasAchievements =
     (achievements?.filter((a) => a.unlocked).length ?? 0) > 0;
   const deleting = isGameDeleting(game.id);
-  const { lastPacket } = useDownload();
+  const { activeGameId } = useDownloadActions();
   const isGameDownloading =
-    game.download?.status === "active" && lastPacket?.gameId === game.id;
+    game.download?.status === "active" && activeGameId === game.id;
 
   const isNonSteamExecutable = useIsNonSteamExecutable(game);
 

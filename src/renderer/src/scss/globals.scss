@@ -233,6 +233,24 @@ $app-container: app-container;
   }
 }
 
+// `transition: all` without the size and position properties, which would lay the
+// page out again on every frame.
+@mixin transition-paint($duration: 0.2s, $easing: ease) {
+  transition: $duration $easing;
+  transition-property:
+    color, background-color, border-color, box-shadow, opacity, transform,
+    scale, filter;
+}
+
+// Rise-in for content that is swapped in place, such as a tab panel.
+@mixin enter {
+  animation: stagger-rise 0.4s var(--spring-soft) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 // Orion entrance: held hidden until useEnterOnScroll marks the element, then rises in.
 @mixin enter-on-scroll {
   animation: stagger-rise 0.55s var(--spring-soft) backwards paused;
@@ -245,4 +263,16 @@ $app-container: app-container;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
+}
+
+// Text over or beside game art takes the art's hue; `--art-accent` comes from
+// components/game-art/art-accent.ts. Without it these are plain text and muted.
+@mixin art-title {
+  color: color-mix(in srgb, var(--art-accent, var(--text)) 75%, var(--text));
+  transition: color 0.3s var(--ease);
+}
+
+@mixin art-label {
+  color: color-mix(in srgb, var(--art-accent, var(--muted)) 50%, var(--muted));
+  transition: color 0.3s var(--ease);
 }

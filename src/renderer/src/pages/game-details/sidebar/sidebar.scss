@@ -254,7 +254,7 @@
   &__item {
     display: flex;
     cursor: pointer;
-    transition: all ease 0.1s;
+    @include globals.transition-paint(0.1s);
     color: globals.$muted-color;
     width: 100%;
     overflow: hidden;

@@ -10,7 +10,7 @@
     color: globals.$muted-color;
     width: 100%;
     cursor: pointer;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     gap: globals.$spacing-unit;
     font-size: globals.$body-font-size;
     font-weight: bold;

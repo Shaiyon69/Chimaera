@@ -9,7 +9,7 @@
   padding: calc(globals.$spacing-unit / 2) 28px;
   display: flex;
   align-items: center;
-  transition: all ease 0.2s;
+  @include globals.transition-paint;
   justify-content: space-between;
   position: relative;
   z-index: globals.$bottom-panel-z-index;

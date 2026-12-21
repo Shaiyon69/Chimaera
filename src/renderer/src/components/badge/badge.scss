@@ -7,5 +7,5 @@
   display: flex;
   gap: 4px;
   align-items: center;
-  transition: all ease 0.2s;
+  @include globals.transition-paint;
 }

@@ -1,3 +1,4 @@
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { iconImage } from "@shared";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -52,6 +53,7 @@ export function AchievementsGameList({
             key={game.id}
             to={buildGameAchievementPath(game)}
             className={`achievements-games__row ${active ? "achievements-games__row--active" : ""}`}
+            data-art-tint
             aria-current={active ? "page" : undefined}
           >
             <span
@@ -60,7 +62,12 @@ export function AchievementsGameList({
               aria-hidden="true"
             >
               {icon ? (
-                <img src={iconImage(icon, 44)} alt="" />
+                <img
+                  src={iconImage(icon, 44)}
+                  alt=""
+                  decoding="async"
+                  onLoad={tintFromArt}
+                />
               ) : (
                 game.title.trim().charAt(0).toUpperCase()
               )}

@@ -17,13 +17,16 @@ import type {
 import { useDate } from "./use-date";
 import { formatBytes, formatBytesToMbps } from "@shared";
 
-export function useDownload() {
+/**
+ * Download actions plus the id of the game being downloaded. It does not re-render
+ * on every progress packet; use `useDownload` only where the numbers are shown.
+ */
+export function useDownloadActions() {
   const { updateLibrary } = useLibrary();
-  const { formatDistance } = useDate();
 
-  const userPrefs = useAppSelector((state) => state.userPreferences.value);
-
-  const lastPacket = useAppSelector((state) => state.download.lastPacket);
+  const activeGameId = useAppSelector(
+    (state) => state.download.lastPacket?.gameId
+  );
   const gamesWithDeletionInProgress = useAppSelector(
     (state) => state.download.gamesWithDeletionInProgress
   );
@@ -123,7 +126,7 @@ export function useDownload() {
     );
     if (paused === false) return false;
     await updateLibrary();
-    if (lastPacket?.gameId === `${shop}:${objectId}`) dispatch(clearDownload());
+    if (activeGameId === `${shop}:${objectId}`) dispatch(clearDownload());
     return paused;
   };
 
@@ -150,7 +153,7 @@ export function useDownload() {
 
   const cancelDownload = async (shop: GameShop, objectId: string) => {
     const gameId = `${shop}:${objectId}`;
-    const isActiveDownload = lastPacket?.gameId === gameId;
+    const isActiveDownload = activeGameId === gameId;
 
     await window.electron.cancelGameDownload(shop, objectId);
 
@@ -177,6 +180,35 @@ export function useDownload() {
     await updateLibrary();
   };
 
+  const isGameDeleting = (objectId: string) => {
+    return gamesWithDeletionInProgress.includes(objectId);
+  };
+
+  return {
+    activeGameId,
+    startDownload,
+    addGameToQueue,
+    pauseDownload,
+    resumeDownload,
+    cancelDownload,
+    removeGameFromLibrary,
+    removeGameInstaller,
+    isGameDeleting,
+    pauseSeeding,
+    resumeSeeding,
+    clearDownload: () => dispatch(clearDownload()),
+    setLastPacket: (packet: DownloadProgress | null) =>
+      dispatch(setLastPacket(packet)),
+  };
+}
+
+export function useDownload() {
+  const actions = useDownloadActions();
+  const { formatDistance } = useDate();
+
+  const userPrefs = useAppSelector((state) => state.userPreferences.value);
+  const lastPacket = useAppSelector((state) => state.download.lastPacket);
+
   const calculateETA = () => {
     if (!lastPacket || lastPacket.timeRemaining < 0) return "";
 
@@ -191,10 +223,6 @@ export function useDownload() {
     }
   };
 
-  const isGameDeleting = (objectId: string) => {
-    return gamesWithDeletionInProgress.includes(objectId);
-  };
-
   const formatDownloadSpeed = (downloadSpeed: number): string => {
     return userPrefs?.showDownloadSpeedInMegabytes
       ? `${formatBytes(downloadSpeed)}/s`
@@ -202,22 +230,10 @@ export function useDownload() {
   };
 
   return {
+    ...actions,
     downloadSpeed: formatDownloadSpeed(lastPacket?.downloadSpeed ?? 0),
     progress: formatDownloadProgress(lastPacket?.progress ?? 0),
     lastPacket,
     eta: calculateETA(),
-    startDownload,
-    addGameToQueue,
-    pauseDownload,
-    resumeDownload,
-    cancelDownload,
-    removeGameFromLibrary,
-    removeGameInstaller,
-    isGameDeleting,
-    pauseSeeding,
-    resumeSeeding,
-    clearDownload: () => dispatch(clearDownload()),
-    setLastPacket: (packet: DownloadProgress | null) =>
-      dispatch(setLastPacket(packet)),
   };
 }

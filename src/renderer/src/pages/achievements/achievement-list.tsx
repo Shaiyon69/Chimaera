@@ -1,4 +1,4 @@
-import { useDate } from "@renderer/hooks";
+import { useDate, useEnterOnScroll } from "@renderer/hooks";
 import type { UserAchievement } from "@types";
 import { useTranslation } from "react-i18next";
 import "./achievements.scss";
@@ -10,7 +10,7 @@ import {
 } from "@primer/octicons-react";
 import HydraIcon from "@renderer/assets/icons/hydra.svg?react";
 import { SHOW_ACHIEVEMENT_POINTS } from "@shared";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FullscreenMediaModal } from "@renderer/components";
 
 interface AchievementListProps {
@@ -23,6 +23,9 @@ export function AchievementList({
   const { t } = useTranslation("achievement");
   const { formatDate, formatDateTime } = useDate();
 
+  const listRef = useRef<HTMLUListElement>(null);
+  useEnterOnScroll(listRef, ".achievements__item");
+
   const [souvenir, setSouvenir] = useState<{
     src: string;
     alt: string;
@@ -30,7 +33,7 @@ export function AchievementList({
   const [revealed, setRevealed] = useState<string[]>([]);
 
   return (
-    <ul className="achievements__list">
+    <ul ref={listRef} className="achievements__list">
       {achievements.map((achievement) => (
         <li key={achievement.name} className="achievements__item">
           <img
@@ -38,6 +41,7 @@ export function AchievementList({
             src={achievement.icon}
             alt={achievement.displayName}
             loading="lazy"
+            decoding="async"
           />
 
           <div className="achievements__item-content">
@@ -127,6 +131,7 @@ export function AchievementList({
                     achievement: achievement.displayName,
                   })}
                   loading="lazy"
+                  decoding="async"
                 />
 
                 <span className="achievements__item-souvenir-overlay">

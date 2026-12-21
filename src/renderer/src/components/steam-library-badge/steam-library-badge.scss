@@ -1,3 +1,5 @@
+@use "../../scss/globals.scss";
+
 .steam-library-badge {
   display: inline-flex;
   align-items: center;
@@ -13,7 +15,7 @@
   border: solid 1px var(--fill-hover);
   border-radius: 4px;
   box-shadow: 0 2px 4px rgb(var(--shade) / 0.2);
-  transition: all ease 0.2s;
+  @include globals.transition-paint;
 
   svg {
     display: block;

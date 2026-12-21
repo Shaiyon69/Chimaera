@@ -21,6 +21,9 @@ export interface ModalProps {
   className?: string;
 }
 
+// Matches the exit animation in modal.scss and backdrop.scss.
+const CLOSING_MS = 200;
+
 export function Modal({
   visible,
   title,
@@ -42,16 +45,11 @@ export function Modal({
   const handleCloseClick = useCallback(() => {
     onCloseStart?.();
     setIsClosing(true);
-    const zero = performance.now();
 
-    requestAnimationFrame(function animateClosing(time) {
-      if (time - zero <= 400) {
-        requestAnimationFrame(animateClosing);
-      } else {
-        onClose();
-        setIsClosing(false);
-      }
-    });
+    window.setTimeout(() => {
+      onClose();
+      setIsClosing(false);
+    }, CLOSING_MS);
   }, [onClose, onCloseStart]);
 
   const isTopMostModal = () => {

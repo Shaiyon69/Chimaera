@@ -156,7 +156,7 @@
     cursor: pointer;
     padding: 4px 6px;
     border-radius: 6px;
-    transition: all 0.2s ease;
+    @include globals.transition-paint;
 
     &:hover:not(:disabled):not([aria-disabled="true"]) {
       color: var(--text);
