@@ -236,7 +236,7 @@ struct PgError {
 impl Rest {
     pub async fn new(token: &str) -> Result<Self, String> {
         let user = crate::messapp_keys::verify_session(token).await?;
-        Ok(Self { token: token.into(), user, http: reqwest::Client::new() })
+        Ok(Self { token: token.into(), user, http: crate::messapp_keys::supabase_http().clone() })
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {

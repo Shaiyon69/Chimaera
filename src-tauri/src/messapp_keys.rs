@@ -11,6 +11,12 @@ pub(crate) const MESSAPP_PUBLISHABLE_KEY: &str = "sb_publishable_DAB7bLq6qy7r9bd
 /// Where Chimaera kept the private key before the shared vault; moved over on first load.
 const OLD_SERVICE: &str = "chimaera";
 
+/// One client for every Supabase call, so chat requests reuse the open TLS connection.
+pub(crate) fn supabase_http() -> &'static reqwest::Client {
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    HTTP.get_or_init(reqwest::Client::new)
+}
+
 /// The renderer is untrusted, so the user id comes from Supabase, never from the caller.
 pub(crate) async fn verify_session(access_token: &str) -> Result<String, String> {
     if access_token.is_empty() {
@@ -31,7 +37,7 @@ static VERIFIED: std::sync::Mutex<Option<(String, String, std::time::Instant)>> 
 const VERIFIED_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 
 async fn fetch_user(access_token: &str) -> Result<String, String> {
-    let user: serde_json::Value = reqwest::Client::new()
+    let user: serde_json::Value = supabase_http()
         .get(format!("{MESSAPP_URL}/auth/v1/user"))
         .bearer_auth(access_token)
         .header("apikey", MESSAPP_PUBLISHABLE_KEY)
