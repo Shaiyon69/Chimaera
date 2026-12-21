@@ -16,6 +16,21 @@ pub(crate) async fn verify_session(access_token: &str) -> Result<String, String>
     if access_token.is_empty() {
         return Err("Missing access token".into());
     }
+    // Each chat call verifies; a round trip apiece made reactions and chat opens slow.
+    if let Some(user) = VERIFIED.lock().unwrap().as_ref().filter(|v| v.0 == access_token && v.2.elapsed() < VERIFIED_FOR).map(|v| v.1.clone()) {
+        return Ok(user);
+    }
+    let user = fetch_user(access_token).await?;
+    *VERIFIED.lock().unwrap() = Some((access_token.to_string(), user.clone(), std::time::Instant::now()));
+    Ok(user)
+}
+
+/// The last token Supabase vouched for: (token, user id, when). A new token verifies again.
+static VERIFIED: std::sync::Mutex<Option<(String, String, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// Short, so a token revoked by signing out elsewhere stops working here soon after.
+const VERIFIED_FOR: std::time::Duration = std::time::Duration::from_secs(300);
+
+async fn fetch_user(access_token: &str) -> Result<String, String> {
     let user: serde_json::Value = reqwest::Client::new()
         .get(format!("{MESSAPP_URL}/auth/v1/user"))
         .bearer_auth(access_token)

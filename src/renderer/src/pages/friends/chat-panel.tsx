@@ -198,6 +198,9 @@ function UnlockForm({
   );
 }
 
+/** The last lines each chat showed, so opening it again draws at once while it refreshes. */
+const shownLines = new Map<string, ChatLine[]>();
+
 export function ChatPanel({
   userId,
   peer,
@@ -213,9 +216,12 @@ export function ChatPanel({
   const { t } = useTranslation("messapp");
   const { t: ts } = useTranslation("chat_security");
   const playtime = playtimeLabel(presence.playing?.startedAt, useMinuteClock());
-  const [lines, setLines] = useState<ChatLine[]>([]);
+  const cacheKey = `${userId}:${peer.id}`;
+  const [lines, setLines] = useState<ChatLine[]>(
+    () => shownLines.get(cacheKey) ?? []
+  );
   const [roomId, setRoomId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !shownLines.has(cacheKey));
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -490,7 +496,7 @@ export function ChatPanel({
     let unsubscribe = () => {};
     const retryTimers: ReturnType<typeof setTimeout>[] = [];
 
-    setLoading(true);
+    setLoading(!shownLines.has(cacheKey));
     setError(null);
     setConnected(true);
     pinnedRef.current = true;
@@ -501,14 +507,18 @@ export function ChatPanel({
         let history: ChatLine[];
         let full: boolean;
         if (e2ee) {
-          await syncRoom(room);
-          await loadPeer();
+          // What this PC holds shows first; the sync below fills in the rest.
           const page = await window.electron.chatHistory(
             await chatToken(),
             room
           );
           history = page.map((m) => toChatLine(m, userId));
           full = page.length === MESSAGE_PAGE_SIZE;
+          void (async () => {
+            await loadPeer();
+            if (!(await syncRoom(room)) || cancelled) return;
+            await loadLatest(room);
+          })().catch((err) => logger.error("Chat sync failed", err));
         } else {
           const rows = await fetchMessages(room);
           history = await toLines(rows);
@@ -620,6 +630,7 @@ export function ChatPanel({
     userId,
     loadPeer,
     syncRoom,
+    loadLatest,
     toLine,
     toLines,
     appendLine,
@@ -628,6 +639,7 @@ export function ChatPanel({
     onActivity,
     t,
     reloadKey,
+    cacheKey,
   ]);
 
   // New messages and membership lines come through the inbox's channel; focus catches anything it missed.
@@ -705,7 +717,13 @@ export function ChatPanel({
   useEffect(() => {
     lineIdsRef.current = new Set(lines.map((l) => l.id));
     linesNowRef.current = lines;
-  }, [lines]);
+    // Unsent lines stay out: their send belongs to this panel only.
+    if (lines.length)
+      shownLines.set(
+        cacheKey,
+        lines.filter((l) => !l.status)
+      );
+  }, [lines, cacheKey]);
 
   useLayoutEffect(() => {
     const el = messagesRef.current;
@@ -965,6 +983,18 @@ export function ChatPanel({
 
   const react = async (line: ChatLine, emoji: string) => {
     const next = nextReaction(line.reactions, userId, emoji);
+    const setMine = (emoji: string | null) =>
+      setLines((current) =>
+        current.map((l) =>
+          l.id === line.id
+            ? { ...l, reactions: withReaction(l.reactions, userId, emoji) }
+            : l
+        )
+      );
+    const before =
+      line.reactions.find((r) => r.profile_id === userId)?.emoji ?? null;
+    // Shown at once; put back if the server refuses.
+    setMine(next);
     setError(null);
     try {
       if (e2ee) {
@@ -979,14 +1009,8 @@ export function ChatPanel({
       } else {
         await setReaction(userId, line.id, next);
       }
-      setLines((current) =>
-        current.map((l) =>
-          l.id === line.id
-            ? { ...l, reactions: withReaction(l.reactions, userId, next) }
-            : l
-        )
-      );
     } catch (err) {
+      setMine(before);
       logger.error("Failed to save reaction", err);
       setError(t("reaction_failed"));
     }
