@@ -8,7 +8,7 @@ export default function Profile() {
   const { userId } = useParams();
 
   return (
-    <UserProfileContextProvider userId={userId!}>
+    <UserProfileContextProvider key={userId} userId={userId!}>
       <SkeletonTheme baseColor="#0c0c0c" highlightColor="#444">
         <div className="profile__wrapper">
           <ProfileContent />

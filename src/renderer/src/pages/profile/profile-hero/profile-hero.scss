@@ -196,7 +196,8 @@
 
   &__stats {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     margin: 0;
   }
 
@@ -230,6 +231,7 @@
     }
 
     &__stats {
+      grid-auto-flow: row;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       row-gap: 14px;
     }

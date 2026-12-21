@@ -1,4 +1,4 @@
-import { useContext, useMemo } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowRightIcon } from "lucide-react";
@@ -6,9 +6,22 @@ import { userProfileContext } from "@renderer/context";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import { useFormat } from "@renderer/hooks";
 import { Avatar } from "@renderer/components";
+import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { GameArt } from "@renderer/components/game-art/game-art";
 import { tintFor } from "@renderer/pages/library/library-game-row";
+import {
+  useAcceptedFriends,
+  useMessappUserId,
+} from "@renderer/pages/friends/messapp/use-messapp";
+import { usePresence } from "@renderer/pages/friends/messapp/presence";
+import { shownName } from "@renderer/pages/friends/messapp/profile-merge";
 import type { UserGame } from "@types";
 import "./profile-overview.scss";
+
+/** Matches the row min height and gap in profile-overview.scss. */
+const FRIEND_ROW_HEIGHT = 56;
+const FRIEND_ROW_GAP = 2;
 
 const playedAt = (game: UserGame) =>
   game.lastTimePlayed ? new Date(game.lastTimePlayed).getTime() : 0;
@@ -48,7 +61,7 @@ export function ProfileRecentlyPlayed({
 
       <div className="profile-recent__grid">
         {games.map((game) => {
-          const [bg, fg] = tintFor(game.title);
+          const [tint] = tintFor(game.title);
           const hours = numberFormatter.format(
             Math.round(game.playTimeInSeconds / 3600)
           );
@@ -61,15 +74,24 @@ export function ProfileRecentlyPlayed({
               key={`${game.shop}:${game.objectId}`}
               type="button"
               className="profile-recent__card"
-              style={{ "--tint": bg } as React.CSSProperties}
+              data-art-tint
+              style={{ "--tint": tint } as React.CSSProperties}
               onClick={() => navigate(buildGameDetailsPath(game))}
             >
-              <span
-                className="profile-recent__badge"
-                style={{ background: bg, color: fg }}
-                aria-hidden="true"
-              >
-                {game.title.charAt(0).toUpperCase()}
+              <span className="profile-recent__art">
+                <GameArt
+                  sources={[
+                    game.customLibraryHeroImageUrl,
+                    game.libraryHeroImageUrl,
+                    game.customLibraryImageUrl,
+                    game.libraryImageUrl,
+                    game.coverImageUrl,
+                    game.iconUrl,
+                  ]}
+                  size={200}
+                  onLoad={tintFromArt}
+                  fallback={<ArtFallback title={game.title} variant="banner" />}
+                />
               </span>
               <span className="profile-recent__name">{game.title}</span>
               <span className="profile-recent__meta">
@@ -95,48 +117,78 @@ export function ProfileRecentlyPlayed({
 }
 
 export function ProfileFriendsCard() {
-  const { userProfile } = useContext(userProfileContext);
   const { t } = useTranslation("user_profile");
   const navigate = useNavigate();
+  const accepted = useAcceptedFriends(useMessappUserId());
+  const presenceOf = usePresence(accepted.map((f) => f.profile.id));
 
-  const friends = userProfile?.friends ?? [];
+  // The card is as tall as the column beside it, so show the rows that fit.
+  const [list, setList] = useState<HTMLUListElement | null>(null);
+  const [shownCount, setShownCount] = useState(0);
+  useEffect(() => {
+    if (!list) return;
+    const observer = new ResizeObserver(() =>
+      setShownCount(
+        Math.floor(
+          (list.clientHeight + FRIEND_ROW_GAP) /
+            (FRIEND_ROW_HEIGHT + FRIEND_ROW_GAP)
+        )
+      )
+    );
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [list]);
+
+  const rank = ({ online, playing }: ReturnType<typeof presenceOf>) =>
+    Number(online) + Number(Boolean(playing));
+  const friends = accepted
+    .map(({ profile }) => ({
+      profile,
+      name: shownName(profile),
+      presence: presenceOf(profile.id),
+    }))
+    .sort((a, b) => rank(b.presence) - rank(a.presence))
+    .slice(0, shownCount);
 
   return (
     <aside className="profile-friends">
       <header className="profile-overview__head">
         <h2 className="profile-overview__title">{t("friends")}</h2>
+        <button
+          type="button"
+          className="profile-overview__arrow"
+          onClick={() => navigate("/friends")}
+          aria-label={t("view_all")}
+          title={t("view_all")}
+        >
+          <ArrowRightIcon size={18} />
+        </button>
       </header>
 
-      {friends.length === 0 ? (
+      {accepted.length === 0 ? (
         <p className="profile-friends__empty">{t("no_friends_yet")}</p>
       ) : (
-        <ul className="profile-friends__list">
-          {friends.map((friend) => (
-            <li key={friend.id}>
+        <ul ref={setList} className="profile-friends__list">
+          {friends.map(({ profile, name, presence }) => (
+            <li key={profile.id}>
               <button
                 type="button"
                 className="profile-friends__row"
-                onClick={() => navigate(`/profile/${friend.id}`)}
+                onClick={() => navigate(`/profile/${profile.id}`)}
               >
-                <Avatar
-                  size={44}
-                  src={friend.profileImageUrl}
-                  alt={friend.displayName}
-                />
+                <Avatar size={40} src={profile.avatar_url} alt="" />
                 <span className="profile-friends__text">
-                  <span className="profile-friends__name">
-                    {friend.displayName}
-                  </span>
+                  <span className="profile-friends__name">{name}</span>
                   <span
                     className={
-                      friend.currentGame
+                      presence.playing
                         ? "profile-friends__status profile-friends__status--playing"
                         : "profile-friends__status"
                     }
                   >
-                    {friend.currentGame
-                      ? t("playing", { game: friend.currentGame.title })
-                      : friend.isOnline
+                    {presence.playing
+                      ? t("playing", { game: presence.playing.title })
+                      : presence.online
                         ? t("friend_online")
                         : t("friend_offline")}
                   </span>

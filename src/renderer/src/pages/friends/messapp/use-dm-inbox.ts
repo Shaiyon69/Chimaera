@@ -20,6 +20,8 @@ import {
   markViewedRead,
   recordMessage,
   resetUnread,
+  setChats,
+  type ChatInfo,
 } from "./unread";
 import type { LatestMessage } from "./unread-core";
 
@@ -47,10 +49,10 @@ export function useDmInbox() {
 
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-    // room id → peer id, and peer id → display name, for accepted friends.
+    // room id → peer id, and peer id → name and kind, for accepted friends.
     // A group is its own peer: its room id stands in for the peer id.
     let peerOfRoom = new Map<string, string>();
-    let names = new Map<string, string>();
+    let chats = new Map<string, ChatInfo>();
 
     const loadRooms = async () => {
       const [members, friends, groups] = await Promise.all([
@@ -61,34 +63,34 @@ export function useDmInbox() {
       const roomOfPeer = dmPeerRooms(members, userId);
 
       peerOfRoom = new Map();
-      names = new Map();
+      chats = new Map();
       for (const { friendship, profile } of friends) {
         const room = roomOfPeer.get(profile.id);
         if (friendship.status !== "accepted" || !room) continue;
         peerOfRoom.set(room, profile.id);
-        names.set(profile.id, shownName(profile));
+        chats.set(profile.id, { name: shownName(profile), isGroup: false });
       }
       for (const group of groups ?? []) {
         peerOfRoom.set(group.id, group.id);
-        names.set(
-          group.id,
-          groupTitle(group, userId, latestRef.current.t("group"))
-        );
+        chats.set(group.id, {
+          name: groupTitle(group, userId, latestRef.current.t("group")),
+          isGroup: true,
+        });
       }
+      if (!cancelled) setChats(chats);
     };
 
     const notify = (peer: string) => {
       const { navigate: go, t: translate } = latestRef.current;
       try {
-        const toast = new Notification(names.get(peer) ?? "", {
-          // A group's peer id is its room id.
+        const toast = new Notification(chats.get(peer)?.name ?? "", {
           body: translate(
-            peerOfRoom.has(peer) ? "new_group_message" : "new_message"
+            chats.get(peer)?.isGroup ? "new_group_message" : "new_message"
           ),
         });
         toast.onclick = () => {
           window.focus();
-          go("/friends");
+          go(`/friends?chat=${peer}`);
         };
       } catch (err) {
         logger.error("Failed to show message notification", err);

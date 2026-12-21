@@ -57,6 +57,8 @@ export interface DmMessage {
   origin: string;
   is_edited: boolean | null;
   reply_to_message_id: string | null;
+  /** Set on the new format: the server only holds a placeholder, the text is in Rust. */
+  sender_device?: string | null;
   /** Absent on a row that was just inserted: nobody can have reacted yet. */
   message_reactions?: MessageReaction[];
 }
@@ -363,7 +365,7 @@ export const fetchLastMessage = shareInFlight(
     orThrow<DmMessage[]>(
       await messapp
         .from("messages")
-        .select(MESSAGE_COLUMNS)
+        .select(`${MESSAGE_COLUMNS}, sender_device`)
         .eq("dm_room_id", roomId)
         .eq("origin", ORIGIN)
         .eq("is_deleted", false)

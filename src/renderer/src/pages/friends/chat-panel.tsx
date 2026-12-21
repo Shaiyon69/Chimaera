@@ -407,6 +407,8 @@ export function ChatPanel({
     [e2ee, roomId, keyring, peerKey]
   );
 
+  // Set while the error on screen is about the device check.
+  const peerFailedRef = useRef(false);
   const loadPeer = useCallback(async () => {
     const token = await chatToken();
     const states = await Promise.all(
@@ -429,6 +431,10 @@ export function ChatPanel({
             blocked: false,
           }
     );
+    if (peerFailedRef.current) {
+      peerFailedRef.current = false;
+      setError(null);
+    }
     // `peer` is rebuilt on every render; only its id identifies the chat.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peer.id]);
@@ -481,6 +487,17 @@ export function ChatPanel({
     [userId]
   );
 
+  // The chats list may sync for a preview and take this room's new messages from the mailbox.
+  useEffect(() => {
+    if (!e2ee || !roomId) return;
+    return window.electron.onChatRoomsChanged((rooms) => {
+      if (!rooms.includes(roomId)) return;
+      loadLatest(roomId).catch((err) =>
+        logger.error("Failed to load new messages", err)
+      );
+    });
+  }, [e2ee, roomId, loadLatest]);
+
   const clearPending = useCallback(() => {
     if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
     pendingUrlRef.current = null;
@@ -516,7 +533,13 @@ export function ChatPanel({
           history = page.map((m) => toChatLine(m, userId));
           full = page.length === MESSAGE_PAGE_SIZE;
           void (async () => {
-            await loadPeer();
+            // The composer stays locked without this check, so say so and offer a retry.
+            await loadPeer().catch((err) => {
+              logger.error("Failed to check the other person's devices", err);
+              if (cancelled) return;
+              peerFailedRef.current = true;
+              setError(t("action_failed"));
+            });
             if (!(await syncRoom(room)) || cancelled) return;
             await loadLatest(room);
           })().catch((err) => logger.error("Chat sync failed", err));
@@ -654,13 +677,21 @@ export function ChatPanel({
         onActivity?.();
       })().catch((err) => logger.error("Chat sync failed", err));
     };
+    const recheck = () => {
+      loadPeer().catch((err) =>
+        logger.error("Failed to check the other person's devices", err)
+      );
+      sync();
+    };
     const stop = onChatEvent(sync);
-    window.addEventListener("focus", sync);
+    window.addEventListener("focus", recheck);
+    window.addEventListener("online", recheck);
     return () => {
       stop();
-      window.removeEventListener("focus", sync);
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("online", recheck);
     };
-  }, [e2eeReady, roomId, syncRoom, loadLatest, onActivity]);
+  }, [e2eeReady, roomId, loadPeer, syncRoom, loadLatest, onActivity]);
 
   useEffect(() => {
     // No number until they have an account key; the dialog says so instead.

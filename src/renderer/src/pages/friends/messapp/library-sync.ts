@@ -17,7 +17,7 @@ const DELETE_BATCH = 100;
 const FIRST_SYNC_MS = 5_000;
 const DEBOUNCE_MS = 30_000;
 
-const fetchServerRows = async (userId: string) => {
+export const fetchServerRows = async (userId: string) => {
   const rows: LibraryRow[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await messapp

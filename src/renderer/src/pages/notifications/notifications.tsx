@@ -17,9 +17,13 @@ import type {
   Badge,
   NotificationsChangedDetail,
 } from "@types";
+import { markRead, useUnreadChats } from "../friends/messapp/unread";
+import {
+  matchesFilter,
+  NOTIFICATION_FILTERS,
+  type NotificationFilter,
+} from "./filter-core";
 import "./notifications.scss";
-
-type NotificationFilter = "all" | "unread";
 
 const STAGGER_DELAY_MS = 70;
 const EXIT_DURATION_MS = 250;
@@ -37,6 +41,23 @@ export default function Notifications() {
   const [localNotifications, setLocalNotifications] = useState<
     LocalNotification[]
   >([]);
+  // Unread chats are never stored as notifications: reading the chat clears them.
+  const { t: tMessapp } = useTranslation("messapp");
+  const unreadChats = useUnreadChats();
+  const messageNotifications = useMemo<LocalNotification[]>(
+    () =>
+      unreadChats.map(({ peer, name, isGroup, createdAt }) => ({
+        id: peer,
+        type: "MESSAGE_RECEIVED",
+        title: name,
+        description: tMessapp(isGroup ? "new_group_message" : "new_message"),
+        pictureUrl: null,
+        url: `/friends?chat=${peer}`,
+        isRead: false,
+        createdAt,
+      })),
+    [unreadChats, tMessapp]
+  );
   const [badges, setBadges] = useState<Badge[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isClearing, setIsClearing] = useState(false);
@@ -76,7 +97,7 @@ export default function Notifications() {
 
   useEffect(() => {
     fetchAllNotifications();
-  }, [fetchAllNotifications, filter]);
+  }, [fetchAllNotifications]);
 
   useEffect(() => {
     const unsubscribe = window.electron.onLocalNotificationCreated(
@@ -109,28 +130,22 @@ export default function Notifications() {
       .filter((n) => n.priority !== 1)
       .map((n) => ({ ...n, source: "api" as const }));
 
-    // Filter local notifications based on current filter
-    const filteredLocalNotifications =
-      filter === "unread"
-        ? localNotifications.filter((n) => !n.isRead)
-        : localNotifications;
-
-    const localWithSource: MergedNotification[] =
-      filteredLocalNotifications.map((n) => ({
-        ...n,
-        source: "local" as const,
-      }));
+    const localWithSource: MergedNotification[] = [
+      ...localNotifications,
+      ...messageNotifications,
+    ].map((n) => ({ ...n, source: "local" as const }));
 
     const lowPriority = [...lowPriorityApi, ...localWithSource].sort(
       sortByDate
     );
 
     return [...highPriority, ...lowPriority];
-  }, [apiNotifications, localNotifications, filter]);
+  }, [apiNotifications, localNotifications, messageNotifications]);
 
-  const displayedNotifications = useMemo(() => {
-    return mergedNotifications;
-  }, [mergedNotifications]);
+  const displayedNotifications = useMemo(
+    () => mergedNotifications.filter((n) => matchesFilter(n, filter)),
+    [mergedNotifications, filter]
+  );
 
   const notifyCountChange = useCallback(
     (detail?: NotificationsChangedDetail) => {
@@ -173,19 +188,32 @@ export default function Notifications() {
 
   const handleMarkAllAsRead = useCallback(async () => {
     try {
-      // Mark all local notifications as read
-      await window.electron.markAllLocalNotificationsRead();
+      // Only what the current filter shows.
+      const ids = new Set<string>();
+      for (const n of displayedNotifications) {
+        if (n.type === "MESSAGE_RECEIVED") markRead(n.id);
+        else if (n.source === "local" && !n.isRead) ids.add(n.id);
+      }
+      await Promise.all(
+        [...ids].map((id) => window.electron.markLocalNotificationRead(id))
+      );
       setLocalNotifications((prev) =>
-        prev.map((n) => ({ ...n, isRead: true }))
+        prev.map((n) => (ids.has(n.id) ? { ...n, isRead: true } : n))
       );
 
-      notifyCountChange({ resetApiUnread: true });
+      notifyCountChange();
       showSuccessToast(t("marked_all_as_read"));
     } catch (error) {
       logger.error("Failed to mark all as read", error);
       showErrorToast(t("failed_to_mark_as_read"));
     }
-  }, [showSuccessToast, showErrorToast, t, notifyCountChange]);
+  }, [
+    displayedNotifications,
+    showSuccessToast,
+    showErrorToast,
+    t,
+    notifyCountChange,
+  ]);
 
   const handleDismiss = useCallback(
     async (id: string, source: "api" | "local") => {
@@ -215,7 +243,9 @@ export default function Notifications() {
 
   const removeNotificationFromState = useCallback(
     (notification: MergedNotification) => {
-      if (notification.source === "api") {
+      if (notification.type === "MESSAGE_RECEIVED") {
+        markRead(notification.id);
+      } else if (notification.source === "api") {
         setApiNotifications((prev) =>
           prev.filter((n) => n.id !== notification.id)
         );
@@ -273,8 +303,13 @@ export default function Notifications() {
       await new Promise((resolve) => setTimeout(resolve, EXIT_DURATION_MS));
 
       // Perform actual backend deletions (state is already cleared by staggered removal)
-      await window.electron.clearAllLocalNotifications();
-      notifyCountChange({ resetApiUnread: true });
+      // Only what the filter showed, so clearing one filter keeps the rest.
+      await Promise.all(
+        notificationsToRemove
+          .filter((n) => n.source === "local" && n.type !== "MESSAGE_RECEIVED")
+          .map((n) => window.electron.deleteLocalNotification(n.id))
+      );
+      notifyCountChange();
       showSuccessToast(t("cleared_all"));
     } catch (error) {
       logger.error("Failed to clear all notifications", error);
@@ -321,8 +356,16 @@ export default function Notifications() {
         {notification.source === "local" ? (
           <LocalNotificationItem
             notification={notification}
-            onDismiss={(id) => handleDismiss(id, "local")}
-            onMarkAsRead={(id) => handleMarkAsRead(id, "local")}
+            onDismiss={(id) =>
+              notification.type === "MESSAGE_RECEIVED"
+                ? markRead(id)
+                : handleDismiss(id, "local")
+            }
+            onMarkAsRead={(id) =>
+              notification.type === "MESSAGE_RECEIVED"
+                ? markRead(id)
+                : handleMarkAsRead(id, "local")
+            }
           />
         ) : (
           <NotificationItem
@@ -336,22 +379,9 @@ export default function Notifications() {
     );
   };
 
-  const unreadCount = useMemo(() => {
-    const apiUnread = apiNotifications.filter((n) => !n.isRead).length;
-    const localUnread = localNotifications.filter((n) => !n.isRead).length;
-    return apiUnread + localUnread;
-  }, [apiNotifications, localNotifications]);
-
-  const totalCount = apiNotifications.length + localNotifications.length;
-
   const renderFilterTabs = () => (
     <div className="notifications__filter-tabs" role="group">
-      {(
-        [
-          ["all", t("filter_all"), totalCount],
-          ["unread", t("filter_unread"), unreadCount],
-        ] as const
-      ).map(([value, label, count]) => (
+      {NOTIFICATION_FILTERS.map((value) => (
         <button
           key={value}
           type="button"
@@ -359,8 +389,10 @@ export default function Notifications() {
           aria-pressed={filter === value}
           onClick={() => handleFilterChange(value)}
         >
-          {label}
-          <span className="notifications__tab-badge">{count}</span>
+          {t(`filter_${value}`)}
+          <span className="notifications__tab-badge">
+            {mergedNotifications.filter((n) => matchesFilter(n, value)).length}
+          </span>
         </button>
       ))}
     </div>
@@ -385,7 +417,7 @@ export default function Notifications() {
     },
   ].filter((group) => group.items.length > 0);
 
-  const hasNoNotifications = mergedNotifications.length === 0;
+  const hasNoNotifications = displayedNotifications.length === 0;
   const shouldDisableActions = isClearing || hasNoNotifications;
 
   const renderContent = () => {
@@ -445,9 +477,9 @@ export default function Notifications() {
                 </div>
                 <h2>{t("empty_title")}</h2>
                 <p>
-                  {filter === "unread"
-                    ? t("empty_filter_description")
-                    : t("empty_description")}
+                  {filter === "all"
+                    ? t("empty_description")
+                    : t("empty_filter_description")}
                 </p>
               </div>
             ) : (

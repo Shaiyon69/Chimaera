@@ -10,7 +10,11 @@ import {
 import { userProfileContext } from "@renderer/context";
 import { Link } from "@renderer/components";
 import { useFillScrollTarget, useFormat } from "@renderer/hooks";
-import { buildGameAchievementPath, isGameCompleted } from "@renderer/helpers";
+import {
+  buildGameAchievementPath,
+  buildGameDetailsPath,
+  isGameCompleted,
+} from "@renderer/helpers";
 import { ClassicsIcon } from "@renderer/pages/library/category-filter";
 import {
   hasSteamLibraryGames,
@@ -52,7 +56,7 @@ export function AchievementsTab({
 }: Readonly<AchievementsTabProps>) {
   const { t } = useTranslation("user_profile");
   const { numberFormatter } = useFormat();
-  const { userProfile } = useContext(userProfileContext);
+  const { isMe, userProfile } = useContext(userProfileContext);
   const [filter, setFilter] = useState<CompletionFilter>("all");
   const [steamOnly, setSteamOnly] = useState(false);
 
@@ -191,10 +195,15 @@ export function AchievementsTab({
             return (
               <li key={`${game.shop}-${game.objectId}`}>
                 <Link
-                  to={buildGameAchievementPath(
-                    game,
-                    userProfile ? { userId: userProfile.id } : undefined
-                  )}
+                  to={
+                    // Friends share only their totals, not each achievement.
+                    isMe
+                      ? buildGameAchievementPath(
+                          game,
+                          userProfile ? { userId: userProfile.id } : undefined
+                        )
+                      : buildGameDetailsPath(game)
+                  }
                   className={`achievements-tab__row${completed ? " achievements-tab__row--completed" : ""}`}
                 >
                   {art && (

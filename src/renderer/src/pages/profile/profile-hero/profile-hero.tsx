@@ -12,6 +12,12 @@ import { GameVisibilityBadge } from "@renderer/components/game-visibility-badge/
 import { EditProfileModal } from "../edit-profile-modal/edit-profile-modal";
 import Skeleton from "react-loading-skeleton";
 import { useBannerUpload } from "../use-banner-upload";
+import { usePresence } from "@renderer/pages/friends/messapp/presence";
+import {
+  useAcceptedFriends,
+  useMessappUserId,
+} from "@renderer/pages/friends/messapp/use-messapp";
+import type { GameShop } from "@types";
 import "./profile-hero.scss";
 
 export function ProfileHero() {
@@ -24,6 +30,12 @@ export function ProfileHero() {
   const { numberFormatter } = useFormat();
 
   const { gameRunning } = useAppSelector((state) => state.gameRunning);
+
+  const friends = useAcceptedFriends(useMessappUserId());
+  const friendId = !isMe && userProfile ? userProfile.id : null;
+  const friendGame = usePresence(friendId ? [friendId] : [])(
+    friendId ?? ""
+  ).playing;
 
   const { t } = useTranslation("user_profile");
   const { formatDistance } = useDate();
@@ -59,7 +71,14 @@ export function ProfileHero() {
           t("stat_trophies"),
           numberFormatter.format(userStats.unlockedAchievementSum ?? 0),
         ],
-        [t("friends"), numberFormatter.format(userStats.friendsCount)],
+        ...(isMe
+          ? [
+              [t("friends"), numberFormatter.format(friends.length)] as [
+                string,
+                string,
+              ],
+            ]
+          : []),
       ]
     : [];
 
@@ -74,8 +93,17 @@ export function ProfileHero() {
 
       return null;
     }
-    return userProfile?.currentGame;
-  }, [isMe, userProfile, gameRunning]);
+    if (!friendGame) return null;
+
+    return {
+      title: friendGame.title,
+      objectId: friendGame.objectId,
+      shop: friendGame.shop as GameShop,
+      sessionDurationInSeconds: friendGame.startedAt
+        ? (Date.now() - friendGame.startedAt) / 1000
+        : 0,
+    };
+  }, [isMe, friendGame, gameRunning]);
 
   return (
     <>

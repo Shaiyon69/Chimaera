@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { CommentDiscussionIcon } from "@primer/octicons-react";
 
 import { useLastMessages } from "./messapp/use-last-messages";
@@ -49,6 +50,20 @@ export default function Friends() {
     setActive(null);
     setActiveGroupId(null);
   }, [messappState.userId]);
+  // A message notification links here with the chat to open: a group id or a friend's id.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedChat = searchParams.get("chat");
+  const linkedGroup = groups?.find((group) => group.id === linkedChat);
+  const linkedFriend = messappState.friends.find(
+    (f) => f.profile.id === linkedChat && f.friendship.status === "accepted"
+  );
+  useEffect(() => {
+    if (!linkedGroup && !linkedFriend) return;
+    setActiveGroupId(linkedGroup?.id ?? null);
+    setActive(linkedGroup ? null : (linkedFriend ?? null));
+    setSearchParams({}, { replace: true });
+  }, [linkedGroup, linkedFriend, setSearchParams]);
+
   // Tells the inbox which chat is on screen so its messages count as read.
   useEffect(() => {
     setViewingPeer(activeId);

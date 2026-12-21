@@ -8,6 +8,16 @@ import {
   type ReadMarks,
 } from "./unread-core";
 
+export interface ChatInfo {
+  name: string;
+  isGroup: boolean;
+}
+
+export interface UnreadChat extends ChatInfo {
+  peer: string;
+  createdAt: string;
+}
+
 // Module-level so the nav dock and the Friends page share one view of the inbox.
 // Read marks live only on this device; the shared MESSAPP schema has no place for them.
 const readKey = (userId: string) => `messapp:read:${userId}`;
@@ -17,11 +27,20 @@ let latest = new Map<string, LatestMessage>();
 let read: ReadMarks = {};
 let viewing: string | null = null;
 let unread: ReadonlySet<string> = new Set();
+let chats = new Map<string, ChatInfo>();
+let unreadChats: UnreadChat[] = [];
 
 const listeners = new Set<() => void>();
 
 const publish = () => {
   unread = unreadPeers(latest, read);
+  unreadChats = [...unread].flatMap((peer) => {
+    const chat = chats.get(peer);
+    const message = latest.get(peer);
+    return chat && message
+      ? [{ ...chat, peer, createdAt: message.createdAt }]
+      : [];
+  });
   listeners.forEach((listener) => listener());
 };
 
@@ -51,6 +70,12 @@ export const markRead = (peer: string) => {
 
   read = { ...read, [peer]: message.createdAt };
   persist();
+  publish();
+};
+
+/** Names for the unread chats, by peer id. */
+export const setChats = (next: Map<string, ChatInfo>) => {
+  chats = next;
   publish();
 };
 
@@ -114,4 +139,12 @@ export const useUnreadPeers = () =>
     subscribe,
     () => unread,
     () => unread
+  );
+
+/** The same peers with what the notifications page shows for them. */
+export const useUnreadChats = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => unreadChats,
+    () => unreadChats
   );

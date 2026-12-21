@@ -6,8 +6,6 @@
   gap: calc(globals.$spacing-unit * 2);
   padding: calc(globals.$spacing-unit * 3);
   width: 100%;
-  max-width: 800px;
-  margin: 0 auto;
   min-height: calc(100vh - 200px);
 
   &__header {
@@ -135,11 +133,11 @@
 
 // Orion: count chips, quiet text actions, cards grouped by day.
 .notifications {
-  max-width: 920px;
-  padding: 16px 24px 24px;
+  padding: 8px 12px 24px;
 
   &__filter-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 0;
     background: none;

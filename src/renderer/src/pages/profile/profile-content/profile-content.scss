@@ -26,7 +26,7 @@
     display: flex;
     gap: calc(globals.$spacing-unit * 2);
     flex-direction: column;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
 
     @media (min-width: 1024px) {
       max-width: 300px;
@@ -96,7 +96,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     flex-shrink: 0;
 
     &:hover {
@@ -680,7 +680,7 @@
 
     &-action-button {
       cursor: pointer;
-      transition: all ease 0.2s;
+      @include globals.transition-paint;
 
       &:hover:not(:disabled) {
         background: rgb(var(--shade) / 0.6);
@@ -718,7 +718,7 @@
       background: var(--bg-2);
       border: 2px dashed rgba(255, 255, 255, 0.3);
       position: relative;
-      transition: all ease 0.2s;
+      @include globals.transition-paint;
 
       &::before {
         content: "Drop here to " attr(data-action);
@@ -741,6 +741,10 @@
     &__tab-panels {
       display: block;
     }
+  }
+
+  &__tab-panel {
+    @include globals.enter;
   }
 }
 
@@ -918,7 +922,7 @@
   font-size: 0.875rem;
   cursor: pointer;
   text-decoration: none;
-  transition: all 0.2s ease;
+  @include globals.transition-paint;
 
   &:hover {
     text-decoration: underline;
@@ -951,7 +955,7 @@
   color: #ccc;
   font-size: 14px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  @include globals.transition-paint;
 
   &:hover {
     background: var(--line);
@@ -979,7 +983,7 @@
   padding: 6px 10px;
   color: #f44336;
   cursor: pointer;
-  transition: all 0.2s ease;
+  @include globals.transition-paint;
 
   &:hover {
     background: rgba(244, 67, 54, 0.2);
@@ -991,12 +995,16 @@
 // Orion: hero + recently played on the left, friends card on the right.
 .profile-content__overview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: 20px;
   padding: 8px 24px 0 28px;
   align-items: stretch;
 
   @media (max-width: 1100px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  &--single {
     grid-template-columns: minmax(0, 1fr);
   }
 }

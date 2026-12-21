@@ -1,8 +1,9 @@
-import { cachedImage } from "@shared";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import { Link } from "@renderer/components";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
-import { useCallback, useContext, useMemo, useState } from "react";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { GameArt } from "@renderer/components/game-art/game-art";
+import { useCallback, useContext, useMemo } from "react";
 import { userProfileContext } from "@renderer/context";
 import { useTranslation } from "react-i18next";
 import { ClockIcon, TrophyIcon } from "@primer/octicons-react";
@@ -16,29 +17,24 @@ const playedAt = (game: UserGame) =>
   game.lastTimePlayed ? new Date(game.lastTimePlayed).getTime() : 0;
 
 function ActivityArt({ game }: Readonly<{ game: UserGame }>) {
-  const [hasError, setHasError] = useState(false);
-  const src =
-    game.customLibraryHeroImageUrl ??
-    game.libraryHeroImageUrl ??
-    game.customLibraryImageUrl ??
-    game.coverImageUrl;
-
-  if (!src || hasError) {
-    return (
-      <ArtFallback
-        title={game.title}
-        variant="banner"
-        className="recent-games__art"
-      />
-    );
-  }
-
   return (
-    <img
+    <GameArt
       className="recent-games__art"
-      src={cachedImage(src)}
-      alt=""
-      onError={() => setHasError(true)}
+      onLoad={tintFromArt}
+      sources={[
+        game.customLibraryHeroImageUrl,
+        game.libraryHeroImageUrl,
+        game.customLibraryImageUrl,
+        game.coverImageUrl,
+        game.libraryImageUrl,
+      ]}
+      fallback={
+        <ArtFallback
+          title={game.title}
+          variant="banner"
+          className="recent-games__art"
+        />
+      }
     />
   );
 }
@@ -105,7 +101,6 @@ export function RecentGamesBox() {
         })
       : t("played_recently");
 
-  const featuredLogo = featured.customLogoImageUrl ?? featured.logoImageUrl;
   const featuredProgress =
     featured.achievementCount > 0
       ? featured.unlockedAchievementCount / featured.achievementCount
@@ -116,22 +111,22 @@ export function RecentGamesBox() {
       <Link
         to={buildGameDetailsPath(featured)}
         className="recent-games__featured"
+        data-art-tint
       >
         <ActivityArt game={featured} />
         <span className="recent-games__featured-shade" aria-hidden="true" />
         <span className="recent-games__featured-content">
           <span className="recent-games__eyebrow">{lastPlayed(featured)}</span>
-          {featuredLogo ? (
-            <img
-              className="recent-games__featured-logo"
-              src={cachedImage(featuredLogo)}
-              alt={featured.title}
-            />
-          ) : (
-            <span className="recent-games__featured-title">
-              {featured.title}
-            </span>
-          )}
+          <GameArt
+            className="recent-games__featured-logo"
+            sources={[featured.customLogoImageUrl, featured.logoImageUrl]}
+            alt={featured.title}
+            fallback={
+              <span className="recent-games__featured-title">
+                {featured.title}
+              </span>
+            }
+          />
           {meta(featured)}
           {featuredProgress !== null && (
             <span className="recent-games__bar">
@@ -151,6 +146,7 @@ export function RecentGamesBox() {
               <Link
                 to={buildGameDetailsPath(game)}
                 className="recent-games__card"
+                data-art-tint
               >
                 <ActivityArt game={game} />
                 <span className="recent-games__card-body">

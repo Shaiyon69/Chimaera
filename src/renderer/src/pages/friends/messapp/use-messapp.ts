@@ -23,6 +23,9 @@ export const readFriendsCache = (userId: string): FriendRow[] => {
 export const currentAccessToken = async () =>
   (await messapp.auth.getSession()).data.session?.access_token ?? null;
 
+export const currentUserId = async () =>
+  (await messapp.auth.getSession()).data.session?.user.id ?? null;
+
 export type FriendsStatus = "loading" | "ready" | "error";
 
 /** Drops Chimaera's old key entry and cached friends, then ends the session. The shared
@@ -56,6 +59,21 @@ export function useMessappUserId() {
   }, []);
 
   return userId;
+}
+
+/** Accepted friends, cached first so the list shows straight away. */
+export function useAcceptedFriends(userId: string | null) {
+  const [friends, setFriends] = useState<FriendRow[]>([]);
+
+  useEffect(() => {
+    if (!userId) return setFriends([]);
+    setFriends(readFriendsCache(userId));
+    fetchFriends(userId)
+      .then(setFriends)
+      .catch((err) => logger.error("Failed to load friends", err));
+  }, [userId]);
+
+  return friends.filter((f) => f.friendship.status === "accepted");
 }
 
 export function useMessapp() {

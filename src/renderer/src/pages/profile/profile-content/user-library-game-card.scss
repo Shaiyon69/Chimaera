@@ -6,7 +6,7 @@
     overflow: hidden;
     position: relative;
     display: flex;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     cursor: grab;
     container-type: inline-size;
 
@@ -31,7 +31,7 @@
   }
 
   &__container {
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
 
     &:hover {
       transform: scale(1.05);
@@ -74,7 +74,7 @@
     gap: 4px;
     padding: 4px;
     box-shadow: 0 2px 4px rgb(var(--shade) / 0.2);
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
 
     &-long {
       display: inline;

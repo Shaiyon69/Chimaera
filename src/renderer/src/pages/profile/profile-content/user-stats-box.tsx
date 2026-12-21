@@ -18,6 +18,10 @@ import {
   TrophyIcon,
   VerifiedIcon,
 } from "@primer/octicons-react";
+import {
+  useAcceptedFriends,
+  useMessappUserId,
+} from "@renderer/pages/friends/messapp/use-messapp";
 import type { UserGame } from "@types";
 import { BadgesBox } from "./badges-box";
 import "./user-stats-box.scss";
@@ -42,8 +46,9 @@ interface StatRow {
 }
 
 export function UserStatsBox() {
-  const { userStats, userProfile, libraryGames, pinnedGames } =
+  const { isMe, userStats, userProfile, libraryGames, pinnedGames } =
     useContext(userProfileContext);
+  const friends = useAcceptedFriends(useMessappUserId());
   const { t } = useTranslation("user_profile");
   const { numberFormatter } = useFormat();
 
@@ -167,12 +172,16 @@ export function UserStatsBox() {
       label: t("average_completion"),
       value: `${Math.floor(averageCompletion * 100)}%`,
     },
-    {
-      key: "friends",
-      icon: <PeopleIcon size={22} />,
-      label: t("friends"),
-      value: numberFormatter.format(userStats.friendsCount),
-    },
+    ...(isMe
+      ? [
+          {
+            key: "friends",
+            icon: <PeopleIcon size={22} />,
+            label: t("friends"),
+            value: numberFormatter.format(friends.length),
+          },
+        ]
+      : []),
   ];
 
   const panels = [
@@ -273,10 +282,14 @@ export function UserStatsBox() {
               return (
                 <li key={`${game.shop}-${game.objectId}`}>
                   <Link
-                    to={buildGameAchievementPath(
-                      game,
-                      userProfile ? { userId: userProfile.id } : undefined
-                    )}
+                    to={
+                      isMe
+                        ? buildGameAchievementPath(
+                            game,
+                            userProfile ? { userId: userProfile.id } : undefined
+                          )
+                        : buildGameDetailsPath(game)
+                    }
                     className="user-stats__cover"
                     title={game.title}
                   >

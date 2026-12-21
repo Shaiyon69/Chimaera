@@ -53,8 +53,8 @@
     border: none;
     border-radius: 20px;
     // Same hue as the title tint, dimmed for the card surface.
-    background: color-mix(in srgb, var(--tint) 14%, #1b1c1f);
-    color: var(--tint);
+    background: color-mix(in srgb, var(--art-accent, var(--tint)) 14%, #1b1c1f);
+    color: var(--art-accent, var(--tint));
     font: inherit;
     text-align: left;
     cursor: pointer;
@@ -70,18 +70,21 @@
     }
   }
 
-  &__badge {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    margin-bottom: 8px;
-    border-radius: 30%;
+  // Bleeds to the card's edges, over its padding.
+  &__art {
+    position: relative;
+    align-self: stretch;
+    aspect-ratio: 460 / 215;
+    margin: -18px -18px 8px;
+    border-radius: 20px 20px 0 0;
     overflow: hidden;
-    font-family: Outfit, sans-serif;
-    font-size: 22px;
-    font-weight: 600;
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
   &__name {
@@ -112,7 +115,7 @@
       display: block;
       height: 100%;
       border-radius: 3px;
-      background: var(--tint);
+      background: var(--art-accent, var(--tint));
     }
   }
 }
@@ -144,7 +147,15 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    overflow-y: auto;
+    // Takes the height left in the card and never adds to it; four rows at least.
+    flex: 1 1 0px;
+    min-height: 230px;
+    overflow: hidden;
+
+    li {
+      flex: 1 0 56px;
+      max-height: 68px;
+    }
   }
 
   &__row {
@@ -152,7 +163,8 @@
     align-items: center;
     gap: 14px;
     width: 100%;
-    padding: 8px 6px;
+    height: 100%;
+    padding: 0 6px;
     border: none;
     border-radius: 16px;
     background: transparent;

@@ -54,7 +54,7 @@
     background: rgb(var(--shade) / 0.65);
     color: globals.$body-color;
     cursor: pointer;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
 
     svg {
       pointer-events: none;

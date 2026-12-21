@@ -26,7 +26,6 @@ import {
   useSouvenirContentWarning,
 } from "@shared";
 import { LockedProfile } from "./locked-profile";
-import { ReportProfile } from "../report-profile/report-profile";
 import { RecentGamesBox } from "./recent-games-box";
 import { ProfileFriendsCard, ProfileRecentlyPlayed } from "./profile-overview";
 import { ProfileTabs, type ProfileTabType } from "./profile-tabs";
@@ -337,8 +336,6 @@ export function ProfileContent() {
               )}
             </AnimatePresence>
           </div>
-
-          <ReportProfile />
         </div>
       </section>
     );
@@ -346,14 +343,16 @@ export function ProfileContent() {
 
   return (
     <div>
-      <div className="profile-content__overview">
+      <div
+        className={`profile-content__overview${isMe ? "" : " profile-content__overview--single"}`}
+      >
         <div className="profile-content__overview-main">
           <ProfileHero />
           {showOverview && (
             <ProfileRecentlyPlayed onSeeAll={() => setActiveTab("activity")} />
           )}
         </div>
-        {showOverview && <ProfileFriendsCard />}
+        {showOverview && isMe && <ProfileFriendsCard />}
       </div>
 
       {content}

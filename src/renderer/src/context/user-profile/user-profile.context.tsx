@@ -9,6 +9,15 @@ import {
   type ProfileLibraryFilter,
 } from "@renderer/helpers";
 import { useAppSelector, useToast } from "@renderer/hooks";
+import { fetchFriends } from "@renderer/pages/friends/messapp/api";
+import {
+  friendLibraryPage,
+  friendStats,
+  toFriendProfile,
+} from "@renderer/pages/friends/messapp/friend-profile-core";
+import { fetchServerRows } from "@renderer/pages/friends/messapp/library-sync";
+import type { LibraryRow } from "@renderer/pages/friends/messapp/library-sync-core";
+import { currentUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import type {
   Badge,
   ProfileSouvenir,
@@ -24,6 +33,7 @@ import {
   getSouvenirKey,
   normalizeProfileSouvenir,
 } from "@shared";
+import { logger } from "@renderer/logger";
 import { average } from "color.js";
 
 import { createContext, useCallback, useEffect, useRef, useState } from "react";
@@ -111,6 +121,10 @@ export const userProfileContext = createContext<UserProfileContext>({
 const { Provider } = userProfileContext;
 export const { Consumer: UserProfileContextConsumer } = userProfileContext;
 
+/** The only id hydraApi answers; every other profile is a Messapp friend. */
+const LOCAL_USER_ID = "local";
+const LIBRARY_PAGE_SIZE = 12;
+
 const DEFAULT_PROFILE_LIBRARY_FILTER = getProfileLibraryFilter("all");
 
 export interface UserProfileContextProviderProps {
@@ -148,8 +162,27 @@ export function UserProfileContextProvider({
   const [loadedLibrarySortBy, setLoadedLibrarySortBy] = useState<string | null>(
     null
   );
-  const previousUserIdRef = useRef(userId);
   const userStatsRequestIdRef = useRef(0);
+
+  const isFriend = userId !== LOCAL_USER_ID;
+  const friendRowsRef = useRef<Promise<LibraryRow[]> | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // One read serves the profile, its stats and every library page.
+  const getFriendRows = useCallback(() => {
+    friendRowsRef.current ??= fetchServerRows(userId).catch((error) => {
+      friendRowsRef.current = null;
+      throw error;
+    });
+    return friendRowsRef.current;
+  }, [userId]);
 
   const isMe = userDetails?.id === userProfile?.id;
 
@@ -179,17 +212,59 @@ export function UserProfileContextProvider({
 
       const requestId = ++userStatsRequestIdRef.current;
 
-      window.electron.hydraApi
-        .get<UserStats>(`/users/${userId}/stats?${params.toString()}`, {
-          needsAuth: false,
-        })
+      const request = isFriend
+        ? getFriendRows().then((rows) => friendStats(rows, filter.shops))
+        : window.electron.hydraApi.get<UserStats>(
+            `/users/${userId}/stats?${params.toString()}`,
+            { needsAuth: false }
+          );
+
+      request
         .then((stats) => {
           if (requestId !== userStatsRequestIdRef.current) return;
 
           setUserStats(stats);
-        });
+        })
+        .catch((error) => logger.error("Failed to load profile stats", error));
     },
-    [userId]
+    [userId, isFriend, getFriendRows]
+  );
+
+  const fetchLibraryPage = useCallback(
+    async (
+      page: number,
+      sortBy: string | undefined,
+      filter: ProfileLibraryFilter
+    ) => {
+      const skip = page * LIBRARY_PAGE_SIZE;
+
+      if (isFriend) {
+        return {
+          library: friendLibraryPage(
+            await getFriendRows(),
+            filter.shops,
+            sortBy,
+            skip,
+            LIBRARY_PAGE_SIZE
+          ),
+          pinnedGames: [],
+        };
+      }
+
+      const params = new URLSearchParams();
+      params.append("take", String(LIBRARY_PAGE_SIZE));
+      params.append("skip", String(skip));
+      appendProfileLibraryFilterParams(params, filter);
+      if (sortBy) {
+        params.append("sortBy", sortBy);
+      }
+
+      return window.electron.hydraApi.get<{
+        library: UserGame[];
+        pinnedGames: UserGame[];
+      }>(`/users/${userId}/library?${params.toString()}`, { needsAuth: false });
+    },
+    [userId, isFriend, getFriendRows]
   );
 
   const getUserLibraryGames = useCallback(
@@ -205,20 +280,7 @@ export function UserProfileContextProvider({
       }
 
       try {
-        const params = new URLSearchParams();
-        params.append("take", "12");
-        params.append("skip", "0");
-        appendProfileLibraryFilterParams(params, filter);
-        if (sortBy) {
-          params.append("sortBy", sortBy);
-        }
-
-        const url = `/users/${userId}/library?${params.toString()}`;
-
-        const response = await window.electron.hydraApi.get<{
-          library: UserGame[];
-          pinnedGames: UserGame[];
-        }>(url, { needsAuth: false });
+        const response = await fetchLibraryPage(0, sortBy, filter);
 
         if (reset) {
           setLoadedLibrarySortBy(sortBy ?? null);
@@ -227,7 +289,7 @@ export function UserProfileContextProvider({
         if (response) {
           setLibraryGames(response.library);
           setPinnedGames(response.pinnedGames);
-          setHasMoreLibraryGames(response.library.length === 12);
+          setHasMoreLibraryGames(response.library.length === LIBRARY_PAGE_SIZE);
         } else {
           setLibraryGames([]);
           setPinnedGames([]);
@@ -241,7 +303,7 @@ export function UserProfileContextProvider({
         setIsLoadingLibraryGames(false);
       }
     },
-    [userId]
+    [fetchLibraryPage]
   );
 
   const loadMoreLibraryGames = useCallback(
@@ -256,20 +318,7 @@ export function UserProfileContextProvider({
       setIsLoadingLibraryGames(true);
       try {
         const nextPage = libraryPage + 1;
-        const params = new URLSearchParams();
-        params.append("take", "12");
-        params.append("skip", String(nextPage * 12));
-        appendProfileLibraryFilterParams(params, filter);
-        if (sortBy) {
-          params.append("sortBy", sortBy);
-        }
-
-        const url = `/users/${userId}/library?${params.toString()}`;
-
-        const response = await window.electron.hydraApi.get<{
-          library: UserGame[];
-          pinnedGames: UserGame[];
-        }>(url, { needsAuth: false });
+        const response = await fetchLibraryPage(nextPage, sortBy, filter);
 
         if (response && response.library.length > 0) {
           setLibraryGames((prev) => {
@@ -280,7 +329,7 @@ export function UserProfileContextProvider({
             return [...prev, ...newGames];
           });
           setLibraryPage(nextPage);
-          setHasMoreLibraryGames(response.library.length === 12);
+          setHasMoreLibraryGames(response.library.length === LIBRARY_PAGE_SIZE);
           return true;
         } else {
           setHasMoreLibraryGames(false);
@@ -293,11 +342,14 @@ export function UserProfileContextProvider({
         setIsLoadingLibraryGames(false);
       }
     },
-    [userId, libraryPage, hasMoreLibraryGames, isLoadingLibraryGames]
+    [fetchLibraryPage, libraryPage, hasMoreLibraryGames, isLoadingLibraryGames]
   );
 
   const fetchSouvenirsPage = useCallback(
     async (sortBy: SouvenirSort, skip: number) => {
+      // Souvenirs are not shared with friends.
+      if (isFriend) return null;
+
       const language = i18n.language.split("-")[0];
       const path = buildUserSouvenirsPath({
         userId,
@@ -310,7 +362,7 @@ export function UserProfileContextProvider({
         needsAuth: Boolean(authUserId),
       });
     },
-    [authUserId, i18n.language, userId]
+    [authUserId, i18n.language, isFriend, userId]
   );
 
   const getUserSouvenirs = useCallback(
@@ -425,7 +477,18 @@ export function UserProfileContextProvider({
     [fetchSouvenirsPage]
   );
 
+  const fetchFriendProfile = useCallback(async () => {
+    const myId = await currentUserId();
+    const friends = myId ? await fetchFriends(myId) : [];
+    const friend = friends.find(
+      (row) => row.profile.id === userId && row.friendship.status === "accepted"
+    );
+    if (!friend) throw new Error("Not a friend");
+    return toFriendProfile(friend, await getFriendRows());
+  }, [userId, getFriendRows]);
+
   const getUserProfile = useCallback(async () => {
+    friendRowsRef.current = null;
     const storedFilter = getProfileLibraryFilter(readStoredProfilePlatform());
 
     getUserStats(storedFilter);
@@ -437,10 +500,14 @@ export function UserProfileContextProvider({
     profileParams.append("shop", "steam");
     profileParams.append("shop", "launchbox");
 
-    return window.electron.hydraApi
-      .get<UserProfile>(`/users/${userId}?${profileParams.toString()}`, {
-        needsAuth: false,
-      })
+    const request = isFriend
+      ? fetchFriendProfile()
+      : window.electron.hydraApi.get<UserProfile>(
+          `/users/${userId}?${profileParams.toString()}`,
+          { needsAuth: false }
+        );
+
+    return request
       .then(async (userProfile) => {
         setUserProfile(userProfile);
 
@@ -450,7 +517,9 @@ export function UserProfileContextProvider({
           );
         }
       })
-      .catch(() => {
+      .catch((error) => {
+        logger.error("Failed to load profile", error);
+        if (!isMountedRef.current) return;
         showErrorToast(t("user_not_found"));
         navigate(-1);
       });
@@ -460,6 +529,8 @@ export function UserProfileContextProvider({
     getUserLibraryGames,
     getUserSouvenirs,
     showErrorToast,
+    fetchFriendProfile,
+    isFriend,
     userId,
     t,
   ]);
@@ -476,20 +547,6 @@ export function UserProfileContextProvider({
   }, [i18n]);
 
   useEffect(() => {
-    if (previousUserIdRef.current !== userId) {
-      previousUserIdRef.current = userId;
-      setUserProfile(null);
-      setLibraryGames([]);
-      setPinnedGames([]);
-      setHeroBackground(DEFAULT_USER_PROFILE_BACKGROUND);
-      setLibraryPage(0);
-      setHasMoreLibraryGames(true);
-      setSouvenirs([]);
-      setSouvenirsTotal(0);
-      setHasReachedSouvenirLimit(false);
-      setSouvenirsHiddenReason(null);
-    }
-
     getUserProfile();
     getBadges();
   }, [getUserProfile, getBadges, authUserId, userId]);
