@@ -22,6 +22,15 @@
 
     &--active {
       @include globals.segment-active;
+
+      // Dark on the blue pill; the console icon's pastel gradient washes out there.
+      svg {
+        color: #121212;
+      }
+
+      svg[stroke] {
+        stroke: currentcolor;
+      }
     }
   }
 }

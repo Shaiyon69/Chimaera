@@ -1,149 +1,70 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { levelDBService } from "@renderer/services/leveldb.service";
 import { orderBy } from "lodash-es";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import cn from "classnames";
 
-import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
+import { SkeletonTheme } from "react-loading-skeleton";
 
-import type { DownloadSource, ShopAssets, Steam250Game } from "@types";
+import type { Steam250Game } from "@types";
+
+import { ArrowDown, Plus, Shuffle } from "lucide-react";
 
 import {
-  ArrowRight,
-  CirclePlus,
-  Download,
-  Flame,
-  Shuffle,
-  TrendingUp,
-  Trophy,
-} from "lucide-react";
-
-import { useEnterOnScroll } from "@renderer/hooks";
-import { logger } from "@renderer/logger";
-import { buildGameDetailsPath, ensureArray } from "@renderer/helpers";
+  useAppDispatch,
+  useAppSelector,
+  useEnterOnScroll,
+} from "@renderer/hooks";
+import { clearFilters, setFilters, setMode } from "@renderer/features";
+import {
+  STORE_ROW_KEYS,
+  useOwnedSteamIds,
+  useStoreRows,
+  type StoreRowKey,
+} from "@renderer/hooks/use-store-rows";
+import { buildGameDetailsPath } from "@renderer/helpers";
+import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { GameArt } from "@renderer/components/game-art/game-art";
+import { OwnedTag, PriceTag } from "@renderer/components/price-tag/price-tag";
 import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
-import { CatalogueCategory, cachedImage, iconImage } from "@shared";
+import Catalogue from "@renderer/pages/catalogue/catalogue";
+import { ContinuePlaying } from "./continue-playing";
+import { FriendsPlaying } from "./friends-playing";
+import { RecentGames } from "./recent-games";
+import { scrollToStoreBrowse } from "./store-browse";
 import "./home.scss";
 
-const categories = Object.values(CatalogueCategory);
+// Two rows of the five-column grid.
+const SHELF_SIZE = 10;
+const RECENT_GAMES = 4;
 
-const HERO_SLIDES = 5;
-const HERO_INTERVAL_MS = 8000;
-const RANKED = 4;
-// Two rows of the five-column card grid.
-const RECOMMENDED = 10;
-
-// Board's card tints: [background, foreground], cycled across the card grid.
-const CARD_TINTS = [
-  ["#20343f", "#b9dcef"],
-  ["#263d2a", "#bfe3b8"],
-  ["#2d3a26", "#c9e0b5"],
-  ["#3a2230", "#f2b8d4"],
-  ["#2b3238", "#d3dde6"],
-];
-
-// Steam's header.jpg is 460x215 and looks soft at hero size; its 616x353 capsule is sharper.
-const sharpArt = (url: string) =>
-  url.replace(/\/header\.jpg(\?.*)?$/, "/capsule_616x353.jpg");
-
-// Shows the sharper capsule, falling back to the original art when a game has none.
-function GameArt({ url }: { url: string }) {
-  const [src, setSrc] = useState(sharpArt(url));
-  useEffect(() => setSrc(sharpArt(url)), [url]);
-  return (
-    <img
-      src={cachedImage(src)}
-      alt=""
-      onError={() => src !== url && setSrc(url)}
-    />
-  );
-}
-
-const categoryIcons: Record<CatalogueCategory, typeof Flame> = {
-  [CatalogueCategory.Hot]: Flame,
-  [CatalogueCategory.Weekly]: TrendingUp,
-  [CatalogueCategory.Achievements]: Trophy,
+const TAB_LABELS: Record<StoreRowKey, string> = {
+  specials: "store_prices:specials",
+  topSellers: "store_prices:top_sellers",
+  newReleases: "store_prices:new_releases",
+  comingSoon: "store_prices:coming_soon",
+  wishlistOnSale: "store_prices:wishlist_on_sale",
 };
 
 export default function Home() {
-  const { t, i18n } = useTranslation("home");
+  const { t } = useTranslation(["home", "store_prices"]);
   const navigate = useNavigate();
+  const location = useLocation();
+  const navigationType = useNavigationType();
 
-  const [category, setCategory] = useState(CatalogueCategory.Hot);
-  const [slide, setSlide] = useState(0);
+  // Old /catalogue links and the header search land here with { browse: true }.
+  // Going back keeps that state but must return to the old scroll position.
+  useEffect(() => {
+    if (navigationType === "POP") return;
+    if ((location.state as { browse?: boolean } | null)?.browse)
+      requestAnimationFrame(scrollToStoreBrowse);
+  }, [location.key, location.state, navigationType]);
+
+  const [selectedTab, setSelectedTab] = useState<StoreRowKey>("topSellers");
   const [showAddGame, setShowAddGame] = useState(false);
 
-  const [loading, setLoading] = useState<Record<CatalogueCategory, boolean>>({
-    [CatalogueCategory.Hot]: true,
-    [CatalogueCategory.Weekly]: true,
-    [CatalogueCategory.Achievements]: true,
-  });
   const [randomGame, setRandomGame] = useState<Steam250Game | null>(null);
-  const [genres, setGenres] = useState<Record<string, string[]>>({});
-  const [heroBlurb, setHeroBlurb] = useState<string | null>(null);
-
-  const [catalogue, setCatalogue] = useState<
-    Record<CatalogueCategory, ShopAssets[]>
-  >({
-    [CatalogueCategory.Hot]: [],
-    [CatalogueCategory.Weekly]: [],
-    [CatalogueCategory.Achievements]: [],
-  });
-
-  const getCatalogue = useCallback(async (category: CatalogueCategory) => {
-    try {
-      const sources = (await levelDBService.values(
-        "downloadSources"
-      )) as DownloadSource[];
-      const downloadSources = orderBy(sources, "createdAt", "desc");
-
-      const params = {
-        take: HERO_SLIDES + RECOMMENDED,
-        skip: 0,
-        downloadSourceIds: downloadSources.map((source) => source.id),
-      };
-
-      // The API often resets the first connection at startup, so retry. An
-      // empty answer counts as a failed try: looping on `!result` alone spun
-      // forever without a delay and froze the window.
-      let result: ShopAssets[] | undefined;
-      for (let attempt = 1; ; attempt++) {
-        try {
-          result = await window.electron.hydraApi.get<ShopAssets[]>(
-            `/catalogue/${category}`,
-            {
-              params,
-              needsAuth: false,
-            }
-          );
-          if (result) break;
-          if (attempt >= 3)
-            throw new Error(`Empty catalogue response for ${category}`);
-        } catch (error) {
-          if (attempt >= 3) throw error;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
-      }
-
-      setCatalogue((prev) => ({
-        ...prev,
-        [category]: ensureArray<ShopAssets>(result, `/catalogue/${category}`),
-      }));
-    } catch (error) {
-      // One failing list must not break the others.
-      logger.error(`Failed to load catalogue ${category}`, error);
-    } finally {
-      setLoading((prev) => ({ ...prev, [category]: false }));
-    }
-  }, []);
 
   const getRandomGame = useCallback(() => {
     window.electron.getRandomGame().then((game) => {
@@ -165,323 +86,145 @@ export default function Home() {
   };
 
   useEffect(() => {
-    categories.forEach(getCatalogue);
     getRandomGame();
-  }, [getCatalogue, getRandomGame]);
+  }, [getRandomGame]);
 
-  const games = catalogue[category];
-  const heroGames = games.slice(0, HERO_SLIDES);
-  const hero = heroGames[slide] ?? heroGames[0];
-  const ranked = catalogue[CatalogueCategory.Weekly].slice(0, RANKED);
-  const recommended = games.slice(HERO_SLIDES, HERO_SLIDES + RECOMMENDED);
+  const storeRows = useStoreRows();
+  const library = useAppSelector((state) => state.library.value);
+  const owned = useOwnedSteamIds(library);
 
-  useEffect(() => setSlide(0), [category]);
+  const tabs = STORE_ROW_KEYS.filter((key) => storeRows[key].length > 0);
+  // An empty list has no tab, so fall back to the first that has one.
+  const tab = tabs.includes(selectedTab) ? selectedTab : tabs[0];
 
-  const allGames = Object.values(catalogue).flat();
-  const genreKey = allGames.map((game) => game.objectId).join();
-  useEffect(() => {
-    if (!allGames.length) return;
-    window.electron
-      .getGameGenres(
-        allGames.map(({ shop, objectId }) => ({ shop, objectId })),
-        i18n.language
-      )
-      .then(setGenres)
-      .catch((error) => logger.error("Failed to load home genres", error));
-    // genreKey stands in for allGames, which is a new array every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [genreKey, i18n.language]);
+  const games = tab ? storeRows[tab].slice(0, SHELF_SIZE) : [];
 
-  const heroId = hero?.objectId;
-  const heroShop = hero?.shop;
-  useEffect(() => {
-    setHeroBlurb(null);
-    if (!heroId || !heroShop) return;
-    let cancelled = false;
-    window.electron
-      .getGameShopDetails(heroId, heroShop, i18n.language)
-      .then((details) => {
-        if (!cancelled) setHeroBlurb(details?.short_description ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [heroId, heroShop, i18n.language]);
+  const [lastPlayed, ...recentGames] = orderBy(
+    library.filter((game) => game.lastTimePlayed && !game.isConcealed),
+    (game) => new Date(game.lastTimePlayed!).getTime(),
+    "desc"
+  ).slice(0, RECENT_GAMES + 1);
 
-  useEffect(() => {
-    if (heroGames.length < 2) return;
-    const timer = setInterval(
-      () => setSlide((current) => (current + 1) % heroGames.length),
-      HERO_INTERVAL_MS
-    );
-    return () => clearInterval(timer);
-  }, [heroGames.length, slide]);
-
-  // Warm the next slide's art so the swap animates instead of popping in late.
-  const nextHero = heroGames[(slide + 1) % heroGames.length];
-  useEffect(() => {
-    if (!nextHero) return;
-    const art = nextHero.libraryImageUrl ?? nextHero.coverImageUrl;
-    [nextHero.libraryHeroImageUrl, art && sharpArt(art)].forEach((url) => {
-      if (url) new Image().src = cachedImage(url);
-    });
-  }, [nextHero]);
+  const dispatch = useAppDispatch();
+  // Steam has no list for the user's own wishlist, so that tab opens the whole catalogue.
+  const browseList = tab === "wishlistOnSale" ? undefined : tab;
+  const browse = () => {
+    if (browseList) {
+      dispatch(setMode("modern"));
+      dispatch(clearFilters());
+      dispatch(setFilters({ list: browseList }));
+    }
+    scrollToStoreBrowse();
+  };
 
   const cardsRef = useRef<HTMLDivElement>(null);
   useEnterOnScroll(cardsRef, ":scope > button");
 
-  const openGame = (game: ShopAssets) => navigate(buildGameDetailsPath(game));
-  const sourceCount = (game: ShopAssets) =>
-    t("sources", { count: game.downloadSources?.length ?? 0 });
-  const genreOf = (game: ShopAssets) => genres[game.objectId]?.[0];
-
   return (
     <SkeletonTheme baseColor="#1b1c1f" highlightColor="#2e3138">
       <section className="home">
-        <div className="home__toolbar">
-          <button
-            type="button"
-            className="home__round"
-            onClick={handleRandomizerClick}
-            disabled={!randomGame}
-            aria-label={t("surprise_me")}
-            title={t("surprise_me")}
-          >
-            <Shuffle size={20} aria-hidden="true" />
-          </button>
-
-          <span className="home__separator" aria-hidden="true" />
-
-          {categories.map((item) => {
-            const Icon = categoryIcons[item];
-            const selected = item === category;
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={selected}
-                className={cn("home__chip", { "home__chip--on": selected })}
-                onClick={() => setCategory(item)}
-              >
-                {selected && <Icon size={18} aria-hidden="true" />}
-                {t(`chip_${item}`)}
-              </button>
-            );
-          })}
-
-          <span className="home__grow" />
-
-          <button
-            type="button"
-            className="home__link"
-            onClick={() => setShowAddGame(true)}
-          >
-            <CirclePlus size={18} aria-hidden="true" />
-            {t("add_custom_game")}
-          </button>
-
-          <button
-            type="button"
-            className="home__link"
-            onClick={() => navigate("/catalogue")}
-          >
-            <ArrowRight size={18} aria-hidden="true" />
-            {t("catalogue", { ns: "sidebar" })}
-          </button>
-        </div>
-
-        <div className="home__top">
-          <div className="home__hero-column">
-            {loading[category] || !hero ? (
-              <Skeleton className="home__hero home__hero--skeleton" />
-            ) : (
-              <article className="home__hero">
-                {/* One key for the whole slide: siblings sharing a key never unmount and pile up. */}
-                <Fragment key={hero.objectId}>
-                  {hero.libraryHeroImageUrl && (
-                    <img
-                      src={cachedImage(hero.libraryHeroImageUrl)}
-                      alt=""
-                      className="home__hero-backdrop"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="home__key-art"
-                    onClick={() => openGame(hero)}
-                    aria-label={t("open_game", { title: hero.title })}
-                  >
-                    {(hero.libraryImageUrl ?? hero.coverImageUrl) && (
-                      <GameArt
-                        url={(hero.libraryImageUrl ?? hero.coverImageUrl)!}
-                      />
-                    )}
-                  </button>
-
-                  <div className="home__hero-body">
-                    <div className="home__badges">
-                      <span className="home__badge home__badge--gold">
-                        {t(`chip_${category}`)}
-                      </span>
-                      {genreOf(hero) && (
-                        <span className="home__badge">{genreOf(hero)}</span>
-                      )}
-                    </div>
-                    <h1 className="home__hero-title">{hero.title}</h1>
-                    {heroBlurb && (
-                      <p className="home__hero-blurb">{heroBlurb}</p>
-                    )}
-                    <div className="home__hero-actions">
-                      <button
-                        type="button"
-                        className="home__cta"
-                        onClick={() => openGame(hero)}
-                      >
-                        <Download size={18} aria-hidden="true" />
-                        {t("get_it")}
-                      </button>
-                      <button
-                        type="button"
-                        className="home__secondary"
-                        onClick={() => openGame(hero)}
-                      >
-                        {t("details")}
-                      </button>
-                      <span className="home__meta">{sourceCount(hero)}</span>
-                    </div>
-                  </div>
-                </Fragment>
-
-                {heroGames.length > 1 && (
-                  <div
-                    className="home__dots"
-                    style={
-                      {
-                        "--hero-interval": `${HERO_INTERVAL_MS}ms`,
-                      } as CSSProperties
-                    }
-                  >
-                    {heroGames.map((game, index) => (
-                      <button
-                        key={game.objectId}
-                        type="button"
-                        className={cn("home__dot", {
-                          "home__dot--on": index === slide,
-                        })}
-                        aria-label={t("show_game", { title: game.title })}
-                        aria-current={index === slide}
-                        onClick={() => setSlide(index)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </article>
-            )}
-          </div>
-
-          <aside className="home__ranked">
-            <div className="home__section-head">
-              <h2 className="home__section-title">{t("this_week")}</h2>
-              <button
-                type="button"
-                className="home__round"
-                aria-label={t("see_all", { section: t("this_week") })}
-                title={t("see_all", { section: t("this_week") })}
-                onClick={() => navigate("/catalogue")}
-              >
-                <ArrowRight size={20} aria-hidden="true" />
-              </button>
+        <div className="home__activity">
+          {lastPlayed && (
+            <div className="home__played">
+              <ContinuePlaying key={lastPlayed.id} game={lastPlayed} />
+              <RecentGames games={recentGames} />
             </div>
-
-            {loading[CatalogueCategory.Weekly]
-              ? Array.from({ length: RANKED }).map((_, i) => (
-                  <Skeleton key={i} className="home__ranked-skeleton" />
-                ))
-              : ranked.map((game, index) => (
-                  <div className="home__ranked-row" key={game.objectId}>
-                    <span className="home__rank">{index + 1}</span>
-                    <button
-                      type="button"
-                      className="home__ranked-game"
-                      onClick={() => openGame(game)}
-                    >
-                      <span className="home__ranked-icon">
-                        {game.iconUrl && (
-                          <img src={iconImage(game.iconUrl, 48)} alt="" />
-                        )}
-                      </span>
-                      <span className="home__ranked-text">
-                        <span className="home__ranked-title">{game.title}</span>
-                        <span className="home__meta">
-                          {genreOf(game) ?? sourceCount(game)}
-                        </span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="home__round home__round--tonal"
-                      aria-label={t("download_game", { title: game.title })}
-                      onClick={() => openGame(game)}
-                    >
-                      <Download size={20} aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
-          </aside>
+          )}
+          <FriendsPlaying />
         </div>
 
-        <div className="home__section-head">
-          <h2 className="home__section-title">{t("recommended")}</h2>
-          <button
-            type="button"
-            className="home__round"
-            aria-label={t("see_all", { section: t("recommended") })}
-            title={t("see_all", { section: t("recommended") })}
-            onClick={() => navigate("/catalogue")}
-          >
-            <ArrowRight size={20} aria-hidden="true" />
-          </button>
+        <div className="home__toolbar">
+          {tabs.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={key === tab}
+              className={cn("home__chip", { "home__chip--on": key === tab })}
+              onClick={() => setSelectedTab(key)}
+            >
+              {t(TAB_LABELS[key])}
+            </button>
+          ))}
+
+          <div className="home__tools">
+            <button
+              type="button"
+              className="home__round"
+              onClick={handleRandomizerClick}
+              disabled={!randomGame}
+              aria-label={t("surprise_me")}
+              title={t("surprise_me")}
+            >
+              <Shuffle size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="home__round"
+              onClick={() => setShowAddGame(true)}
+              aria-label={t("add_custom_game")}
+              title={t("add_custom_game")}
+            >
+              <Plus size={18} aria-hidden="true" />
+            </button>
+            <button type="button" className="home__link" onClick={browse}>
+              {browseList
+                ? t("store_prices:browse_list", {
+                    list: t(TAB_LABELS[browseList]),
+                  })
+                : t("store_prices:browse_all")}
+              <ArrowDown size={18} aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        <div className="home__cards" ref={cardsRef}>
-          {loading[category]
-            ? Array.from({ length: RECOMMENDED }).map((_, i) => (
-                <Skeleton key={i} className="home__card home__card--skeleton" />
-              ))
-            : recommended.map((game, index) => {
-                const [background, color] =
-                  CARD_TINTS[index % CARD_TINTS.length];
-                return (
-                  <button
-                    type="button"
-                    key={game.objectId}
-                    className="home__card"
-                    style={{ background, color }}
-                    onClick={() => openGame(game)}
-                  >
-                    <span className="home__card-media">
-                      {(game.libraryImageUrl ?? game.coverImageUrl) && (
-                        <img
-                          src={cachedImage(
-                            (game.libraryImageUrl ?? game.coverImageUrl)!
-                          )}
-                          alt=""
-                          loading="lazy"
-                        />
-                      )}
-                    </span>
-                    <span className="home__card-body">
-                      <span className="home__card-title">{game.title}</span>
-                      <span className="home__card-meta">
-                        {sourceCount(game)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
+        {/* Always mounted: useEnterOnScroll only looks for it once, before the rows load. */}
+        <div
+          className="home__cards"
+          ref={cardsRef}
+          role="group"
+          aria-label={tab && t(TAB_LABELS[tab])}
+        >
+          {games.map((game) => (
+            <button
+              type="button"
+              key={`${tab}:${game.objectId}`}
+              className="home__card"
+              data-art-tint
+              onClick={() =>
+                navigate(
+                  buildGameDetailsPath({
+                    shop: "steam",
+                    objectId: game.objectId,
+                    title: game.title ?? "",
+                  })
+                )
+              }
+            >
+              <span className="home__card-media">
+                <GameArt
+                  sources={[game.headerImage]}
+                  loading="lazy"
+                  onLoad={tintFromArt}
+                  fallback={
+                    <ArtFallback title={game.title ?? ""} variant="banner" />
+                  }
+                />
+              </span>
+              <span className="owned-row">
+                <span className="home__card-title">{game.title}</span>
+                {owned.has(game.objectId) && <OwnedTag />}
+              </span>
+              <PriceTag
+                entry={game}
+                owned={owned.has(game.objectId)}
+                showSaleEnd={tab === "specials"}
+              />
+            </button>
+          ))}
         </div>
       </section>
+
+      <Catalogue />
 
       <SidebarAddingCustomGameModal
         visible={showAddGame}

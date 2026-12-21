@@ -8,7 +8,7 @@
     height: 100%;
     position: relative;
     isolation: isolate;
-    transition: all ease 0.3s;
+    @include globals.transition-paint(0.3s);
 
     &--blurred {
       filter: blur(20px);
@@ -256,6 +256,11 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+
+    // Wide header: the tag follows the title instead of the far edge.
+    .owned-tag {
+      margin-left: 0;
+    }
   }
 
   &__title {

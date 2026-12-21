@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { changeLanguage } from "i18next";
 import { orderBy } from "lodash-es";
@@ -12,6 +12,8 @@ import {
 import type { DownloadDirectoryPreference, UserPreferences } from "@types";
 import { settingsContext } from "@renderer/context";
 import { useAppSelector } from "@renderer/hooks";
+import { usePriceRegion } from "@renderer/hooks/use-price-region";
+import { currencyOptions } from "@renderer/components/currency-select/currency-options";
 import { languageNames } from "@locales";
 import {
   prepareDefaultDownloadPathSync,
@@ -66,7 +68,7 @@ const buildForm = (
 });
 
 export function SettingsContextGeneral() {
-  const { t } = useTranslation("settings");
+  const { t, i18n } = useTranslation("settings");
   const { updateUserPreferences } = useContext(settingsContext);
 
   const userPreferences = useAppSelector(
@@ -79,6 +81,12 @@ export function SettingsContextGeneral() {
     useState<DownloadDirectoryReplacementState | null>(null);
 
   const [form, setForm] = useState(() => buildForm(userPreferences, ""));
+  const region = usePriceRegion();
+
+  const currencies = useMemo(
+    () => currencyOptions(i18n.language, region),
+    [i18n.language, region]
+  );
 
   useEffect(() => {
     window.electron.getDefaultDownloadsPath().then((path) => {
@@ -193,6 +201,17 @@ export function SettingsContextGeneral() {
             label: language.nativeName,
           }))}
         />
+
+        {region && (
+          <SelectField
+            label={t("price_region")}
+            value={region}
+            onChange={(event) =>
+              void updateUserPreferences({ priceRegion: event.target.value })
+            }
+            options={currencies}
+          />
+        )}
       </div>
 
       <div className="settings-context-panel__group">

@@ -134,26 +134,35 @@
     padding: globals.$spacing-unit calc(globals.$spacing-unit * 2);
   }
 
+  &__title-row {
+    width: 100%;
+  }
+
   &__title {
     max-width: 100%;
     font-weight: bold;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    @include globals.art-title;
   }
 
   &__genres {
     max-width: 100%;
-    color: globals.$body-color;
     font-size: 12px;
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    @include globals.art-label;
 
     &--empty {
       color: rgba(255, 255, 255, 0.35);
       font-style: italic;
     }
   }
+}
+
+.game-item__price {
+  margin-top: 4px;
 }

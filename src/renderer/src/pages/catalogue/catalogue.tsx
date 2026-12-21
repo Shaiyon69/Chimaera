@@ -1,26 +1,18 @@
 import type {
+  CataloguePcCheck,
   CatalogueSearchPayload,
   CatalogueSearchResult,
   DownloadSource,
+  StoreList,
 } from "@types";
 
 import {
   useAppDispatch,
   useAppSelector,
   useFormat,
-  useScrollRestoration,
   useEnterOnScroll,
 } from "@renderer/hooks";
-import { useLocation } from "react-router-dom";
-import {
-  lazy,
-  Suspense,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import "./catalogue.scss";
 
@@ -29,7 +21,6 @@ import { setFilters, setPage } from "@renderer/features";
 import { logger } from "@renderer/logger";
 import { useCatalogue } from "@renderer/hooks/use-catalogue";
 import { useLaunchboxFilters } from "@renderer/hooks/use-launchbox-filters";
-import { debounce } from "lodash-es";
 import { useTranslation } from "react-i18next";
 import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
 import cn from "classnames";
@@ -42,37 +33,19 @@ import { FilterSection } from "./filter-section";
 import { GameItem } from "./game-item";
 import { GameItemClassics } from "./game-item-classics";
 import { Pagination } from "./pagination";
+import { STORE_BROWSE_ID } from "../home/store-browse";
 import {
   ClassicsOnboardingModal,
   hasDismissedClassicsOnboarding,
 } from "@renderer/components/classics-onboarding-modal/classics-onboarding-modal";
 
-const ProtonCompatibilitySection = lazy(async () => {
-  const mod = await import("./proton-compatibility-section");
-  return { default: mod.ProtonCompatibilitySection };
-});
-
-const ReleaseYearSection = lazy(async () => {
-  const mod = await import("./release-year-section");
-  return { default: mod.ReleaseYearSection };
-});
-
-const MIN_RELEASE_YEAR = 1970;
-
-type CompatibilityThreshold<Value extends string> = {
-  value: string;
-  labelKey: string;
-  values: Value[];
-  color?: string;
-};
-
 // One colour per filter, picked for red-green colourblind eyes: blues, gold, teal and greys
 // that also differ in lightness. No red/green pair, no orange beside gold, no purple. The text
 // label still names the category, so colour is only a marker.
 const filterCategoryColors = {
-  protondbSupportBadges: "#adc6ff", // light blue
-  deckCompatibility: "#adc6ff", // same family as ProtonDB
-  releaseYear: "#e8c77d", // gold
+  list: "#7fa7e0", // mid blue
+  pcSpecs: "#e8c77d", // gold
+  deckCompatibility: "#adc6ff", // light blue
   genres: "#3b82f6", // strong blue
   tags: "#4fd1b0", // teal
   downloadSourceFingerprints: "#e0e0e0", // near white
@@ -89,59 +62,73 @@ const classicsPlatformGroups = [
 
 const PAGE_SIZE = 48;
 
+// Typing waits for a pause; a filter click only waits for state to settle.
+const TYPING_DELAY_MS = 250;
+const FILTER_DELAY_MS = 30;
+
+const STORE_LISTS: [value: StoreList, label: string][] = [
+  ["specials", "store_prices:specials"],
+  ["topSellers", "store_prices:top_sellers"],
+  ["newReleases", "store_prices:new_releases"],
+  ["comingSoon", "store_prices:coming_soon"],
+];
+
+const PC_SPECS = ["minimum", "recommended"] as const;
+
 const clearAllCategoryFilters = {
+  list: undefined,
+  pcSpecs: undefined,
   genres: [],
   tags: [],
   downloadSourceFingerprints: [],
   developers: [],
   publishers: [],
-  protondbSupportBadges: [],
   deckCompatibility: [],
-  releaseYear: undefined,
   platforms: [],
 };
 
-const protonCompatibilityThresholds: CompatibilityThreshold<
-  CatalogueSearchPayload["protondbSupportBadges"][number]
->[] = [
-  {
-    value: "silver_plus",
-    labelKey: "protondb_silver_plus",
-    values: ["silver", "gold", "platinum"],
-    color: "rgb(166, 166, 166)",
-  },
-  {
-    value: "gold_plus",
-    labelKey: "protondb_gold_plus",
-    values: ["gold", "platinum"],
-    color: "rgb(207, 181, 59)",
-  },
-  {
-    value: "platinum_only",
-    labelKey: "protondb_platinum_only",
-    values: ["platinum"],
-    color: "rgb(180, 199, 220)",
-  },
+// Steam Deck "compatible" means Verified or Playable.
+const DECK_COMPATIBLE: CatalogueSearchPayload["deckCompatibility"] = [
+  "playable",
+  "verified",
 ];
 
-const areSameValues = (first: string[], second: string[]) =>
-  first.length === second.length &&
-  first.every((item) => second.includes(item));
+const STEAM_SORTS: [value: string, label: string][] = [
+  ["popularity:desc", "sort_popularity"],
+  ["releaseDate:desc", "sort_newest"],
+  ["alphabetical:asc", "sort_title_asc"],
+  ["reviewScore:desc", "sort_highest_rating"],
+];
+
+const CLASSICS_SORTS: [value: string, label: string][] = [
+  ["popularity:desc", "sort_popularity"],
+  ["releaseDate:desc", "sort_newest"],
+  ["releaseDate:asc", "sort_oldest"],
+  ["alphabetical:asc", "sort_title_asc"],
+  ["alphabetical:desc", "sort_title_desc"],
+  ["hydraScore:desc", "sort_highest_rating"],
+  ["hydraScore:asc", "sort_lowest_rating"],
+];
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+
+const mergeNames = (known: string[], results: (string[] | undefined)[]) => [
+  ...new Set([...known, ...results.flatMap((names) => names ?? [])]),
+];
 
 export default function Catalogue() {
   const requestSequenceRef = useRef(0);
+  const searchedTitleRef = useRef("");
   const hasResultsRef = useRef(false);
   const cataloguePageRef = useRef<HTMLDivElement>(null);
   const gamesGridRef = useRef<HTMLDivElement>(null);
   useEnterOnScroll(gamesGridRef, ":scope > article");
-  // Kept alive while hidden; the offset comes back on return from game details.
-  const { pathname } = useLocation();
-  useScrollRestoration(
-    cataloguePageRef,
-    pathname === "/catalogue" ? "/catalogue" : null
-  );
 
-  const { steamDevelopers, steamPublishers, downloadSources } = useCatalogue();
+  const { downloadSources } = useCatalogue();
+  // Steam has no list of every developer or publisher, so the filters offer the
+  // ones seen in the results so far.
+  const [steamDevelopers, setSteamDevelopers] = useState<string[]>([]);
+  const [steamPublishers, setSteamPublishers] = useState<string[]>([]);
 
   const { steamGenres, steamUserTags, filters, page, mode } = useAppSelector(
     (state) => state.catalogueSearch
@@ -159,7 +146,7 @@ export default function Catalogue() {
   const [isLoading, setIsLoading] = useState(true);
   const [bundledCards, setBundledCards] = useState<CatalogueSearchResult[]>([]);
 
-  // Bundled games are not in the Hydra catalogue, so they are injected locally.
+  // Bundled games are not on Steam, so they are injected locally.
   useEffect(() => {
     Promise.all(
       BUNDLED_GAMES.map(async (game) => {
@@ -193,18 +180,22 @@ export default function Catalogue() {
       !filters.tags.length &&
       !filters.developers.length &&
       !filters.publishers.length &&
-      !filters.downloadSourceFingerprints.length;
-    if (mode !== "modern" || page !== 1 || !unfiltered) return results;
-
+      !filters.list &&
+      !filters.pcSpecs;
     const title = filters.title.trim().toLowerCase();
-    const cards = bundledCards.filter(
-      (card) => !title || card.title.toLowerCase().includes(title)
+    // They are launchers, not popular games: found by name, never while browsing.
+    if (mode !== "modern" || page !== 1 || !unfiltered || !title)
+      return results;
+
+    const cards = bundledCards.filter((card) =>
+      card.title.toLowerCase().includes(title)
     );
     const ids = new Set(cards.map((card) => card.id));
     return [...cards, ...results.filter((r) => !ids.has(r.id))];
   }, [bundledCards, results, filters, mode, page]);
 
   const [itemsCount, setItemsCount] = useState(0);
+  const [pcCheck, setPcCheck] = useState<CataloguePcCheck | null>(null);
 
   const [showClassicsOnboarding, setShowClassicsOnboarding] = useState(false);
   const classicsOnboardingTriggeredRef = useRef(false);
@@ -224,67 +215,75 @@ export default function Catalogue() {
 
   const dispatch = useAppDispatch();
 
-  const { t, i18n } = useTranslation("catalogue");
+  const { t, i18n } = useTranslation(["catalogue", "store_prices"]);
 
-  const debouncedSearch = useRef(
-    debounce(
-      async (
-        filters: CatalogueSearchPayload,
-        downloadSources: DownloadSource[],
-        pageSize: number,
-        offset: number,
-        requestId: number,
-        mode: "modern" | "classics"
-      ) => {
-        const { platforms, ...restFilters } = filters;
-        const baseRequest = {
-          ...restFilters,
-          take: pageSize,
-          skip: offset,
-          downloadSourceIds: downloadSources.map(
-            (downloadSource) => downloadSource.id
-          ),
-        };
+  const runSearch = useRef(
+    async (
+      filters: CatalogueSearchPayload,
+      downloadSources: DownloadSource[],
+      pageSize: number,
+      offset: number,
+      requestId: number,
+      mode: "modern" | "classics"
+    ) => {
+      const pageRequest = { ...filters, take: pageSize, skip: offset };
 
-        const requestData =
+      try {
+        // Steam has no retro games, so classics come from the Hydra API.
+        const response =
           mode === "classics"
-            ? {
-                ...baseRequest,
-                shops: ["launchbox"],
-                platforms: platforms ?? [],
-              }
-            : baseRequest;
+            ? await window.electron.hydraApi.post<{
+                edges: CatalogueSearchResult[];
+                count: number;
+                pc?: null;
+              }>("/catalogue/search", {
+                data: {
+                  ...pageRequest,
+                  downloadSourceIds: downloadSources.map(
+                    (downloadSource) => downloadSource.id
+                  ),
+                  shops: ["launchbox"],
+                  platforms: filters.platforms ?? [],
+                },
+                needsAuth: false,
+              })
+            : await window.electron.searchSteamCatalogue(pageRequest);
 
-        try {
-          const response = await window.electron.hydraApi.post<{
-            edges: CatalogueSearchResult[];
-            count: number;
-          }>("/catalogue/search", {
-            data: requestData,
-            needsAuth: false,
-          });
+        if (requestId !== requestSequenceRef.current) return;
 
-          if (requestId !== requestSequenceRef.current) return;
-
-          // A malformed answer must not reach `results.filter` and crash the page.
-          setResults(Array.isArray(response?.edges) ? response.edges : []);
-          setResultsMode(mode);
-          setItemsCount(response?.count ?? 0);
-        } catch (error) {
-          if (requestId !== requestSequenceRef.current) return;
-
-          logger.error("Catalogue search failed", error);
-          // Keep the previous results; otherwise the skeleton would never clear.
-          setResultsMode(mode);
-        } finally {
-          if (requestId === requestSequenceRef.current) {
-            setIsLoading(false);
-            setIsFetching(false);
-          }
+        // A malformed answer must not reach `results.filter` and crash the page.
+        const edges = Array.isArray(response?.edges) ? response.edges : [];
+        setResults(edges);
+        if (mode === "modern") {
+          setSteamDevelopers((known) =>
+            mergeNames(
+              known,
+              edges.map((game) => game.developers)
+            )
+          );
+          setSteamPublishers((known) =>
+            mergeNames(
+              known,
+              edges.map((game) => game.publishers)
+            )
+          );
         }
-      },
-      500
-    )
+        setResultsMode(mode);
+        setItemsCount(response?.count ?? 0);
+        setPcCheck(response?.pc ?? null);
+      } catch (error) {
+        if (requestId !== requestSequenceRef.current) return;
+
+        logger.error("Catalogue search failed", error);
+        // Keep the previous results; otherwise the skeleton would never clear.
+        setResultsMode(mode);
+      } finally {
+        if (requestId === requestSequenceRef.current) {
+          setIsLoading(false);
+          setIsFetching(false);
+        }
+      }
+    }
   ).current;
 
   const decodeHTML = (s: string) =>
@@ -305,19 +304,24 @@ export default function Catalogue() {
     }
     setIsFetching(true);
 
-    debouncedSearch(
-      effectiveFilters,
-      downloadSources,
-      PAGE_SIZE,
-      (page - 1) * PAGE_SIZE,
-      requestId,
-      mode
+    const isTyping = searchedTitleRef.current !== effectiveFilters.title;
+    const timer = setTimeout(
+      () => {
+        searchedTitleRef.current = effectiveFilters.title;
+        runSearch(
+          effectiveFilters,
+          downloadSources,
+          PAGE_SIZE,
+          (page - 1) * PAGE_SIZE,
+          requestId,
+          mode
+        );
+      },
+      isTyping ? TYPING_DELAY_MS : FILTER_DELAY_MS
     );
 
-    return () => {
-      debouncedSearch.cancel();
-    };
-  }, [effectiveFilters, downloadSources, page, debouncedSearch, mode]);
+    return () => clearTimeout(timer);
+  }, [effectiveFilters, downloadSources, page, runSearch, mode]);
 
   const language = i18n.language.split("-")[0];
 
@@ -475,15 +479,23 @@ export default function Catalogue() {
   ]);
 
   const groupedFilters = useMemo(() => {
-    const protonThreshold = protonCompatibilityThresholds.find((threshold) =>
-      areSameValues(threshold.values, filters.protondbSupportBadges)
-    );
-    const deckCompatible = areSameValues(filters.deckCompatibility, [
-      "playable",
-      "verified",
-    ]);
-
     return [
+      ...STORE_LISTS.filter(([value]) => value === filters.list).map(
+        ([value, label]) => ({
+          label: t(label),
+          filterType: t("store_list"),
+          orbColor: filterCategoryColors.list,
+          key: "list",
+          value,
+        })
+      ),
+      ...PC_SPECS.filter((level) => level === filters.pcSpecs).map((level) => ({
+        label: t(`pc_specs_${level}`),
+        filterType: t("pc_specs"),
+        orbColor: filterCategoryColors.pcSpecs,
+        key: "pcSpecs",
+        value: level,
+      })),
       ...filters.genres.map((genre) => ({
         label:
           Object.keys(steamGenresMapping).find(
@@ -509,16 +521,6 @@ export default function Catalogue() {
         };
       }),
 
-      ...filters.downloadSourceFingerprints.map((fingerprint) => ({
-        label:
-          downloadSources.find((source) => source.fingerprint === fingerprint)
-            ?.name ?? fingerprint,
-        filterType: t("download_sources"),
-        orbColor: filterCategoryColors.downloadSourceFingerprints,
-        key: "downloadSourceFingerprints",
-        value: fingerprint,
-      })),
-
       ...filters.developers.map((developer) => ({
         label: developer,
         filterType: t("developers"),
@@ -535,19 +537,7 @@ export default function Catalogue() {
         value: publisher,
       })),
 
-      ...(protonThreshold && protonThreshold.values.length
-        ? [
-            {
-              label: t(protonThreshold.labelKey),
-              filterType: t("protondb"),
-              orbColor: filterCategoryColors.protondbSupportBadges,
-              key: "protondbSupportBadges",
-              value: "threshold",
-            },
-          ]
-        : []),
-
-      ...(deckCompatible
+      ...(filters.deckCompatibility.length
         ? [
             {
               label: t("steam_deck_compatible"),
@@ -558,76 +548,74 @@ export default function Catalogue() {
             },
           ]
         : []),
-
-      ...(filters.releaseYear
-        ? [
-            {
-              label: `${filters.releaseYear.gte ?? MIN_RELEASE_YEAR} – ${filters.releaseYear.lte ?? new Date().getFullYear()}`,
-              filterType: t("release_year"),
-              orbColor: filterCategoryColors.releaseYear,
-              key: "releaseYear",
-              value: "range",
-            },
-          ]
-        : []),
     ];
-  }, [
-    filters,
-    steamUserTags,
-    downloadSources,
-    steamGenresMapping,
-    language,
-    t,
-  ]);
+  }, [filters, steamUserTags, steamGenresMapping, language, t]);
 
   const filterSections = useMemo(() => {
     return [
       {
+        title: t("store_list"),
+        items: STORE_LISTS.map(([value, label]) => ({
+          label: t(label),
+          value,
+          checked: filters.list === value,
+        })),
+        key: "list" as const,
+      },
+      {
+        title: t("pc_specs"),
+        items: PC_SPECS.map((level) => ({
+          label: t(`pc_specs_${level}`),
+          value: level,
+          checked: filters.pcSpecs === level,
+        })),
+        key: "pcSpecs" as const,
+      },
+      {
         title: t("genres"),
         items: steamGenresFilterItems,
-        key: "genres",
+        key: "genres" as const,
       },
       {
         title: t("tags"),
         items: steamUserTagsFilterItems,
-        key: "tags",
+        key: "tags" as const,
       },
       {
-        title: t("download_sources"),
-        items: downloadSources
-          .filter((source) => source.fingerprint)
-          .map((source) => ({
-            label: source.name,
-            value: source.fingerprint!,
-            checked: filters.downloadSourceFingerprints.includes(
-              source.fingerprint!
-            ),
-          })),
-        key: "downloadSourceFingerprints",
+        title: t("steam_deck_minimum"),
+        items: [
+          {
+            label: t("steam_deck_compatible"),
+            value: "compatible",
+            checked: filters.deckCompatibility.length > 0,
+          },
+        ],
+        key: "deckCompatibility" as const,
       },
       {
         title: t("developers"),
-        items: steamDevelopers.map((developer) => ({
+        items: [...steamDevelopers].sort(byName).map((developer) => ({
           label: developer,
           value: developer,
           checked: filters.developers.includes(developer),
         })),
-        key: "developers",
+        key: "developers" as const,
       },
       {
         title: t("publishers"),
-        items: steamPublishers.map((publisher) => ({
+        items: [...steamPublishers].sort(byName).map((publisher) => ({
           label: decodeHTML(publisher),
           value: publisher,
           checked: filters.publishers.includes(publisher),
         })),
-        key: "publishers",
+        key: "publishers" as const,
       },
     ];
   }, [
-    downloadSources,
+    filters.deckCompatibility,
     filters.developers,
-    filters.downloadSourceFingerprints,
+    filters.list,
+    filters.pcSpecs,
     filters.publishers,
     steamDevelopers,
     steamGenresFilterItems,
@@ -641,59 +629,53 @@ export default function Catalogue() {
   const selectedFiltersCount = activeGroupedFilters.length;
 
   const sortOptions = useMemo(
-    () => [
-      {
-        key: "popularity:desc",
-        value: "popularity:desc",
-        label: t("sort_popularity"),
-      },
-      {
-        key: "releaseDate:desc",
-        value: "releaseDate:desc",
-        label: t("sort_newest"),
-      },
-      {
-        key: "releaseDate:asc",
-        value: "releaseDate:asc",
-        label: t("sort_oldest"),
-      },
-      {
-        key: "alphabetical:asc",
-        value: "alphabetical:asc",
-        label: t("sort_title_asc"),
-      },
-      {
-        key: "alphabetical:desc",
-        value: "alphabetical:desc",
-        label: t("sort_title_desc"),
-      },
-      {
-        key: "hydraScore:desc",
-        value: "hydraScore:desc",
-        label: t("sort_highest_rating"),
-      },
-      {
-        key: "hydraScore:asc",
-        value: "hydraScore:asc",
-        label: t("sort_lowest_rating"),
-      },
-    ],
-    [t]
+    () =>
+      // Steam sorts each of these one way only.
+      (mode === "classics" ? CLASSICS_SORTS : STEAM_SORTS).map(
+        ([value, label]) => ({ key: value, value, label: t(label) })
+      ),
+    [mode, t]
   );
 
   const selectedSortValue = `${filters.sortBy}:${filters.sortOrder}`;
 
-  const protonThresholdValue =
-    protonCompatibilityThresholds.find((threshold) =>
-      areSameValues(threshold.values, filters.protondbSupportBadges)
-    )?.value ?? "";
-  const isDeckCompatible = areSameValues(filters.deckCompatibility, [
-    "playable",
-    "verified",
-  ]);
+  const selectSteamFilter = (
+    key: (typeof filterSections)[number]["key"],
+    value: string | number
+  ) => {
+    if (key === "deckCompatibility") {
+      dispatch(
+        setFilters({
+          deckCompatibility: filters.deckCompatibility.length
+            ? []
+            : DECK_COMPATIBLE,
+        })
+      );
+      return;
+    }
 
+    // One at a time; picking the active one turns it off.
+    if (key === "list" || key === "pcSpecs") {
+      dispatch(
+        setFilters({ [key]: filters[key] === value ? undefined : value })
+      );
+      return;
+    }
+
+    const current = filters[key] as (string | number)[];
+    let next = [...current, value];
+    if (current.includes(value)) {
+      next = current.filter((item) => item !== value);
+    } else if (key === "developers" || key === "publishers") {
+      // Steam searches one developer and one publisher at a time.
+      next = [value];
+    }
+    dispatch(setFilters({ [key]: next }));
+  };
+
+  // Lives at the bottom of Home's store front; the page container scrolls, not this.
   return (
-    <div className="catalogue" ref={cataloguePageRef}>
+    <section id={STORE_BROWSE_ID} className="catalogue" ref={cataloguePageRef}>
       <ClassicsOnboardingModal
         visible={showClassicsOnboarding}
         onClose={() => setShowClassicsOnboarding(false)}
@@ -706,93 +688,20 @@ export default function Catalogue() {
         >
           <CatalogueModeToggle />
 
-          {mode === "modern" && (
-            <Suspense fallback={null}>
-              <ProtonCompatibilitySection
-                title={t("protondb")}
-                protonSliderLabel={t("protondb_minimum")}
-                deckSliderLabel={t("steam_deck_minimum")}
-                protonOptions={protonCompatibilityThresholds.map(
-                  (threshold) => ({
-                    value: threshold.value,
-                    label: t(threshold.labelKey),
-                    color: threshold.color,
-                  })
-                )}
-                protonValue={protonThresholdValue}
-                deckChecked={isDeckCompatible}
-                deckLabel={t("steam_deck_compatible")}
-                color={filterCategoryColors.protondbSupportBadges}
-                onProtonChange={(value) => {
-                  const nextThreshold = protonCompatibilityThresholds.find(
-                    (threshold) => threshold.value === value
-                  );
-
-                  dispatch(
-                    setFilters({
-                      protondbSupportBadges: nextThreshold
-                        ? [...nextThreshold.values]
-                        : [],
-                    })
-                  );
-                }}
-                onDeckChange={(checked) => {
-                  dispatch(
-                    setFilters({
-                      deckCompatibility: checked
-                        ? ["playable", "verified"]
-                        : [],
-                    })
-                  );
-                }}
-              />
-            </Suspense>
-          )}
-
-          {mode === "modern" && (
-            <Suspense fallback={null}>
-              <ReleaseYearSection
-                title={t("release_year")}
-                color={filterCategoryColors.releaseYear}
-                value={filters.releaseYear}
-                onChange={(value) =>
-                  dispatch(setFilters({ releaseYear: value }))
-                }
-              />
-            </Suspense>
-          )}
-
           {mode === "modern" &&
             filterSections.map((section) => (
               <FilterSection
                 key={section.key}
                 title={section.title}
-                onClear={() => dispatch(setFilters({ [section.key]: [] }))}
+                onClear={() =>
+                  dispatch(
+                    setFilters({
+                      [section.key]: clearAllCategoryFilters[section.key],
+                    })
+                  )
+                }
                 color={filterCategoryColors[section.key]}
-                onSelect={(value) => {
-                  if (filters[section.key].includes(value)) {
-                    dispatch(
-                      setFilters({
-                        [section.key]: filters[
-                          section.key as
-                            | "genres"
-                            | "tags"
-                            | "downloadSourceFingerprints"
-                            | "developers"
-                            | "publishers"
-                            | "protondbSupportBadges"
-                            | "deckCompatibility"
-                        ].filter((item) => item !== value),
-                      })
-                    );
-                  } else {
-                    dispatch(
-                      setFilters({
-                        [section.key]: [...filters[section.key], value],
-                      })
-                    );
-                  }
-                }}
+                onSelect={(value) => selectSteamFilter(section.key, value)}
                 items={section.items}
               />
             ))}
@@ -861,14 +770,39 @@ export default function Catalogue() {
           </FilterPopover>
 
           <span className="catalogue__result-count">
-            {t("result_count", {
-              // Bundled games sit in front of the API results on page 1; count them too.
-              resultCount: formatNumber(
-                itemsCount + visibleResults.length - results.length
-              ),
-            })}
+            {pcCheck
+              ? // Steam only counts the whole list, not the games this PC runs.
+                t("pc_specs_count", {
+                  resultCount: formatNumber(results.length),
+                })
+              : t("result_count", {
+                  // Bundled games sit in front of the search results on page 1; count them too.
+                  resultCount: formatNumber(
+                    itemsCount + visibleResults.length - results.length
+                  ),
+                })}
           </span>
         </div>
+
+        {pcCheck && (
+          <p className="catalogue__pc-check">
+            {t("pc_specs_checked", {
+              parts: [
+                pcCheck.gpu,
+                pcCheck.cpu,
+                t("pc_specs_ram", { size: pcCheck.ramGb }),
+              ]
+                .filter(Boolean)
+                .join(", "),
+            })}
+            {pcCheck.unchecked > 0 && (
+              <span>
+                {" "}
+                {t("pc_specs_unchecked", { count: pcCheck.unchecked })}
+              </span>
+            )}
+          </p>
+        )}
 
         {selectedFiltersCount > 0 && (
           <div className="catalogue__pills-row">
@@ -885,13 +819,16 @@ export default function Catalogue() {
                       filterType={filter.filterType}
                       orbColor={filter.orbColor}
                       onRemove={() => {
-                        if (filter.value === "range") {
-                          dispatch(setFilters({ releaseYear: undefined }));
-                          return;
-                        }
-
-                        if (filter.value === "threshold") {
-                          dispatch(setFilters({ [filter.key]: [] }));
+                        if (
+                          filter.value === "threshold" ||
+                          filter.key === "list" ||
+                          filter.key === "pcSpecs"
+                        ) {
+                          dispatch(
+                            setFilters({
+                              [filter.key]: clearAllCategoryFilters[filter.key],
+                            })
+                          );
                           return;
                         }
 
@@ -959,14 +896,14 @@ export default function Catalogue() {
               totalPages={Math.ceil(itemsCount / PAGE_SIZE)}
               onPageChange={(page) => {
                 dispatch(setPage(page));
-                if (cataloguePageRef.current) {
-                  cataloguePageRef.current.scrollTop = 0;
-                }
+                cataloguePageRef.current?.scrollIntoView({
+                  block: "start",
+                });
               }}
             />
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

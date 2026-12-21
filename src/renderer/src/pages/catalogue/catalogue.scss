@@ -1,13 +1,15 @@
 @use "../../scss/globals.scss";
 
 .catalogue {
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: calc(globals.$spacing-unit * 2);
   width: 100%;
   padding: 16px;
-  scroll-behavior: smooth;
+  // The list is briefly empty on a mode switch; a shorter page would lose its scroll position.
+  min-height: 100vh;
+  // The header bar overlaps the page top; keep the filter bar clear of it.
+  scroll-margin-top: 64px;
 
   &__header {
     display: flex;
@@ -204,6 +206,16 @@
     color: var(--muted);
   }
 
+  &__pc-check {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+
+    span {
+      color: var(--text);
+    }
+  }
+
   &__active-filters-label {
     font-size: 14px;
     text-transform: none;
@@ -265,7 +277,8 @@
     }
 
     &--on,
-    &--on:hover {
+    &--on:hover,
+    &--on:has(+ .filter-facet-pop:popover-open) {
       background: #adc6ff;
       color: #121212;
     }

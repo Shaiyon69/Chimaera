@@ -18,6 +18,11 @@
     background: rgb(255 255 255 / 0.05);
   }
 
+  // The dropdown is anchored to this button, so the global press scale would drag it sideways.
+  &:active {
+    transform: none;
+  }
+
   &__orb {
     width: 9px;
     height: 9px;
@@ -46,9 +51,26 @@
   color: inherit;
   border: 0;
   position-area: bottom span-right;
-  position-try-fallbacks: flip-inline;
+  // Without flip-block a low button gets covered by its own dropdown.
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  // Vertical only: the shared menu animation scales, which reads as a sideways shift here.
+  animation: filter-facet-pop-in 0.4s var(--spring-soft);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 
   &:not(:popover-open) {
     display: none;
+  }
+}
+
+@keyframes filter-facet-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
   }
 }

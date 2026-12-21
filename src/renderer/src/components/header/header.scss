@@ -108,7 +108,7 @@
     color: inherit;
     cursor: pointer;
     -webkit-app-region: no-drag;
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
     padding: globals.$spacing-unit;
     display: flex;
     align-items: center;

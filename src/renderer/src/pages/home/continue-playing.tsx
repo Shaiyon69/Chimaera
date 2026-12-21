@@ -1,11 +1,15 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import cn from "classnames";
 import { Play } from "lucide-react";
 import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
 import { useGameCard } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
-import { cachedImage, getDisplayedPlayTimeInMilliseconds } from "@shared";
+import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { GameArt } from "@renderer/components/game-art/game-art";
+import { getDisplayedPlayTimeInMilliseconds } from "@shared";
 
 export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
   const { t } = useTranslation("home");
@@ -21,13 +25,35 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
     handleCancelRpcs3Launch,
   } = useGameActions(game);
 
-  const hero = cachedImage(game.customHeroImageUrl ?? game.libraryHeroImageUrl);
-  const logo = cachedImage(game.customLogoImageUrl ?? game.logoImageUrl);
+  const heroes = [game.customHeroImageUrl, game.libraryHeroImageUrl];
+  const covers = [
+    game.customCoverImageUrl,
+    game.coverImageUrl,
+    game.libraryImageUrl,
+    game.iconUrl,
+  ];
+  // Without wide art, the cover stands sharp in front of a blurred copy.
+  const coverOnly = !heroes.some(Boolean) && covers.some(Boolean);
   const playTime = getDisplayedPlayTimeInMilliseconds(game);
 
   return (
-    <section className="home__continue" aria-label={t("continue_playing")}>
-      {hero && <img src={hero} alt="" className="home__continue-art" />}
+    <section
+      className="home__continue"
+      aria-label={t("continue_playing")}
+      data-art-tint
+    >
+      <GameArt
+        sources={[...heroes, ...covers]}
+        size={500}
+        onLoad={tintFromArt}
+        className={cn("home__continue-art", {
+          "home__continue-art--blurred": coverOnly,
+        })}
+        fallback={<ArtFallback title={game.title} variant="banner" />}
+      />
+      {coverOnly && (
+        <GameArt sources={covers} size={300} className="home__continue-cover" />
+      )}
 
       <div className="home__continue-body">
         <span className="home__eyebrow">{t("continue_playing")}</span>
@@ -37,7 +63,11 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
           className="home__continue-title"
           onClick={() => navigate(buildGameDetailsPath(game))}
         >
-          {logo ? <img src={logo} alt={game.title} /> : game.title}
+          <GameArt
+            sources={[game.customLogoImageUrl, game.logoImageUrl]}
+            alt={game.title}
+            fallback={game.title}
+          />
         </button>
 
         <div className="home__continue-actions">

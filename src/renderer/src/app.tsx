@@ -67,7 +67,6 @@ import { RetroArchScanModal } from "./pages/settings/emulation/retroarch-scan-mo
 import { preloadPages } from "./page-loaders";
 import Home from "./pages/home/home";
 import Library from "./pages/library/library";
-import Catalogue from "./pages/catalogue/catalogue";
 import Downloads from "./pages/downloads/downloads";
 
 import type { DownloadProgress, UserPreferences } from "@types";
@@ -94,13 +93,11 @@ export interface AppProps {
 // Memoized so App re-renders don't cascade into hidden pages.
 const MemoHome = memo(Home);
 const MemoLibrary = memo(Library);
-const MemoCatalogue = memo(Catalogue);
 const MemoDownloads = memo(Downloads);
 
 const KEPT_ALIVE_PAGES: Record<string, () => React.ReactElement> = {
   "/": () => <MemoHome />,
   "/library": () => <MemoLibrary />,
-  "/catalogue": () => <MemoCatalogue />,
   "/downloads": () => <MemoDownloads />,
 };
 
@@ -215,10 +212,6 @@ export function App() {
   if (activeKeptPage && !visitedPages.includes(activeKeptPage)) {
     setVisitedPages([...visitedPages, activeKeptPage]);
   }
-
-  const draggingDisabled = useAppSelector(
-    (state) => state.window.draggingDisabled
-  );
 
   const toast = useAppSelector((state) => state.toast);
 
@@ -596,15 +589,18 @@ export function App() {
   ]);
 
   useEffect(() => {
-    new MutationObserver(() => {
+    const observer = new MutationObserver(() => {
       const modal = document.body.querySelector("[data-hydra-dialog]");
 
       dispatch(toggleDraggingDisabled(Boolean(modal)));
-    }).observe(document.body, {
+    });
+    observer.observe(document.body, {
       attributes: false,
       childList: true,
     });
-  }, [dispatch, draggingDisabled]);
+
+    return () => observer.disconnect();
+  }, [dispatch]);
 
   const loadAndApplyTheme = useCallback(async () => {
     const allThemes = (await levelDBService.values("themes")) as {

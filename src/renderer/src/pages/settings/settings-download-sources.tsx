@@ -16,12 +16,10 @@ import {
   TrashIcon,
 } from "@primer/octicons-react";
 import { AddDownloadSourceModal } from "./add-download-source-modal";
-import { useAppDispatch, useToast } from "@renderer/hooks";
+import { useToast } from "@renderer/hooks";
 import { useFormat } from "@renderer/hooks/use-format";
 import { DownloadSourceStatus } from "@shared";
 import { settingsContext } from "@renderer/context";
-import { useNavigate } from "react-router-dom";
-import { setFilters, clearFilters } from "@renderer/features";
 import { levelDBService } from "@renderer/services/leveldb.service";
 import { orderBy } from "lodash-es";
 import "./settings-download-sources.scss";
@@ -47,10 +45,6 @@ export function SettingsDownloadSources() {
   const { t } = useTranslation("settings");
   const { showSuccessToast } = useToast();
   const { numberFormatter } = useFormat();
-
-  const dispatch = useAppDispatch();
-
-  const navigate = useNavigate();
 
   useEffect(() => {
     if (sourceUrl) setShowAddDownloadSourceModal(true);
@@ -175,18 +169,6 @@ export function SettingsDownloadSources() {
     setShowAddDownloadSourceModal(false);
   };
 
-  const navigateToCatalogue = (fingerprint?: string) => {
-    if (!fingerprint) {
-      logger.error("Cannot navigate: fingerprint is undefined");
-      return;
-    }
-
-    dispatch(clearFilters());
-    dispatch(setFilters({ downloadSourceFingerprints: [fingerprint] }));
-
-    navigate("/catalogue");
-  };
-
   return (
     <>
       <AddDownloadSourceModal
@@ -273,25 +255,16 @@ export function SettingsDownloadSources() {
                   </Badge>
                 </div>
 
-                <button
-                  type="button"
-                  className="settings-download-sources__navigate-button"
-                  disabled={!downloadSource.fingerprint}
-                  onClick={() =>
-                    navigateToCatalogue(downloadSource.fingerprint)
-                  }
-                >
-                  <small>
-                    {isPendingOrMatching
-                      ? t("download_source_no_information")
-                      : t("download_count", {
-                          count: downloadSource.downloadCount,
-                          countFormatted: numberFormatter.format(
-                            downloadSource.downloadCount
-                          ),
-                        })}
-                  </small>
-                </button>
+                <small className="settings-download-sources__count">
+                  {isPendingOrMatching
+                    ? t("download_source_no_information")
+                    : t("download_count", {
+                        count: downloadSource.downloadCount,
+                        countFormatted: numberFormatter.format(
+                          downloadSource.downloadCount
+                        ),
+                      })}
+                </small>
               </div>
 
               <TextField

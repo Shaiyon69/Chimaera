@@ -4,7 +4,6 @@ export * from "./bottom-panel/bottom-panel";
 export * from "./button/button";
 export * from "./game-card/game-card";
 export * from "./header/header";
-export * from "./hero/hero";
 export * from "./image-crop-modal/image-crop-modal";
 export * from "./modal/modal";
 export * from "./sidebar/sidebar";

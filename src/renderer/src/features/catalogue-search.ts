@@ -23,7 +23,6 @@ const initialState: CatalogueSearchState = {
     publishers: [],
     genres: [],
     developers: [],
-    protondbSupportBadges: [],
     deckCompatibility: [],
     platforms: [],
   },
@@ -68,15 +67,18 @@ export const catalogueSearchSlice = createSlice({
       state.page = initialState.page;
       state.filters = {
         ...state.filters,
+        // Steam and the classics catalogue do not offer the same sorts.
+        sortBy: initialState.filters.sortBy,
+        sortOrder: initialState.filters.sortOrder,
         tags: [],
         genres: [],
         developers: [],
         publishers: [],
         downloadSourceFingerprints: [],
-        protondbSupportBadges: [],
         deckCompatibility: [],
-        releaseYear: undefined,
         platforms: [],
+        list: undefined,
+        pcSpecs: undefined,
       };
     },
   },

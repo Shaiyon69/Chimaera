@@ -9,7 +9,7 @@ import { logger } from "@renderer/logger";
 import {
   useAppDispatch,
   useAppSelector,
-  useDownload,
+  useDownloadActions,
   useFeature,
   useUserDetails,
 } from "@renderer/hooks";
@@ -122,7 +122,7 @@ export function GameDetailsContextProvider({
 
   const dispatch = useAppDispatch();
 
-  const { lastPacket } = useDownload();
+  const { activeGameId } = useDownloadActions();
   const { userDetails } = useUserDetails();
   const { isFeatureEnabled, Feature } = useFeature();
   const multipartHosterDownloads = isFeatureEnabled(
@@ -246,11 +246,11 @@ export function GameDetailsContextProvider({
   }, [fetchGameDetails, updateGame]);
 
   const isGameDownloading =
-    lastPacket?.gameId === game?.id && game?.download?.status === "active";
+    activeGameId === game?.id && game?.download?.status === "active";
 
   useEffect(() => {
     updateGame();
-  }, [updateGame, isGameDownloading, lastPacket?.gameId]);
+  }, [updateGame, isGameDownloading, activeGameId]);
 
   // Listen for transfer events
   useEffect(() => {

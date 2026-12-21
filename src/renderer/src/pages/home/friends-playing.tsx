@@ -1,14 +1,11 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { Avatar } from "@renderer/components";
 import { buildGameDetailsPath } from "@renderer/helpers";
-import { logger } from "@renderer/logger";
 import type { GameShop } from "@types";
-import { fetchFriends, type FriendRow } from "../friends/messapp/api";
 import {
-  readFriendsCache,
+  useAcceptedFriends,
   useMessappUserId,
 } from "../friends/messapp/use-messapp";
 import { usePresence, useMinuteClock } from "../friends/messapp/presence";
@@ -16,21 +13,6 @@ import { playtimeLabel } from "../friends/messapp/presence-core";
 import { shownName } from "../friends/messapp/profile-merge";
 
 const MAX_ROWS = 4;
-
-/** Accepted friends, cached first so the panel shows straight away. */
-function useAcceptedFriends(userId: string | null) {
-  const [friends, setFriends] = useState<FriendRow[]>([]);
-
-  useEffect(() => {
-    if (!userId) return setFriends([]);
-    setFriends(readFriendsCache(userId));
-    fetchFriends(userId)
-      .then(setFriends)
-      .catch((err) => logger.error("Failed to load friends for Home", err));
-  }, [userId]);
-
-  return friends.filter((f) => f.friendship.status === "accepted");
-}
 
 /** Online friends, players first. Renders nothing when no friend is online. */
 export function FriendsPlaying() {

@@ -27,7 +27,7 @@
     gap: globals.$spacing-unit;
     border: 0;
     box-shadow: inset 0 0 0 0.5px var(--line-strong);
-    transition: all ease 0.2s;
+    @include globals.transition-paint;
 
     &--syncing {
       opacity: globals.$disabled-opacity;
@@ -64,21 +64,8 @@
     }
   }
 
-  &__navigate-button {
-    display: flex;
-    align-items: center;
-    gap: globals.$spacing-unit;
+  &__count {
     color: globals.$muted-color;
-    text-decoration: underline;
-    cursor: pointer;
-    background: none;
-    border: none;
-    padding: 0;
-
-    &:disabled {
-      cursor: default;
-      text-decoration: none;
-    }
   }
 
   &__buttons-container {

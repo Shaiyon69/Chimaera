@@ -12,7 +12,7 @@ import {
 import { Button, ConfirmationModal } from "@renderer/components";
 import { FileArchive, XCircle } from "lucide-react";
 import {
-  useDownload,
+  useDownloadActions,
   useGameExecutablePicker,
   useFinishedDownloadStep,
   useLibrary,
@@ -43,7 +43,7 @@ export function HeroPanelActions() {
   const [toggleLibraryGameDisabled, setToggleLibraryGameDisabled] =
     useState(false);
 
-  const { isGameDeleting } = useDownload();
+  const { isGameDeleting } = useDownloadActions();
   const { userDetails } = useUserDetails();
 
   const {
@@ -63,10 +63,10 @@ export function HeroPanelActions() {
     transferProgress,
   } = useContext(gameDetailsContext);
 
-  const { lastPacket } = useDownload();
+  const { activeGameId } = useDownloadActions();
 
   const isGameDownloading =
-    game?.download?.status === "active" && lastPacket?.gameId === game?.id;
+    game?.download?.status === "active" && activeGameId === game?.id;
 
   const pickGameExecutable = useGameExecutablePicker();
   const finishedDownloadStep = useFinishedDownloadStep(game);
@@ -524,9 +524,9 @@ export function HeroPanelActions() {
                   game.launchOptions
                 )
               }
-              theme="outline"
+              theme="primary"
               disabled={deleting || isGameRunning}
-              className="hero-panel-actions__action"
+              className="hero-panel-actions__play"
               title={executablePath}
             >
               <PlayIcon />
@@ -545,9 +545,9 @@ export function HeroPanelActions() {
       return (
         <Button
           onClick={openGame}
-          theme="outline"
+          theme="primary"
           disabled={deleting || isGameRunning}
-          className="hero-panel-actions__action"
+          className="hero-panel-actions__play"
         >
           <PlayIcon />
           {t("play")}

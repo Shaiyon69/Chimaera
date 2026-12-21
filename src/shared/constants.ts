@@ -23,12 +23,6 @@ export enum DownloadSourceStatus {
   Failed = "FAILED",
 }
 
-export enum CatalogueCategory {
-  Hot = "hot",
-  Weekly = "weekly",
-  Achievements = "achievements",
-}
-
 export enum SteamContentDescriptor {
   SomeNudityOrSexualContent = 1,
   FrequenceViolenceOrGore = 2,

@@ -1,10 +1,11 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { Provider } from "react-redux";
 import LanguageDetector from "i18next-browser-languagedetector";
-import { HashRouter, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import "@fontsource/figtree/400.css";
 import "@fontsource/figtree/500.css";
@@ -155,71 +156,87 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <Provider store={store}>
       <ErrorBoundary>
-        <HashRouter>
-          <CollectionContextMenuProvider>
-            <GameOptionsModalProvider>
-              <AchievementNotificationOverlay />
-              <Suspense fallback={null}>
-                <Routes>
-                  <Route element={<App />}>
-                    {/* "/", "/catalogue", "/library" and "/downloads" are
-                      rendered keep-alive by <App />, not through the Outlet. */}
-                    <Route path="/" element={null} />
-                    <Route path="/catalogue" element={null} />
-                    <Route path="/library" element={null} />
-                    <Route path="/downloads" element={null} />
-                    <Route path="/friends" element={<Friends />} />
-                    <Route path="/mods" element={<ModManager />} />
-                    <Route path="/sign-in" element={<SignIn />} />
-                    <Route
-                      path="/game/:shop/:objectId"
-                      element={<GameDetails />}
-                    />
-                    <Route path="/settings" element={<Settings />} />
-                    <Route path="/profile/:userId" element={<Profile />} />
-                    <Route path="/achievements" element={<Achievements />} />
-                    <Route path="/notifications" element={<Notifications />} />
-                  </Route>
+        <MotionConfig reducedMotion="user">
+          <HashRouter>
+            <CollectionContextMenuProvider>
+              <GameOptionsModalProvider>
+                <AchievementNotificationOverlay />
+                <Suspense fallback={null}>
+                  <Routes>
+                    <Route element={<App />}>
+                      {/* "/", "/library" and "/downloads" are rendered keep-alive
+                      by <App />, not through the Outlet. The catalogue is part of Home. */}
+                      <Route path="/" element={null} />
+                      <Route
+                        path="/catalogue"
+                        element={
+                          <Navigate to="/" replace state={{ browse: true }} />
+                        }
+                      />
+                      <Route path="/library" element={null} />
+                      <Route path="/downloads" element={null} />
+                      <Route path="/friends" element={<Friends />} />
+                      <Route path="/mods" element={<ModManager />} />
+                      <Route path="/sign-in" element={<SignIn />} />
+                      <Route
+                        path="/game/:shop/:objectId"
+                        element={<GameDetails />}
+                      />
+                      <Route path="/settings" element={<Settings />} />
+                      <Route path="/profile/:userId" element={<Profile />} />
+                      <Route path="/achievements" element={<Achievements />} />
+                      <Route
+                        path="/notifications"
+                        element={<Notifications />}
+                      />
+                    </Route>
 
-                  <Route path="/theme-editor" element={<ThemeEditor />} />
-                  <Route
-                    path="/achievement-notification"
-                    element={<AchievementNotification />}
-                  />
-                  <Route path="/game-launcher" element={<GameLauncher />} />
-                  <Route
-                    path="/retroachievements-connection"
-                    element={<RetroAchievementsConnectionWindow />}
-                  />
+                    <Route path="/theme-editor" element={<ThemeEditor />} />
+                    <Route
+                      path="/achievement-notification"
+                      element={<AchievementNotification />}
+                    />
+                    <Route path="/game-launcher" element={<GameLauncher />} />
+                    <Route
+                      path="/retroachievements-connection"
+                      element={<RetroAchievementsConnectionWindow />}
+                    />
 
-                  <Route path="/big-picture" element={<BigPictureApp />}>
-                    <Route index element={<BigPictureHome />} />
-                    <Route path="catalogue" element={<BigPictureCatalogue />} />
-                    <Route
-                      path="component-lab"
-                      element={<BigPictureComponentLab />}
-                    />
-                    <Route path="downloads" element={<BigPictureDownloads />} />
-                    <Route path="settings" element={<BigPictureSettings />} />
-                    <Route path="library" element={<BigPictureLibrary />} />
-                    <Route
-                      path="profile/:userId?"
-                      element={<BigPictureProfile />}
-                    />
-                    <Route
-                      path="game/:shop/:objectId"
-                      element={<BigPictureGame />}
-                    />
-                    <Route
-                      path="game/:shop/:objectId/achievements"
-                      element={<BigPictureGameAchievements />}
-                    />
-                  </Route>
-                </Routes>
-              </Suspense>
-            </GameOptionsModalProvider>
-          </CollectionContextMenuProvider>
-        </HashRouter>
+                    <Route path="/big-picture" element={<BigPictureApp />}>
+                      <Route index element={<BigPictureHome />} />
+                      <Route
+                        path="catalogue"
+                        element={<BigPictureCatalogue />}
+                      />
+                      <Route
+                        path="component-lab"
+                        element={<BigPictureComponentLab />}
+                      />
+                      <Route
+                        path="downloads"
+                        element={<BigPictureDownloads />}
+                      />
+                      <Route path="settings" element={<BigPictureSettings />} />
+                      <Route path="library" element={<BigPictureLibrary />} />
+                      <Route
+                        path="profile/:userId?"
+                        element={<BigPictureProfile />}
+                      />
+                      <Route
+                        path="game/:shop/:objectId"
+                        element={<BigPictureGame />}
+                      />
+                      <Route
+                        path="game/:shop/:objectId/achievements"
+                        element={<BigPictureGameAchievements />}
+                      />
+                    </Route>
+                  </Routes>
+                </Suspense>
+              </GameOptionsModalProvider>
+            </CollectionContextMenuProvider>
+          </HashRouter>
+        </MotionConfig>
       </ErrorBoundary>
     </Provider>
   </React.StrictMode>

@@ -17,7 +17,7 @@ import {
   GameDetailsContextConsumer,
   GameDetailsContextProvider,
 } from "@renderer/context";
-import { useDownload } from "@renderer/hooks";
+import { useDownloadActions } from "@renderer/hooks";
 import { GameOptionsModal, RepacksModal } from "./modals";
 import { Downloader, getDownloadersForUri, getRepackUriParts } from "@shared";
 import "./game-details.scss";
@@ -33,7 +33,7 @@ export default function GameDetails() {
   const fromRandomizer = searchParams.get("fromRandomizer");
   const gameTitle = searchParams.get("title");
 
-  const { startDownload, addGameToQueue } = useDownload();
+  const { startDownload, addGameToQueue } = useDownloadActions();
 
   const { t } = useTranslation("game_details");
 

@@ -10,7 +10,7 @@ import {
 import { PencilIcon } from "@primer/octicons-react";
 import { GameHeroCard } from "./hero/game-hero-card";
 import { useTranslation } from "react-i18next";
-import { pickAccent } from "./hero-accent";
+import { useArtAccent } from "@renderer/components/game-art/art-accent";
 
 import { HeroPanel } from "./hero";
 import { GallerySlider } from "./gallery-slider/gallery-slider";
@@ -31,27 +31,6 @@ import {
 } from "@renderer/pages/settings/emulation/emulator-icons";
 import "./game-details.scss";
 
-const accentCache = new Map<string, string | null>();
-
-/** Loads the banner small; the GPU downscale is far cheaper than reading it at full size. */
-function heroAccent(imageUrl: string): Promise<string | null> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "";
-    img.decoding = "async";
-    img.onload = () => {
-      const size = 24;
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = size;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context) return reject(new Error("no 2d context"));
-      context.drawImage(img, 0, 0, size, size);
-      resolve(pickAccent(context.getImageData(0, 0, size, size).data));
-    };
-    img.onerror = () => reject(new Error("banner failed to load"));
-    img.src = imageUrl;
-  });
-}
 import "./hero.scss";
 
 const processMediaElements = (document: Document) => {
@@ -212,25 +191,7 @@ export function GameDetailsContent() {
     ? heroImage || coverImage
     : heroImage;
 
-  const [accent, setAccent] = useState<string | null>(null);
-  useEffect(() => {
-    if (!resolvedHeroImage) return setAccent(null);
-    if (accentCache.has(resolvedHeroImage)) {
-      return setAccent(accentCache.get(resolvedHeroImage) ?? null);
-    }
-    setAccent(null);
-    let cancelled = false;
-    heroAccent(resolvedHeroImage)
-      .then((color) => {
-        accentCache.set(resolvedHeroImage, color);
-        if (!cancelled) setAccent(color);
-      })
-      // An unreadable image keeps the default accent.
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [resolvedHeroImage]);
+  const accent = useArtAccent(resolvedHeroImage);
 
   const launchboxPlatform = isLaunchboxGame
     ? (game?.platform ?? shopDetails?.platform ?? null)

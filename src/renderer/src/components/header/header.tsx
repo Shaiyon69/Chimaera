@@ -31,16 +31,17 @@ import { ScanGamesModal, type ScanResult } from "./scan-games-modal";
 import { setFilters, setLibrarySearchQuery } from "@renderer/features";
 import cn from "classnames";
 import { SearchDropdown } from "@renderer/components";
+import { CurrencySelect } from "@renderer/components/currency-select/currency-select";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import type { GameShop } from "@types";
 import type { SuggestionShop } from "@renderer/hooks/use-search-suggestions";
 import { debounce } from "lodash-es";
+import { scrollToStoreBrowse } from "@renderer/pages/home/store-browse";
 import { SidebarProfile } from "@renderer/components/sidebar/sidebar-profile";
 import { useNotificationCount } from "@renderer/components/nav-dock/use-notification-count";
 
 const pathTitle: Record<string, string> = {
   "/": "home",
-  "/catalogue": "catalogue",
   "/library": "library",
   "/downloads": "downloads",
   "/settings": "settings",
@@ -72,7 +73,6 @@ export function Header() {
   );
 
   const isOnLibraryPage = location.pathname.startsWith("/library");
-  const isOnCataloguePage = location.pathname.startsWith("/catalogue");
   // The Mods page filters its game strip with the library query.
   const isOnModsPage = location.pathname.startsWith("/mods");
   const searchesLibrary = isOnLibraryPage || isOnModsPage;
@@ -130,7 +130,7 @@ export function Header() {
   const { suggestions, isLoading: isLoadingSuggestions } = useSearchSuggestions(
     deferredSearchValue,
     isOnLibraryPage,
-    isDropdownVisible && isFocused && !isOnCataloguePage && !isOnModsPage,
+    isDropdownVisible && isFocused && !isOnModsPage,
     suggestionShop
   );
 
@@ -155,7 +155,7 @@ export function Header() {
 
   useEffect(() => {
     setLocalSearchValue(searchValue);
-  }, [searchValue, searchesLibrary, isOnCataloguePage]);
+  }, [searchValue, searchesLibrary]);
 
   useEffect(() => {
     return () => {
@@ -235,8 +235,10 @@ export function Header() {
     }
     handleSearch(query);
 
-    if (!searchesLibrary && !location.pathname.startsWith("/catalogue")) {
-      navigate("/catalogue");
+    // The catalogue is the bottom section of Home.
+    if (!searchesLibrary) {
+      if (location.pathname === "/") scrollToStoreBrowse();
+      else navigate("/", { state: { browse: true } });
     }
 
     setIsDropdownVisible(false);
@@ -479,6 +481,8 @@ export function Header() {
         )}
 
         <span className="header__spacer" />
+
+        {location.pathname === "/" && <CurrencySelect />}
 
         <button
           type="button"

@@ -9,6 +9,12 @@
     }
   }
 
+  // The banner's hue, gold until it is known; the primary button reads these.
+  &__play {
+    --accent: var(--hero-accent, var(--gold));
+    --on-accent: #121212;
+  }
+
   &__container {
     display: flex;
     gap: calc(globals.$spacing-unit * 2);

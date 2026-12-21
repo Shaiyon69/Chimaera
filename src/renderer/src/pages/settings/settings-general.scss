@@ -92,7 +92,7 @@
       cursor: pointer;
       border: 2px solid globals.$background-color;
       box-shadow: 0 2px 4px rgb(var(--shade) / 0.3);
-      transition: all 0.2s;
+      @include globals.transition-paint;
       margin-top: -6px;
 
       &:hover {
@@ -113,7 +113,7 @@
       cursor: pointer;
       border: 2px solid globals.$background-color;
       box-shadow: 0 2px 4px rgb(var(--shade) / 0.3);
-      transition: all 0.2s;
+      @include globals.transition-paint;
       margin-top: -6px;
 
       &:hover {

@@ -5,6 +5,7 @@ import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { gameDetailsContext } from "@renderer/context";
 import { useDate, useFormat } from "@renderer/hooks";
 import { MAX_MINUTES_TO_SHOW_IN_PLAYTIME } from "@renderer/constants";
+import { OwnedTag } from "@renderer/components/price-tag/price-tag";
 import { DescriptionHeader } from "../description-header/description-header";
 import { HeroPanel } from "./hero-panel";
 
@@ -100,7 +101,10 @@ export function GameHeroCard({
           </span>
         )}
         <div className="game-hero-card__name">
-          <h1 className="game-hero-card__title">{title}</h1>
+          <div className="owned-row">
+            <h1 className="game-hero-card__title">{title}</h1>
+            {game?.hasActiveSteamImport && <OwnedTag />}
+          </div>
           <DescriptionHeader />
           {extras}
         </div>

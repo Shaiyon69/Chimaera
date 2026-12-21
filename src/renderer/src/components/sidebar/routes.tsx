@@ -1,5 +1,4 @@
 import {
-  AppsIcon,
   DownloadIcon,
   BookIcon,
   HomeIcon,
@@ -15,12 +14,6 @@ export const routes = [
     tint: "#adc6ff",
     nameKey: "home",
     render: () => <HomeIcon />,
-  },
-  {
-    path: "/catalogue",
-    tint: "#e8c77d",
-    nameKey: "catalogue",
-    render: () => <AppsIcon />,
   },
   {
     path: "/library",

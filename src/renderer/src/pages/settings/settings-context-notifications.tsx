@@ -30,6 +30,10 @@ const buildForm = (preferences: UserPreferences | null) => ({
     preferences?.friendStartGameNotificationsEnabled ?? true,
   achievementNotificationsEnabled:
     preferences?.achievementNotificationsEnabled ?? true,
+  wishlistDiscountNotificationsEnabled:
+    preferences?.wishlistDiscountNotificationsEnabled ?? true,
+  ownedDiscountNotificationsEnabled:
+    preferences?.ownedDiscountNotificationsEnabled ?? true,
   achievementCustomNotificationsEnabled:
     preferences?.achievementCustomNotificationsEnabled ?? true,
   achievementCustomNotificationPosition:
@@ -154,6 +158,32 @@ export function SettingsContextNotifications() {
             handleChange({
               friendStartGameNotificationsEnabled:
                 !form.friendStartGameNotificationsEnabled,
+            })
+          }
+        />
+      </div>
+
+      <div className="settings-context-panel__group">
+        <h3>{t("discount_notifications")}</h3>
+
+        <CheckboxField
+          label={t("enable_wishlist_discount_notifications")}
+          checked={form.wishlistDiscountNotificationsEnabled}
+          onChange={() =>
+            handleChange({
+              wishlistDiscountNotificationsEnabled:
+                !form.wishlistDiscountNotificationsEnabled,
+            })
+          }
+        />
+
+        <CheckboxField
+          label={t("enable_owned_discount_notifications")}
+          checked={form.ownedDiscountNotificationsEnabled}
+          onChange={() =>
+            handleChange({
+              ownedDiscountNotificationsEnabled:
+                !form.ownedDiscountNotificationsEnabled,
             })
           }
         />

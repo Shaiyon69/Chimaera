@@ -1,13 +1,17 @@
 import { buildGameDetailsPath } from "@renderer/helpers";
 import {
   useAppSelector,
+  useGamePrice,
   useLibrary,
   usePrefetchGame,
   useProtonDB,
 } from "@renderer/hooks";
-import { useMemo, useState, useEffect } from "react";
+import { memo, useMemo, useState, useEffect } from "react";
 import { Link } from "@renderer/components/link/link";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
+import { OwnedTag, PriceTag } from "@renderer/components/price-tag/price-tag";
 
+import { logger } from "@renderer/logger";
 import "./game-item.scss";
 import { useTranslation } from "react-i18next";
 import { CatalogueSearchResult } from "@types";
@@ -22,7 +26,8 @@ export interface GameItemProps {
   game: CatalogueSearchResult;
 }
 
-export function GameItem({ game }: GameItemProps) {
+// Memoised: a filter click re-renders the page while the old results still show.
+export const GameItem = memo(function GameItem({ game }: GameItemProps) {
   const { i18n, t } = useTranslation("game_details");
 
   const language = i18n.language.split("-")[0];
@@ -32,15 +37,18 @@ export function GameItem({ game }: GameItemProps) {
   const [isAddingToLibrary, setIsAddingToLibrary] = useState(false);
 
   const [added, setAdded] = useState(false);
+  const [owned, setOwned] = useState(false);
+  const priceEntry = useGamePrice(game.shop === "steam" ? game.objectId : null);
 
   const { library, updateLibrary } = useLibrary();
 
   useEffect(() => {
-    const exists = library.some(
+    const libraryGame = library.find(
       (libItem) =>
         libItem.shop === game.shop && libItem.objectId === game.objectId
     );
-    setAdded(exists);
+    setAdded(Boolean(libraryGame));
+    setOwned(libraryGame?.hasActiveSteamImport === true);
   }, [library, game.shop, game.objectId]);
 
   const addGameToLibrary = async () => {
@@ -57,7 +65,7 @@ export function GameItem({ game }: GameItemProps) {
       );
       updateLibrary();
     } catch (error) {
-      console.error(error);
+      logger.error("Failed to add game to library", error);
     } finally {
       setIsAddingToLibrary(false);
     }
@@ -89,6 +97,7 @@ export function GameItem({ game }: GameItemProps) {
           src={game.libraryImageUrl}
           alt=""
           loading="lazy"
+          onLoad={tintFromArt}
         />
       );
     }
@@ -116,7 +125,7 @@ export function GameItem({ game }: GameItemProps) {
   const protonBadge = searchTier ?? toProtonTier(lookedUp.data?.tier);
 
   return (
-    <article className="game-item">
+    <article className="game-item" data-art-tint>
       {game.libraryImageUrl && (
         <img
           className="game-item__backdrop"
@@ -141,7 +150,10 @@ export function GameItem({ game }: GameItemProps) {
         </div>
 
         <div className="game-item__details">
-          <span className="game-item__title">{game.title}</span>
+          <span className="game-item__title-row owned-row">
+            <span className="game-item__title">{game.title}</span>
+            {owned && <OwnedTag />}
+          </span>
           {genres && genres.length > 0 ? (
             <span className="game-item__genres">{genres.join(", ")}</span>
           ) : (
@@ -149,6 +161,11 @@ export function GameItem({ game }: GameItemProps) {
               {t("no_genres", { ns: "catalogue" })}
             </span>
           )}
+          <PriceTag
+            entry={priceEntry}
+            owned={owned}
+            className="game-item__price"
+          />
         </div>
       </Link>
       <button
@@ -165,4 +182,4 @@ export function GameItem({ game }: GameItemProps) {
       </button>
     </article>
   );
-}
+});

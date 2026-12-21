@@ -24,7 +24,7 @@ export function CatalogueModeToggle() {
         })}
         onClick={() => dispatch(setMode("modern"))}
       >
-        <DeviceDesktopIcon size={14} />
+        <DeviceDesktopIcon size={18} />
         <span>{t("mode_modern_games")}</span>
       </button>
       <button
@@ -36,7 +36,7 @@ export function CatalogueModeToggle() {
         })}
         onClick={() => dispatch(setMode("classics"))}
       >
-        <ClassicsIcon size={16} />
+        <ClassicsIcon size={18} />
         <span>{t("mode_classics")}</span>
       </button>
     </div>

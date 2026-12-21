@@ -5,8 +5,13 @@ import {
   useAppSelector,
   useDate,
   useDownload,
+  useGamePrice,
   useProtonDB,
+  useWishlist,
 } from "@renderer/hooks";
+import { BookmarkFillIcon, BookmarkIcon } from "@primer/octicons-react";
+import { PriceTag } from "@renderer/components/price-tag/price-tag";
+import { logger } from "@renderer/logger";
 import { Link } from "@renderer/components/link/link";
 import {
   ProtonDBBadge,
@@ -24,7 +29,14 @@ export function HeroPanel() {
 
   const { formatDate } = useDate();
 
-  const { game, repacks, shop, objectId } = useContext(gameDetailsContext);
+  const { game, repacks, shop, objectId, gameTitle } =
+    useContext(gameDetailsContext);
+  const { t: tPrices } = useTranslation("store_prices");
+  const isSteam = shop === "steam" && Boolean(objectId);
+  const price = useGamePrice(isSteam ? objectId : null);
+  const owned = game?.hasActiveSteamImport === true;
+  const wishlist = useWishlist();
+  const wishlisted = isSteam && wishlist.has(shop, objectId!);
   const protonTier = toProtonTier(
     useProtonDB(shop, objectId ?? undefined).data?.tier
   );
@@ -78,6 +90,39 @@ export function HeroPanel() {
           !game.lastTimePlayed) && (
           <div className="hero-panel__content">{getInfo()}</div>
         )}
+        <div className="hero-panel__price">
+          <PriceTag entry={price} owned={owned} showSaleEnd />
+          {isSteam && !owned && (
+            <button
+              type="button"
+              className="hero-panel__wishlist"
+              aria-pressed={wishlisted}
+              aria-label={
+                wishlisted
+                  ? tPrices("remove_from_wishlist")
+                  : tPrices("add_to_wishlist")
+              }
+              title={
+                wishlisted
+                  ? tPrices("remove_from_wishlist")
+                  : tPrices("add_to_wishlist")
+              }
+              onClick={() =>
+                wishlist
+                  .toggle(shop, objectId!, gameTitle || undefined)
+                  .catch((error) =>
+                    logger.error("Failed to update the wishlist", error)
+                  )
+              }
+            >
+              {wishlisted ? (
+                <BookmarkFillIcon size={16} />
+              ) : (
+                <BookmarkIcon size={16} />
+              )}
+            </button>
+          )}
+        </div>
         <div className="hero-panel__actions">
           {protonTier && (
             <Link
