@@ -73,7 +73,8 @@ pub async fn send_image<S: Server>(server: &S, store: &ChatStore, uid: &str, roo
 }
 
 /// The type and plain bytes of file `index` of a stored message.
-pub async fn open_file<S: Server>(server: &S, store: &ChatStore, room: &str, message: &str, index: usize) -> Result<(String, Vec<u8>), String> {
+/// `busy` is the chat lock: it is let go once the local read is done, so a download never holds up a send.
+pub async fn open_file<S: Server, B>(busy: B, server: &S, store: &ChatStore, room: &str, message: &str, index: usize) -> Result<(String, Vec<u8>), String> {
     let m = history::get(store, room, message)?.ok_or("Unknown message")?;
     let file = m.files.get(index).ok_or("Unknown file")?;
     if !IMAGE_TYPES.contains(&file.mime.as_str()) {
@@ -88,6 +89,7 @@ pub async fn open_file<S: Server>(server: &S, store: &ChatStore, room: &str, mes
     if !safe_path(&file.path, room) {
         return Err("Unknown file".into());
     }
+    drop(busy);
     let sealed = server.download_file(&file.path).await?;
     let plain = decrypt_file(&file.key, &sealed).map_err(|_| "The image would not open".to_string())?;
     Ok((file.mime.clone(), plain))

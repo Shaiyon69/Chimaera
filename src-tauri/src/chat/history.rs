@@ -99,6 +99,14 @@ fn kind(room: &str) -> String {
     format!("room:{room}")
 }
 
+/// One stored message, for the chats list preview.
+pub fn one(store: &ChatStore, room: &str, id: &str) -> Result<Option<Message>, String> {
+    store
+        .get(&kind(room), id)?
+        .map(|b| serde_json::from_slice(&b).map_err(|_| "Chat history row is malformed".to_string()))
+        .transpose()
+}
+
 pub fn get(store: &ChatStore, room: &str, id: &str) -> Result<Option<Message>, String> {
     load(store, &kind(room), id)
 }

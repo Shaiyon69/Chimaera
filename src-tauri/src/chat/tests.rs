@@ -625,7 +625,7 @@ mod files {
         sync(&bob_server, &bob.store).await.unwrap();
         assert_eq!(page(&bob.store, "r1", None, 50).unwrap().len(), 1);
         // The retry's own copy points at the one upload, so this PC opens it too.
-        let (_, bytes) = open_file(&ana, &desktop.store, "r1", &id, 0).await.unwrap();
+        let (_, bytes) = open_file((), &ana, &desktop.store, "r1", &id, 0).await.unwrap();
         assert_eq!(bytes, png().bytes);
     }
 
@@ -644,7 +644,7 @@ mod files {
         sync(&bob_server, &bob.store).await.unwrap();
         let message = page(&bob.store, "r1", None, 50).unwrap().pop().unwrap();
         assert_eq!((message.id.as_str(), message.text.as_str(), message.spoiler), (sent.message_id.as_str(), "look", true));
-        let (mime, bytes) = open_file(&bob_server, &bob.store, "r1", &sent.message_id, 0).await.unwrap();
+        let (mime, bytes) = open_file((), &bob_server, &bob.store, "r1", &sent.message_id, 0).await.unwrap();
         assert_eq!((mime.as_str(), bytes), ("image/png", png().bytes));
 
         // The renderer gets name, type and size, never the key or where it lives.
@@ -731,10 +731,10 @@ mod import {
         assert_eq!(page[1].reactions["👍"], ["bob"]);
         assert_eq!(page[2].old_photos, 1);
         assert_eq!((page[2].files[0].name.as_str(), page[2].files[0].spoiler), ("cat.png", true));
-        let (mime, bytes) = open_file(&Fake::new("ana", &world), &ana.store, "r1", "m3", 0).await.unwrap();
+        let (mime, bytes) = open_file((), &Fake::new("ana", &world), &ana.store, "r1", "m3", 0).await.unwrap();
         assert_eq!((mime.as_str(), bytes.as_slice()), ("image/png", b"png bytes".as_slice()));
         // Another message cannot point at the copy.
-        assert!(open_file(&Fake::new("ana", &world), &ana.store, "r1", "m2", 0).await.is_err());
+        assert!(open_file((), &Fake::new("ana", &world), &ana.store, "r1", "m2", 0).await.is_err());
         assert!(page[3].failed);
 
         // Once per room: a later change on the server is not copied again.
@@ -1026,7 +1026,7 @@ mod group {
 
         crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
         crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
-        assert_eq!(open_file(&bob_server, &bob.store, &room, &sent.message_id, 0).await.unwrap().1, b"pixels");
+        assert_eq!(open_file((), &bob_server, &bob.store, &room, &sent.message_id, 0).await.unwrap().1, b"pixels");
     }
 
     #[tokio::test]

@@ -71,7 +71,12 @@ pub async fn restore(data_dir: &Path, token: &str, code: &str, device_name: &str
     let name = self::device_name(device_name)?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    restore::restore(&server, &store, &KeyVault::new(OsStore), &server.user, code, name).await.map(|_| Value::Null)
+    restore::restore(&server, &store, &KeyVault::new(OsStore), &server.user, code, name).await?;
+    // The restored keys may open what did not open before.
+    if let Ok(mut tried) = PREVIEW_TRIED.lock() {
+        tried.clear();
+    }
+    Ok(Value::Null)
 }
 
 pub async fn devices(data_dir: &Path, token: &str) -> Result<Value, String> {
@@ -238,6 +243,38 @@ pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Opti
     Ok(Value::Array(messages.iter().map(files::for_renderer).collect()))
 }
 
+/// Messages `preview` already synced for: one that will never decrypt must not sync on every refresh.
+static PREVIEW_TRIED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// A message's text for the chats list, or null when it will not decrypt yet.
+pub async fn preview(app: &tauri::AppHandle, data_dir: &Path, token: &str, room: &str, id: &str) -> Result<Value, String> {
+    use tauri::Emitter;
+    let room = room_id(room)?;
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(data_dir, token).await?;
+    let text = |store: &ChatStore| Ok::<_, String>(history::one(store, &room, id)?.filter(|m| !m.failed).map(|m| m.text));
+    if let Some(text) = text(&store)? {
+        return Ok(json!(text));
+    }
+    if PREVIEW_TRIED.lock().is_ok_and(|tried| tried.contains(id)) {
+        return Ok(Value::Null);
+    }
+    // Not on this PC yet: it may wait in the mailbox, or (a new PC) only in the backup.
+    let rooms = receive::sync(&server, &store).await?;
+    if !rooms.is_empty() {
+        // This sync took them from the mailbox, so an open chat must hear of them here.
+        let _ = app.emit("on-chat-rooms-changed", [json!(rooms)]);
+    }
+    if let Some(text) = text(&store)? {
+        return Ok(json!(text));
+    }
+    history::backfill(&server, &store, &room).await?;
+    if let Ok(mut tried) = PREVIEW_TRIED.lock() {
+        tried.insert(id.to_string());
+    }
+    Ok(text(&store)?.map_or(Value::Null, |text| json!(text)))
+}
+
 /// `image` is `{ data (base64), mime, name, caption, replyTo?, messageId? }`; a retry passes the same `messageId`.
 pub async fn send_image(data_dir: &Path, token: &str, room: &str, in_group: bool, image: Value) -> Result<Value, String> {
     use base64::Engine;
@@ -261,9 +298,9 @@ pub async fn send_image(data_dir: &Path, token: &str, room: &str, in_group: bool
 pub async fn file(data_dir: &Path, token: &str, room: &str, message: &str, index: usize) -> Result<Value, String> {
     use base64::Engine;
     let room = room_id(room)?;
-    let _busy = BUSY.lock().await;
+    let busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    let (mime, bytes) = files::open_file(&server, &store, &room, message, index).await?;
+    let (mime, bytes) = files::open_file(busy, &server, &store, &room, message, index).await?;
     Ok(json!({ "mime": mime, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
 }
 
