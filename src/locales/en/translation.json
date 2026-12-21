@@ -2032,6 +2032,7 @@
     "setup_done_body_other": "We added {{count, number}} games to your library and matched them to LaunchBox covers and metadata.",
     "setup_done_browse": "Browse Games",
     "setup_back": "Back",
+    "back_to_settings": "Back to settings",
     "setup_cancel": "Cancel",
     "setup_skip": "Skip",
     "setup_continue": "Continue",
@@ -2811,6 +2812,7 @@
     "close": "Close"
   },
   "messapp": {
+    "back_to_chats": "Back to chats",
     "sign_in_title": "Sign in to Chimaera",
     "sign_in_tagline": "Your games, your friends, one place.",
     "sign_in_tagline_body": "Friends keeps your messages end-to-end encrypted. The same account works in Messapp on the web and on your phone.",
@@ -3151,6 +3153,8 @@
     "owned": "Owned",
     "not_for_sale": "Not for sale",
     "currency": "Currency",
+    "search_currency": "Search currencies",
+    "no_currency": "No currency matches",
     "discount": "{{percent}}%",
     "was": "Was {{price}}",
     "sale_ends": "Until {{date}}",

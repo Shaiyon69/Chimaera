@@ -183,6 +183,12 @@ async fn search_page(params: &[(&'static str, String)]) -> Result<(Vec<Row>, u64
 
 /// `searchSteamCatalogue`: one page of results and the total count. With `pcSpecs`, the games this PC
 /// cannot run are taken out of the page; `count` stays Steam's own, so the page numbers still work.
+/// App ids of one Steam store list (`specials`, `topSellers`, ...), games only, in Steam's order.
+pub async fn list_ids(list: &str, take: u64, region: &str) -> Result<Vec<String>, String> {
+    let (rows, _) = search_page(&search_params(&json!({ "list": list }), take, 0, region)).await?;
+    Ok(rows.into_iter().take(take as usize).map(|row| row.app_id).collect())
+}
+
 pub async fn search(store: &Store, payload: &Value) -> Result<Value, String> {
     let take = payload["take"].as_u64().unwrap_or(MAX_TAKE).clamp(1, MAX_TAKE);
     let skip = payload["skip"].as_u64().unwrap_or(0);

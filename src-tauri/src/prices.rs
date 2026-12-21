@@ -11,7 +11,6 @@ use crate::library::now_ms;
 use crate::store::Store;
 
 const ITEMS_URL: &str = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
-const FEATURED_URL: &str = "https://store.steampowered.com/api/featuredcategories";
 const ASSET_BASE: &str = "https://shared.akamai.steamstatic.com/store_item_assets/";
 /// GetItems answered 200 ids in one call (checked 2026-12-21); 100 keeps the URL short.
 const BATCH: usize = 100;
@@ -26,7 +25,8 @@ const TOAST_LIMIT: usize = 3;
 const KIND_GAME: u64 = 0;
 
 const PRICES: &str = "gamePrices";
-const FEATURED: &str = "featuredCategories";
+// New name: rows cached from the old featuredcategories source are not reused.
+const FEATURED: &str = "storeRows";
 const WISHLIST: &str = "wishlist";
 const NOTIFIED: &str = "discountNotified";
 const CHECKED_AT: &str = "discountCheckAt";
@@ -186,19 +186,10 @@ pub async fn prices(store: &Store, object_ids: &[String]) -> Result<Value, Strin
 
 // ---- Featured rows ----
 
-const CATEGORIES: &[(&str, &str)] = &[("specials", "specials"), ("top_sellers", "topSellers"), ("new_releases", "newReleases"), ("coming_soon", "comingSoon")];
-
-/// featuredcategories: each row's app ids in Steam's order, without repeats.
-pub fn parse_featured(payload: &Value) -> Vec<(&'static str, Vec<String>)> {
-    CATEGORIES
-        .iter()
-        .map(|(steam, ours)| {
-            let mut seen = HashSet::new();
-            let ids = payload[*steam]["items"].as_array().into_iter().flatten().filter_map(|i| i["id"].as_u64()).map(|id| id.to_string()).filter(|id| seen.insert(id.clone())).collect();
-            (*ours, ids)
-        })
-        .collect()
-}
+/// The Home shelf rows. Each comes from Steam's store search for that list (games only), like
+/// the catalogue's Browse; `featuredcategories` mixes in DLC and hardware and leaves a row with 2-3 games.
+const ROWS: &[&str] = &["specials", "topSellers", "newReleases", "comingSoon"];
+const ROW_SIZE: u64 = 12;
 
 /// `getFeaturedCategories`: Specials, Top Sellers, New Releases and Coming Soon as price entries,
 /// games only, cached for 1 h per region.
@@ -209,8 +200,10 @@ pub async fn featured(store: &Store) -> Result<Value, String> {
         cached["rows"].clone()
     } else {
         let fetched = async {
-            let response = client().get(FEATURED_URL).query(&[("cc", region.as_str()), ("l", "english")]).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
-            let rows = parse_featured(&response.json().await.map_err(|e| e.to_string())?);
+            let mut rows = Vec::new();
+            for name in ROWS {
+                rows.push((*name, crate::steam_catalogue::list_ids(name, ROW_SIZE, &region).await?));
+            }
             // Never cached: a rate-limited answer can be valid JSON with nothing in it.
             if rows.iter().all(|(_, ids)| ids.is_empty()) {
                 return Err("steam featured: no rows".to_string());
@@ -233,9 +226,9 @@ pub async fn featured(store: &Store) -> Result<Value, String> {
     };
     let all: Vec<String> = rows.as_object().into_iter().flatten().flat_map(|(_, ids)| ids.as_array().cloned().unwrap_or_default()).filter_map(|id| id.as_str().map(str::to_string)).collect();
     let entries = prices(store, &all).await?;
-    let out: Map<String, Value> = CATEGORIES
+    let out: Map<String, Value> = ROWS
         .iter()
-        .map(|(_, name)| {
+        .map(|name| {
             let games = rows[*name].as_array().into_iter().flatten().filter_map(|id| entries.get(id.as_str()?)).filter(|e| e["kind"].as_u64() == Some(KIND_GAME) && e["title"].is_string()).cloned().collect();
             (name.to_string(), Value::Array(games))
         })
@@ -412,17 +405,13 @@ mod tests {
         Store::open(&dir.join("t.db")).unwrap()
     }
 
-    fn fixture(name: &str) -> Value {
-        let text = match name {
-            "items" => include_str!("fixtures/steam_store_items.json"),
-            _ => include_str!("fixtures/steam_featured_categories.json"),
-        };
-        serde_json::from_str(text).unwrap()
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!("fixtures/steam_store_items.json")).unwrap()
     }
 
     #[test]
     fn parses_discounted_free_and_unknown_items() {
-        let items: HashMap<String, Value> = parse_items(&fixture("items")).into_iter().collect();
+        let items: HashMap<String, Value> = parse_items(&fixture()).into_iter().collect();
         assert_eq!(items.len(), 3, "the unknown id (appid 0) is dropped");
         let cyberpunk = &items["1091500"];
         assert_eq!(cyberpunk["title"], "Cyberpunk 2077");
@@ -434,15 +423,6 @@ mod tests {
         let dota = &items["570"];
         assert_eq!(dota["isFree"], true);
         assert!(dota["price"].is_null());
-    }
-
-    #[test]
-    fn featured_rows_keep_order_and_drop_repeats() {
-        let rows: HashMap<&str, Vec<String>> = parse_featured(&fixture("featured")).into_iter().collect();
-        assert_eq!(rows.len(), 4);
-        assert_eq!(rows["specials"], vec!["1245620", "1086940"]);
-        // Steam lists the same hardware twice in Top Sellers.
-        assert_eq!(rows["topSellers"], vec!["4165890"]);
     }
 
     #[test]
