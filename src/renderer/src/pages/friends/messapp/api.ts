@@ -7,6 +7,7 @@ import { unwrapPrivateKey } from "./crypto";
 import { createKeyring, type DmKeyring } from "./dm-crypto";
 import type { DmMember } from "./recency";
 import { pairRooms } from "./dm-rooms-core";
+import { shareInFlight } from "./in-flight-core";
 import { parseMessageChange, parseMessageInsert } from "./realtime-core";
 import type { MessageReaction } from "./reactions-core";
 
@@ -115,32 +116,36 @@ const withChimaeraProfiles = async (
   return profiles.map((p) => applyChimaeraProfile(p, overrides.get(p.id)));
 };
 
-export const fetchFriends = async (myId: string): Promise<FriendRow[]> => {
-  const friendships = orThrow<Friendship[]>(
-    await messapp
-      .from("friendships")
-      .select("id, sender_id, receiver_id, status")
-  );
-  if (!friendships.length) return [];
+// The nav dock, the Friends tab and Home all ask at sign-in; one request serves them.
+export const fetchFriends = shareInFlight(
+  async (myId: string): Promise<FriendRow[]> => {
+    const friendships = orThrow<Friendship[]>(
+      await messapp
+        .from("friendships")
+        .select("id, sender_id, receiver_id, status")
+    );
+    if (!friendships.length) return [];
 
-  const otherId = (f: Friendship) =>
-    f.sender_id === myId ? f.receiver_id : f.sender_id;
+    const otherId = (f: Friendship) =>
+      f.sender_id === myId ? f.receiver_id : f.sender_id;
 
-  const profiles = orThrow<MessappProfile[]>(
-    await messapp
-      .from("profiles")
-      .select(PROFILE_COLUMNS)
-      .in("id", [...new Set(friendships.map(otherId))])
-  );
-  const byId = new Map(
-    (await withChimaeraProfiles(profiles)).map((p) => [p.id, p])
-  );
+    const profiles = orThrow<MessappProfile[]>(
+      await messapp
+        .from("profiles")
+        .select(PROFILE_COLUMNS)
+        .in("id", [...new Set(friendships.map(otherId))])
+    );
+    const byId = new Map(
+      (await withChimaeraProfiles(profiles)).map((p) => [p.id, p])
+    );
 
-  return friendships.flatMap((friendship) => {
-    const profile = byId.get(otherId(friendship));
-    return profile ? [{ friendship, profile }] : [];
-  });
-};
+    return friendships.flatMap((friendship) => {
+      const profile = byId.get(otherId(friendship));
+      return profile ? [{ friendship, profile }] : [];
+    });
+  },
+  (myId) => myId
+);
 
 export const searchProfiles = async (query: string) =>
   withChimaeraProfiles(
@@ -300,39 +305,41 @@ export const fetchProfiles = async (ids: string[]) =>
     )
   );
 
-export const fetchGroups = async (): Promise<ChatGroup[] | null> => {
-  const rooms = await fetchGroupRooms();
-  if (!rooms?.length) return rooms && [];
+export const fetchGroups = shareInFlight(
+  async (): Promise<ChatGroup[] | null> => {
+    const rooms = await fetchGroupRooms();
+    if (!rooms?.length) return rooms && [];
 
-  const rows = orThrow<(DmMember & { role: GroupMember["role"] })[]>(
-    await messapp
-      .from("dm_members")
-      .select("dm_room_id, profile_id, role")
-      .in(
-        "dm_room_id",
-        rooms.map((room) => room.id)
-      )
-      .order("added_at")
-  );
-  const profiles = await fetchProfiles([
-    ...new Set(rows.map((row) => row.profile_id)),
-  ]);
-  const byId = new Map(profiles.map((p) => [p.id, p]));
+    const rows = orThrow<(DmMember & { role: GroupMember["role"] })[]>(
+      await messapp
+        .from("dm_members")
+        .select("dm_room_id, profile_id, role")
+        .in(
+          "dm_room_id",
+          rooms.map((room) => room.id)
+        )
+        .order("added_at")
+    );
+    const profiles = await fetchProfiles([
+      ...new Set(rows.map((row) => row.profile_id)),
+    ]);
+    const byId = new Map(profiles.map((p) => [p.id, p]));
 
-  return rooms.map((room) => ({
-    ...room,
-    members: rows.flatMap((row) => {
-      const profile = byId.get(row.profile_id);
-      return profile && row.dm_room_id === room.id
-        ? [{ profile, role: row.role }]
-        : [];
-    }),
-  }));
-};
+    return rooms.map((room) => ({
+      ...room,
+      members: rows.flatMap((row) => {
+        const profile = byId.get(row.profile_id);
+        return profile && row.dm_room_id === room.id
+          ? [{ profile, role: row.role }]
+          : [];
+      }),
+    }));
+  }
+);
 
 /** One-to-one rooms the signed-in user belongs to, with every member; RLS hides other
  * people's rooms. Groups are left out: one with two people would pass for their DM. */
-export const fetchDmMembers = async () => {
+export const fetchDmMembers = shareInFlight(async () => {
   const [rows, groups] = await Promise.all([
     messapp.from("dm_members").select("dm_room_id, profile_id"),
     fetchGroupRooms(),
@@ -349,19 +356,22 @@ export const fetchDmMembers = async () => {
     }
   }
   return members;
-};
+});
 
-export const fetchLastMessage = async (roomId: string) =>
-  orThrow<DmMessage[]>(
-    await messapp
-      .from("messages")
-      .select(MESSAGE_COLUMNS)
-      .eq("dm_room_id", roomId)
-      .eq("origin", ORIGIN)
-      .eq("is_deleted", false)
-      .order("created_at", { ascending: false })
-      .limit(1)
-  )[0] ?? null;
+export const fetchLastMessage = shareInFlight(
+  async (roomId: string) =>
+    orThrow<DmMessage[]>(
+      await messapp
+        .from("messages")
+        .select(MESSAGE_COLUMNS)
+        .eq("dm_room_id", roomId)
+        .eq("origin", ORIGIN)
+        .eq("is_deleted", false)
+        .order("created_at", { ascending: false })
+        .limit(1)
+    )[0] ?? null,
+  (roomId) => roomId
+);
 
 /** One Chimaera message by id, or null when it is another app's, deleted, or hidden by RLS. */
 export const fetchMessageById = async (id: string) =>
