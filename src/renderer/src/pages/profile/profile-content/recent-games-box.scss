@@ -5,6 +5,10 @@
   flex-direction: column;
   gap: calc(globals.$spacing-unit * 1.5);
 
+  &__most-played {
+    margin-top: calc(globals.$spacing-unit * 2);
+  }
+
   &__art {
     display: block;
     width: 100%;
@@ -19,6 +23,16 @@
     height: clamp(300px, 34vw, 400px);
     overflow: hidden;
     color: var(--text);
+
+    // Over the art, which would hide the card's own rim.
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 1px var(--line-strong);
+      pointer-events: none;
+    }
 
     .recent-games__art {
       position: absolute;
@@ -63,10 +77,8 @@
   }
 
   &__eyebrow {
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 14px;
+    font-weight: 500;
     @include globals.art-label;
   }
 
@@ -151,12 +163,12 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    @include globals.art-title;
+    color: var(--text);
   }
 
   &__card-when {
     font-size: 13px;
-    @include globals.art-label;
+    color: var(--muted);
   }
 
   &__meta {
@@ -166,7 +178,7 @@
     gap: 12px;
     margin-top: 4px;
     font-size: 13px;
-    @include globals.art-label;
+    color: var(--muted);
 
     .recent-games__featured & {
       color: rgb(255 255 255 / 0.82);
@@ -190,5 +202,87 @@
     align-items: center;
     gap: 5px;
     font-variant-numeric: tabular-nums;
+  }
+}
+
+// Phone: a short lead card for the last game, then one outlined list of rows.
+html.is-mobile .recent-games {
+  &__featured {
+    height: 210px;
+  }
+
+  &__featured-shade {
+    background: linear-gradient(
+      0deg,
+      rgb(0 0 0 / 0.88) 0%,
+      rgb(0 0 0 / 0.5) 50%,
+      transparent 100%
+    );
+  }
+
+  &__featured-content {
+    gap: 8px;
+    padding: 16px;
+  }
+
+  &__featured-logo {
+    max-width: 180px;
+    max-height: 72px;
+  }
+
+  &__featured-title {
+    font-size: 24px;
+  }
+
+  &__bar {
+    width: 100%;
+    height: 4px;
+  }
+
+  &__grid {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0;
+    border-radius: 20px;
+    background: var(--glass-1);
+    box-shadow: inset 0 0 0 1px var(--line);
+
+    > li {
+      flex: none;
+    }
+
+    > li + li {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  &__card {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    background: none;
+    box-shadow: none;
+
+    .recent-games__art {
+      flex-shrink: 0;
+      width: 112px;
+      height: 66px;
+      border-radius: 10px;
+    }
+  }
+
+  &__card-body {
+    flex: 1;
+    gap: 2px;
+    padding: 0;
+  }
+
+  &__card-title {
+    font-size: 15px;
+  }
+
+  &__meta {
+    margin-top: 2px;
   }
 }

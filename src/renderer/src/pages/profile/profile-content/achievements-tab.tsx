@@ -20,7 +20,8 @@ import {
   hasSteamLibraryGames,
   isSteamLibraryGame,
 } from "@renderer/pages/library/library-category";
-import { cachedImage } from "@shared";
+import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
+import { GameArt } from "@renderer/components/game-art/game-art";
 import type { UserGame } from "@types";
 import { FilterDropdown, type FilterDropdownOption } from "./filter-dropdown";
 import type { ProfilePlatform } from "./library-tab";
@@ -122,7 +123,10 @@ export function AchievementsTab({
       <UserStatsBox />
 
       <div className="achievements-tab__toolbar">
-        <div className="achievements-tab__segments" role="group">
+        <div
+          className="achievements-tab__segments achievements-tab__segments--filters"
+          role="group"
+        >
           {FILTERS.map(({ id, labelKey }) => (
             <button
               key={id}
@@ -164,7 +168,23 @@ export function AchievementsTab({
         <ul className="achievements-tab__list">
           {Array.from({ length: 6 }).map((_, index) => (
             <li key={index}>
-              <Skeleton className="achievements-tab__skeleton" />
+              <div className="achievements-tab__row">
+                <span className="skeleton achievements-tab__row-art" />
+                <span className="achievements-tab__row-body">
+                  <span className="achievements-tab__row-head">
+                    <span className="achievements-tab__row-title">
+                      <Skeleton width={index % 2 ? 130 : 190} />
+                    </span>
+                    <span className="achievements-tab__percent">
+                      <Skeleton width={32} />
+                    </span>
+                  </span>
+                  <span className="achievements-tab__row-count">
+                    <Skeleton width={110} />
+                  </span>
+                  <span className="skeleton achievements-tab__bar" />
+                </span>
+              </div>
             </li>
           ))}
         </ul>
@@ -186,69 +206,70 @@ export function AchievementsTab({
 
       {!isAwaitingInitialLibrary && visible.length > 0 && (
         <ul className="achievements-tab__list">
-          {visible.map(({ game, ratio, completed }) => {
-            const art =
-              game.customLibraryHeroImageUrl ??
-              game.libraryHeroImageUrl ??
-              game.customLibraryImageUrl ??
-              game.coverImageUrl;
-            return (
-              <li key={`${game.shop}-${game.objectId}`}>
-                <Link
-                  to={
-                    // Friends share only their totals, not each achievement.
-                    isMe
-                      ? buildGameAchievementPath(
-                          game,
-                          userProfile ? { userId: userProfile.id } : undefined
-                        )
-                      : buildGameDetailsPath(game)
-                  }
-                  className={`achievements-tab__row${completed ? " achievements-tab__row--completed" : ""}`}
-                >
-                  {art && (
-                    <img
-                      className="achievements-tab__row-art"
-                      src={cachedImage(art)}
-                      alt=""
-                      loading="lazy"
-                    />
-                  )}
-                  <span className="achievements-tab__row-body">
-                    <span className="achievements-tab__row-head">
-                      <span className="achievements-tab__row-title">
-                        {game.title}
+          {visible.map(({ game, ratio, completed }) => (
+            <li key={`${game.shop}-${game.objectId}`}>
+              <Link
+                to={
+                  // Friends share only their totals, not each achievement.
+                  isMe
+                    ? buildGameAchievementPath(
+                        game,
+                        userProfile ? { userId: userProfile.id } : undefined
+                      )
+                    : buildGameDetailsPath(game)
+                }
+                className={`achievements-tab__row${completed ? " achievements-tab__row--completed" : ""}`}
+              >
+                <span className="achievements-tab__row-art">
+                  <GameArt
+                    sources={[
+                      game.customLibraryHeroImageUrl,
+                      game.libraryHeroImageUrl,
+                      game.customLibraryImageUrl,
+                      game.libraryImageUrl,
+                      game.coverImageUrl,
+                    ]}
+                    size={200}
+                    loading="lazy"
+                    fallback={
+                      <ArtFallback title={game.title} variant="banner" />
+                    }
+                  />
+                </span>
+                <span className="achievements-tab__row-body">
+                  <span className="achievements-tab__row-head">
+                    <span className="achievements-tab__row-title">
+                      {game.title}
+                    </span>
+                    {completed ? (
+                      <span className="achievements-tab__badge">
+                        <TrophyIcon size={12} />
+                        {t("completed_badge")}
                       </span>
-                      {completed ? (
-                        <span className="achievements-tab__badge">
-                          <TrophyIcon size={12} />
-                          {t("completed_badge")}
-                        </span>
-                      ) : (
-                        <span className="achievements-tab__percent">
-                          {Math.floor(ratio * 100)}%
-                        </span>
-                      )}
-                    </span>
-                    <span className="achievements-tab__row-count">
-                      {t("achievement_count", {
-                        unlocked: numberFormatter.format(
-                          game.unlockedAchievementCount
-                        ),
-                        total: numberFormatter.format(game.achievementCount),
-                      })}
-                    </span>
-                    <span className="achievements-tab__bar">
-                      <span
-                        className="achievements-tab__bar-fill"
-                        style={{ width: `${Math.floor(ratio * 100)}%` }}
-                      />
-                    </span>
+                    ) : (
+                      <span className="achievements-tab__percent">
+                        {Math.floor(ratio * 100)}%
+                      </span>
+                    )}
                   </span>
-                </Link>
-              </li>
-            );
-          })}
+                  <span className="achievements-tab__row-count">
+                    {t("achievement_count", {
+                      unlocked: numberFormatter.format(
+                        game.unlockedAchievementCount
+                      ),
+                      total: numberFormatter.format(game.achievementCount),
+                    })}
+                  </span>
+                  <span className="achievements-tab__bar">
+                    <span
+                      className="achievements-tab__bar-fill"
+                      style={{ width: `${Math.floor(ratio * 100)}%` }}
+                    />
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
         </ul>
       )}
     </div>

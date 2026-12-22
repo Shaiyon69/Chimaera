@@ -1,6 +1,6 @@
 import { useCallback, useContext, useMemo, useState } from "react";
 import { userProfileContext } from "@renderer/context";
-import { buildGameDetailsPath } from "@renderer/helpers";
+import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import { Avatar, FullscreenMediaModal, Link } from "@renderer/components";
 import { useTranslation } from "react-i18next";
 import { useAppSelector, useDate, useFormat, useToast } from "@renderer/hooks";
@@ -150,7 +150,7 @@ export function ProfileHero() {
               onClick={handleAvatarClick}
             >
               <Avatar
-                size={104}
+                size={isMobile ? 76 : 104}
                 alt={userProfile?.displayName}
                 src={userProfile?.profileImageUrl}
               />
@@ -162,7 +162,9 @@ export function ProfileHero() {
                   {userProfile.displayName}
                 </h2>
               ) : (
-                <Skeleton width={150} height={36} />
+                <h2 className="profile-hero__display-name">
+                  <Skeleton width={150} />
+                </h2>
               )}
 
               {userProfile?.bio && (

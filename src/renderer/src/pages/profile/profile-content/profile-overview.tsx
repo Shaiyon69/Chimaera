@@ -1,14 +1,13 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon, ClockIcon, TrophyIcon } from "lucide-react";
 import { userProfileContext } from "@renderer/context";
 import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import { useFormat } from "@renderer/hooks";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
-import { tintFor } from "@renderer/pages/library/library-game-row";
 import {
   useAcceptedFriends,
   useMessappUserId,
@@ -62,10 +61,16 @@ export function ProfileRecentlyPlayed({
 
       <div className="profile-recent__grid">
         {games.map((game) => {
-          const [tint] = tintFor(game.title);
-          const hours = numberFormatter.format(
-            Math.round(game.playTimeInSeconds / 3600)
-          );
+          const playTime =
+            game.playTimeInSeconds < 3600
+              ? t("amount_minutes_short", {
+                  amount: Math.round(game.playTimeInSeconds / 60),
+                })
+              : t("amount_hours_short", {
+                  amount: numberFormatter.format(
+                    Math.round(game.playTimeInSeconds / 3600)
+                  ),
+                });
           const progress = game.achievementCount
             ? game.unlockedAchievementCount / game.achievementCount
             : 0;
@@ -76,7 +81,6 @@ export function ProfileRecentlyPlayed({
               type="button"
               className="profile-recent__card"
               data-art-tint
-              style={{ "--tint": tint } as React.CSSProperties}
               onClick={() => navigate(buildGameDetailsPath(game))}
             >
               <span className="profile-recent__art">
@@ -96,13 +100,16 @@ export function ProfileRecentlyPlayed({
               </span>
               <span className="profile-recent__name">{game.title}</span>
               <span className="profile-recent__meta">
-                {game.achievementCount
-                  ? t("recent_game_progress", {
-                      hours,
-                      unlocked: game.unlockedAchievementCount,
-                      total: game.achievementCount,
-                    })
-                  : t("amount_hours_short", { amount: hours })}
+                <span className="profile-recent__stat">
+                  <ClockIcon size={14} aria-label={t("stat_played")} />
+                  {playTime}
+                </span>
+                {game.achievementCount > 0 && (
+                  <span className="profile-recent__stat">
+                    <TrophyIcon size={14} aria-label={t("stat_trophies")} />
+                    {game.unlockedAchievementCount} / {game.achievementCount}
+                  </span>
+                )}
               </span>
               {game.achievementCount > 0 && (
                 <span className="profile-recent__track" aria-hidden="true">
@@ -155,7 +162,12 @@ export function ProfileFriendsCard() {
   return (
     <aside className="profile-friends">
       <header className="profile-overview__head">
-        <h2 className="profile-overview__title">{t("friends")}</h2>
+        <h2 className="profile-overview__title">
+          {t("friends")}
+          {accepted.length > 0 && (
+            <span className="profile-overview__count">{accepted.length}</span>
+          )}
+        </h2>
         <button
           type="button"
           className="profile-overview__arrow"
@@ -178,7 +190,11 @@ export function ProfileFriendsCard() {
                 className="profile-friends__row"
                 onClick={() => navigate(`/profile/${profile.id}`)}
               >
-                <PersonAvatar profile={profile} />
+                <span
+                  className={`profile-friends__avatar${presence.online || presence.playing ? " profile-friends__avatar--online" : ""}`}
+                >
+                  <PersonAvatar profile={profile} />
+                </span>
                 <span className="profile-friends__text">
                   <span className="profile-friends__name">{name}</span>
                   <span

@@ -27,6 +27,7 @@ import {
 } from "@shared";
 import { LockedProfile } from "./locked-profile";
 import { RecentGamesBox } from "./recent-games-box";
+import { MostPlayedPanel } from "./user-stats-box";
 import { ProfileFriendsCard, ProfileRecentlyPlayed } from "./profile-overview";
 import { ProfileTabs, type ProfileTabType } from "./profile-tabs";
 import { LibraryTab } from "./library-tab";
@@ -332,6 +333,9 @@ export function ProfileContent() {
                       {isMe && <p>{t("no_recent_activity_description")}</p>}
                     </div>
                   )}
+                  <div className="recent-games__most-played">
+                    <MostPlayedPanel />
+                  </div>
                 </div>
               )}
             </AnimatePresence>
