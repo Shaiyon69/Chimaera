@@ -10,6 +10,7 @@ import {
   useWishlist,
 } from "@renderer/hooks";
 import { BookmarkFillIcon, BookmarkIcon } from "@primer/octicons-react";
+import { ShoppingCart } from "lucide-react";
 import { PriceTag } from "@renderer/components/price-tag/price-tag";
 import { logger } from "@renderer/logger";
 import { Link } from "@renderer/components/link/link";
@@ -92,6 +93,20 @@ export function HeroPanel() {
         )}
         <div className="hero-panel__price">
           <PriceTag entry={price} owned={owned} showSaleEnd />
+          {isSteam && !owned && price?.price && (
+            <button
+              type="button"
+              className="hero-panel__buy"
+              onClick={() =>
+                window.electron.openExternal(
+                  `https://store.steampowered.com/app/${objectId}/`
+                )
+              }
+            >
+              <ShoppingCart size={16} aria-hidden="true" />
+              {tPrices("buy_on_steam")}
+            </button>
+          )}
           {isSteam && !owned && (
             <button
               type="button"

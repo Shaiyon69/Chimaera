@@ -1,27 +1,59 @@
+import { useContext } from "react";
+import { useTranslation } from "react-i18next";
 import Skeleton from "react-loading-skeleton";
-import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
+import { DescriptionHeaderSkeleton } from "./description-header/description-header-skeleton";
+import { gameDetailsContext } from "@renderer/context";
+import { ControllerSupportSection } from "./sidebar/controller-support-section";
+import { HowLongToBeatSection } from "./sidebar/how-long-to-beat-section";
+import { ProtonDBSection } from "./sidebar/protondb-section";
+import { RequirementsSkeleton } from "./sidebar/requirements-skeleton";
 
-const SIDEBAR_TITLE_WIDTHS = [96, 136, 80];
+const LAST_LINE = 6;
 
-/** Same boxes as GameHeroCard, the gallery, the description and the sidebar cards. */
+/** The description's paragraphs; also shown on the loaded page until Steam answers. */
+export function DescriptionSkeleton() {
+  return (
+    <div className="game-details__description" aria-hidden="true">
+      {Array.from({ length: LAST_LINE + 1 }, (_, index) => (
+        <Skeleton key={index} width={index === LAST_LINE ? "60%" : "100%"} />
+      ))}
+    </div>
+  );
+}
+
+/** Same boxes as GameHeroCard, the gallery, the description and the sidebar sections. */
 export function GameDetailsSkeleton() {
+  const { t } = useTranslation("game_details");
+  const { shop } = useContext(gameDetailsContext);
+
   return (
     <div className="game-details__wrapper" aria-busy="true">
       <section className="game-details__container">
         <div className="game-details__description-container">
           <div className="game-details__description-content">
-            <div className="game-hero-card">
+            <div className="game-hero-card game-hero-card--art">
               <div className="skeleton game-hero-card__art" />
               <div className="game-hero-card__art-spacer" />
               <div className="game-hero-card__head">
                 <Skeleton width={150} height={225} borderRadius={14} />
-                <div
-                  className="game-hero-card__name"
-                  style={{ alignSelf: "flex-end" }}
-                >
-                  <Skeleton height={44} width="55%" borderRadius={14} />
-                  <Skeleton height={16} width="35%" />
+                <div className="game-hero-card__name">
+                  <div className="game-hero-card__title">
+                    <Skeleton width="55%" />
+                  </div>
+                  <DescriptionHeaderSkeleton />
                 </div>
+              </div>
+              <div className="game-hero-card__stats">
+                {[0, 1, 2].map((index) => (
+                  <dl key={index} className="game-hero-card__stat">
+                    <dt>
+                      <Skeleton width={88} />
+                    </dt>
+                    <dd>
+                      <Skeleton width={64} />
+                    </dd>
+                  </dl>
+                ))}
               </div>
               <div className="hero-panel">
                 <Skeleton height={16} width={180} />
@@ -30,7 +62,7 @@ export function GameDetailsSkeleton() {
             </div>
 
             <section className="game-details__section">
-              <Skeleton height={24} width={96} />
+              <h2 className="game-details__description-title">{t("media")}</h2>
               <div className="gallery-slider__container">
                 <div className="gallery-slider__viewport">
                   <div className="skeleton" style={{ height: "100%" }} />
@@ -39,21 +71,20 @@ export function GameDetailsSkeleton() {
             </section>
 
             <section className="game-details__section">
-              <Skeleton height={24} width={180} />
-              <Skeleton count={6} height={16} style={{ marginBottom: 8 }} />
-              <Skeleton height={16} width="60%" />
+              <h2 className="game-details__description-title">
+                {t("about_this_game")}
+              </h2>
+              <DescriptionSkeleton />
             </section>
           </div>
 
           <aside className="content-sidebar">
-            {SIDEBAR_TITLE_WIDTHS.map((width) => (
-              <div key={width} className="sidebar-section">
-                <div className="sidebar-section__header">
-                  <Skeleton height={18} width={width} />
-                  <SkeletonRows count={3} iconSize={44} iconRadius={12} />
-                </div>
-              </div>
-            ))}
+            {shop === "steam" && (
+              <ProtonDBSection protonDBData={null} isLoading objectId="" />
+            )}
+            <HowLongToBeatSection howLongToBeatData={null} isLoading />
+            <ControllerSupportSection />
+            {shop !== "launchbox" && <RequirementsSkeleton />}
           </aside>
         </div>
       </section>

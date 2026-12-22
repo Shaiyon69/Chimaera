@@ -61,14 +61,6 @@
       color: globals.$body-color;
     }
   }
-
-  &__details-skeleton {
-    display: flex;
-    flex-direction: column;
-    gap: globals.$spacing-unit;
-    padding: calc(globals.$spacing-unit * 2);
-    font-size: globals.$body-font-size;
-  }
 }
 
 .how-long-to-beat {
@@ -100,12 +92,6 @@
 
   &__category-label--bold {
     font-weight: bold;
-  }
-
-  &__category-skeleton {
-    border: solid 1px globals.$border-color;
-    border-radius: 4px;
-    height: 76px;
   }
 }
 
@@ -158,29 +144,6 @@
     object-fit: contain;
     filter: brightness(0) saturate(100%) invert(100%);
     flex-shrink: 0;
-  }
-
-  &__title-skeleton {
-    display: block;
-    width: 88px;
-    height: 14px;
-    border-radius: 4px;
-  }
-
-  &__value-skeleton {
-    display: block;
-    width: 64px;
-    height: 24px;
-    border-radius: 4px;
-    flex-shrink: 0;
-  }
-
-  &__link-skeleton {
-    display: block;
-    width: 142px;
-    height: 14px;
-    margin-top: calc(globals.$spacing-unit * 2);
-    border-radius: 4px;
   }
 
   &__view-link {
@@ -309,12 +272,6 @@
   align-items: center;
   gap: globals.$spacing-unit;
   color: globals.$muted-color;
-
-  &__skeleton {
-    display: flex;
-    flex-direction: column;
-    gap: globals.$spacing-unit;
-  }
 
   &__icons {
     display: flex;

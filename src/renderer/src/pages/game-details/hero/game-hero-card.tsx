@@ -7,6 +7,7 @@ import { useDate, useFormat } from "@renderer/hooks";
 import { MAX_MINUTES_TO_SHOW_IN_PLAYTIME } from "@renderer/constants";
 import { OwnedTag } from "@renderer/components/price-tag/price-tag";
 import { DescriptionHeader } from "../description-header/description-header";
+import { DescriptionHeaderSkeleton } from "../description-header/description-header-skeleton";
 import { HeroPanel } from "./hero-panel";
 
 interface GameHeroCardProps {
@@ -27,11 +28,12 @@ export function GameHeroCard({
   onEdit,
 }: Readonly<GameHeroCardProps>) {
   const { t } = useTranslation("game_details");
-  const { game, shopDetails, stats } = useContext(gameDetailsContext);
+  const { game, gameTitle, isLoading, shopDetails, stats } =
+    useContext(gameDetailsContext);
   const { formatDistance } = useDate();
   const { numberFormatter } = useFormat();
 
-  const title = game?.title ?? shopDetails?.name ?? "";
+  const title = game?.title ?? shopDetails?.name ?? gameTitle ?? "";
 
   const playTime = game ? getDisplayedPlayTimeInMilliseconds(game) : 0;
   const minutes = playTime / 60_000;
@@ -105,7 +107,11 @@ export function GameHeroCard({
             <h1 className="game-hero-card__title">{title}</h1>
             {game?.hasActiveSteamImport && <OwnedTag />}
           </div>
-          <DescriptionHeader />
+          {isLoading && !shopDetails ? (
+            <DescriptionHeaderSkeleton />
+          ) : (
+            <DescriptionHeader />
+          )}
           {extras}
         </div>
         {game && (

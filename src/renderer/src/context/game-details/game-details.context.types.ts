@@ -3,6 +3,7 @@ import type {
   GameShop,
   GameStats,
   LibraryGame,
+  ShopAssets,
   ShopDetailsWithAssets,
   UserAchievement,
 } from "@types";
@@ -18,6 +19,10 @@ export type GameOptionsCategoryId =
 export interface GameDetailsContext {
   game: LibraryGame | null;
   shopDetails: ShopDetailsWithAssets | null;
+  /** The art, ready before `shopDetails`. */
+  assets: ShopAssets | null;
+  /** Enough is loaded to draw the page; `isLoading` lasts until the store details land. */
+  canShowPage: boolean;
   repacks: GameRepack[];
   repacksStatus: "loading" | "ready" | "error";
   reloadRepacks: () => void;

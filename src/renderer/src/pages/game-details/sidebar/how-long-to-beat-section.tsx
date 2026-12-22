@@ -50,11 +50,15 @@ export function HowLongToBeatSection({
                   )}
                 </li>
               ))
-            : Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton
-                  key={index}
-                  className="how-long-to-beat__category-skeleton"
-                />
+            : Array.from({ length: 3 }).map((_, index) => (
+                <li key={index} className="how-long-to-beat__category">
+                  <p className="how-long-to-beat__category-label how-long-to-beat__category-label--bold">
+                    <Skeleton width={index === 1 ? 120 : 88} />
+                  </p>
+                  <p className="how-long-to-beat__category-label">
+                    <Skeleton width={64} />
+                  </p>
+                </li>
               ))}
         </ul>
       </SidebarSection>

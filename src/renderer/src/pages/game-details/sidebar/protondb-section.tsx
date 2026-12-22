@@ -107,13 +107,19 @@ export function ProtonDBSection({
               <div className="protondb__section">
                 {Array.from({ length: 3 }).map((_, index) => (
                   <div key={index} className="protondb__category">
-                    <Skeleton className="protondb__title-skeleton" />
-                    <Skeleton className="protondb__value-skeleton" />
+                    <p className="protondb__category-title">
+                      <Skeleton width={88} height={18} />
+                    </p>
+                    <p className="protondb__value">
+                      <Skeleton width={64} />
+                    </p>
                   </div>
                 ))}
               </div>
 
-              <Skeleton className="protondb__link-skeleton" />
+              <span className="protondb__view-link">
+                <Skeleton width={142} />
+              </span>
             </>
           )}
         </div>

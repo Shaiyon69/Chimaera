@@ -20,6 +20,7 @@ import type {
   GameShop,
   GameStats,
   LibraryGame,
+  ShopAssets,
   ShopDetailsWithAssets,
   UserAchievement,
 } from "@types";
@@ -41,6 +42,8 @@ import {
 export const gameDetailsContext = createContext<GameDetailsContext>({
   game: null,
   shopDetails: null,
+  assets: null,
+  canShowPage: false,
   repacks: [],
   repacksStatus: "loading",
   reloadRepacks: () => {},
@@ -89,6 +92,8 @@ export function GameDetailsContextProvider({
   const [shopDetails, setShopDetails] = useState<ShopDetailsWithAssets | null>(
     null
   );
+  const [earlyAssets, setEarlyAssets] = useState<ShopAssets | null>(null);
+  const [isGameLoaded, setIsGameLoaded] = useState(false);
   const [achievements, setAchievements] = useState<UserAchievement[] | null>(
     null
   );
@@ -136,13 +141,41 @@ export function GameDetailsContextProvider({
   const updateGame = useCallback(async () => {
     return window.electron
       .getGameByObjectId(shop, objectId)
-      .then((result) => setGame(result));
+      .then((result) => setGame(result))
+      .finally(() => setIsGameLoaded(true));
   }, [shop, objectId]);
 
   const fetchGameDetails = useCallback(async () => {
     if (abortControllerRef.current) abortControllerRef.current.abort();
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
+
+    // A bundled game's local trophy list and a PS3 game's from RPCS3 need no
+    // Hydra account. Custom games can have achievements too (a chosen Steam
+    // appid, or a GOG/Epic sync).
+    const canLoadAchievements = Boolean(
+      userDetails ||
+        shop === "launchbox" ||
+        findBundledGame({ shop, objectId })?.achievements
+    );
+    const useRetroAchievements =
+      shop === "launchbox" &&
+      Boolean(userPreferences?.retroAchievementsWebApiKey);
+    const achievementUpdateCount = achievementUpdateCountRef.current;
+    const isStaleAchievementResult = () =>
+      abortController.signal.aborted ||
+      achievementUpdateCount !== achievementUpdateCountRef.current;
+
+    // Only RetroAchievements needs an id from the store details.
+    if (canLoadAchievements && !useRetroAchievements) {
+      globalThis.window.electron
+        .getUnlockedAchievements(objectId, shop)
+        .then((achievements) => {
+          if (isStaleAchievementResult()) return;
+          if (achievements) setAchievements(achievements);
+        })
+        .catch(() => void 0);
+    }
 
     const shopDetailsPromise = window.electron
       .getGameShopDetails(objectId, shop, i18n.language)
@@ -164,45 +197,20 @@ export function GameDetailsContextProvider({
           setIsLoading(false);
         }
 
-        // A bundled game's local trophy list and a PS3 game's from RPCS3 need no
-        // Hydra account. Custom games can have achievements too (a chosen Steam
-        // appid, or a GOG/Epic sync).
-        if (
-          userDetails ||
-          shop === "launchbox" ||
-          findBundledGame({ shop, objectId })?.achievements
-        ) {
-          const achievementUpdateCount = achievementUpdateCountRef.current;
-          const isStaleAchievementResult = () =>
-            abortController.signal.aborted ||
-            achievementUpdateCount !== achievementUpdateCountRef.current;
-          const useRetroAchievements =
-            shop === "launchbox" &&
-            Boolean(userPreferences?.retroAchievementsWebApiKey);
-
-          if (useRetroAchievements) {
-            globalThis.window.electron
-              .getRetroAchievementsAchievements(
-                objectId,
-                shop,
-                result?.retroAchievementsGameId ?? undefined
-              )
-              .then((achievements) => {
-                if (isStaleAchievementResult()) return;
-                setAchievements(achievements ?? []);
-              })
-              .catch(() => {
-                if (!isStaleAchievementResult()) setAchievements([]);
-              });
-          } else {
-            globalThis.window.electron
-              .getUnlockedAchievements(objectId, shop)
-              .then((achievements) => {
-                if (isStaleAchievementResult()) return;
-                if (achievements) setAchievements(achievements);
-              })
-              .catch(() => void 0);
-          }
+        if (canLoadAchievements && useRetroAchievements) {
+          globalThis.window.electron
+            .getRetroAchievementsAchievements(
+              objectId,
+              shop,
+              result?.retroAchievementsGameId ?? undefined
+            )
+            .then((achievements) => {
+              if (isStaleAchievementResult()) return;
+              setAchievements(achievements ?? []);
+            })
+            .catch(() => {
+              if (!isStaleAchievementResult()) setAchievements([]);
+            });
         }
       });
 
@@ -214,6 +222,13 @@ export function GameDetailsContextProvider({
     }
 
     const assetsPromise = window.electron.getGameAssets(objectId, shop);
+
+    // The store text can take seconds; the art is stored here, so the page opens with it.
+    assetsPromise
+      .then((assets) => {
+        if (!abortController.signal.aborted) setEarlyAssets(assets);
+      })
+      .catch(() => {});
 
     Promise.all([shopDetailsPromise, assetsPromise])
       .then(([_, assets]) => {
@@ -311,7 +326,9 @@ export function GameDetailsContextProvider({
 
   useEffect(() => {
     setShopDetails(null);
+    setEarlyAssets(null);
     setGame(null);
+    setIsGameLoaded(false);
     setIsLoading(true);
     setIsGameRunning(false);
     setAchievements(null);
@@ -541,11 +558,15 @@ export function GameDetailsContextProvider({
     setTransferProgress(0);
   };
 
+  const assets = shopDetails?.assets ?? earlyAssets;
+
   return (
     <Provider
       value={{
         game,
         shopDetails,
+        assets,
+        canShowPage: !isLoading || (isGameLoaded && assets !== null),
         shop,
         repacks,
         repacksStatus,

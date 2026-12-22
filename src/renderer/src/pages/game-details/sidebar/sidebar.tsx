@@ -25,7 +25,9 @@ import {
   StarIcon,
 } from "@primer/octicons-react";
 import { HowLongToBeatSection } from "./how-long-to-beat-section";
+import { SteamNewsSection } from "./steam-news-section";
 import { LaunchboxDetailsSection } from "./launchbox-details-section";
+import { RequirementsLinesSkeleton } from "./requirements-skeleton";
 import { SidebarSection } from "../sidebar-section/sidebar-section";
 import { buildGameAchievementPath } from "@renderer/helpers";
 import { RetroAchievementsConnectBanner } from "@renderer/components/retro-achievements-connect-banner/retro-achievements-connect-banner";
@@ -83,8 +85,17 @@ export function Sidebar() {
   const [activeRequirement, setActiveRequirement] =
     useState<keyof SteamAppDetails["pc_requirements"]>("minimum");
 
-  const { gameTitle, shopDetails, objectId, shop, stats, achievements } =
-    useContext(gameDetailsContext);
+  const {
+    game,
+    gameTitle,
+    shopDetails,
+    isLoading,
+    objectId,
+    shop,
+    stats,
+    achievements,
+  } = useContext(gameDetailsContext);
+  const steamAppId = shop === "steam" ? objectId : game?.steamAppId;
   const protonDB = useProtonDB(shop, objectId ?? undefined);
   const userPreferences = useAppSelector(
     (state) => state.userPreferences.value
@@ -279,6 +290,8 @@ export function Sidebar() {
         isLoading={howLongToBeat.isLoading}
       />
 
+      {steamAppId && <SteamNewsSection appId={steamAppId} />}
+
       <ControllerSupportSection />
 
       {shop !== "launchbox" && (
@@ -303,16 +316,20 @@ export function Sidebar() {
             </Button>
           </div>
 
-          <div
-            className="requirement__details"
-            dangerouslySetInnerHTML={{
-              __html:
-                shopDetails?.pc_requirements?.[activeRequirement] ??
-                t(`no_${activeRequirement}_requirements`, {
-                  gameTitle,
-                }),
-            }}
-          />
+          {isLoading && !shopDetails ? (
+            <RequirementsLinesSkeleton />
+          ) : (
+            <div
+              className="requirement__details"
+              dangerouslySetInnerHTML={{
+                __html:
+                  shopDetails?.pc_requirements?.[activeRequirement] ??
+                  t(`no_${activeRequirement}_requirements`, {
+                    gameTitle,
+                  }),
+              }}
+            />
+          )}
         </SidebarSection>
       )}
 

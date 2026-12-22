@@ -10,7 +10,7 @@ import {
   PlusCircleIcon,
 } from "@primer/octicons-react";
 import { Button, ConfirmationModal } from "@renderer/components";
-import { FileArchive, XCircle } from "lucide-react";
+import { FileArchive, MonitorOff, XCircle } from "lucide-react";
 import {
   useDownloadActions,
   useGameExecutablePicker,
@@ -33,11 +33,50 @@ import { DiscSelectionModal } from "../modals/disc-selection-modal";
 import "./hero-panel-actions.scss";
 import { useEffect } from "react";
 import { findBundledGame } from "@shared";
+import {
+  usePcAction,
+  usePcRemote,
+} from "@renderer/pages/library/use-pc-action";
 import { linkedExecutables } from "@renderer/pages/library/linked-games";
 import {
   BUNDLED_GAME_CONFIGURED_EVENT,
   openBundledGameSetup,
 } from "@renderer/components/bundled-game-setup-modal/events";
+
+/** The phone's button: the game starts, or Steam installs it, on the PC. */
+function PcHeroAction({
+  game,
+}: Readonly<{ game: Parameters<typeof usePcAction>[0] }>) {
+  const { t } = useTranslation("my_pc");
+  const remote = usePcRemote();
+  const action = usePcAction(game);
+
+  if (remote?.pcs.length === 0) {
+    return (
+      <Button
+        theme="outline"
+        onClick={remote.explainOffline}
+        className="hero-panel-actions__action"
+      >
+        <MonitorOff size={18} aria-hidden="true" />
+        {t("offline")}
+      </Button>
+    );
+  }
+  if (!action) return null;
+
+  return (
+    <Button
+      theme={action.canLaunch ? "primary" : "outline"}
+      onClick={action.onClick}
+      disabled={action.disabled}
+      className={`hero-panel-actions__${action.canLaunch ? "play" : "action"}`}
+    >
+      <action.Icon size={18} aria-hidden="true" />
+      {action.label}
+    </Button>
+  );
+}
 
 export function HeroPanelActions() {
   const [toggleLibraryGameDisabled, setToggleLibraryGameDisabled] =
@@ -45,6 +84,7 @@ export function HeroPanelActions() {
 
   const { isGameDeleting } = useDownloadActions();
   const { userDetails } = useUserDetails();
+  const remote = usePcRemote();
 
   const {
     game,
@@ -571,6 +611,22 @@ export function HeroPanelActions() {
     );
   };
 
+  if (remote && !game) {
+    const isOnPc = remote.rows.some(
+      (row) => row.shop === shop && row.object_id === objectId
+    );
+    return (
+      <div className="hero-panel-actions__container">
+        {isOnPc && (
+          <PcHeroAction
+            game={{ shop, objectId: objectId!, title: gameTitle }}
+          />
+        )}
+        {addGameToLibraryButton}
+      </div>
+    );
+  }
+
   if (repacks.length && !game) {
     return (
       <>
@@ -583,19 +639,22 @@ export function HeroPanelActions() {
   if (game) {
     return (
       <div className="hero-panel-actions__container">
-        {gameActionButton()}
-        {bundled?.launcherButton && bundledConfigured && !isGameRunning && (
-          <Button
-            onClick={() =>
-              window.electron.openBundledGameLauncher(bundled.objectId)
-            }
-            theme="outline"
-            disabled={deleting}
-            className="hero-panel-actions__action"
-          >
-            {t("bundled_game_launcher")}
-          </Button>
-        )}
+        {remote ? <PcHeroAction game={game} /> : gameActionButton()}
+        {!remote &&
+          bundled?.launcherButton &&
+          bundledConfigured &&
+          !isGameRunning && (
+            <Button
+              onClick={() =>
+                window.electron.openBundledGameLauncher(bundled.objectId)
+              }
+              theme="outline"
+              disabled={deleting}
+              className="hero-panel-actions__action"
+            >
+              {t("bundled_game_launcher")}
+            </Button>
+          )}
         <div className="hero-panel-actions__separator" />
         <Button
           onClick={toggleGameFavorite}

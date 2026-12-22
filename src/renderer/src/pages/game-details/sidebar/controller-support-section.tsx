@@ -41,11 +41,16 @@ export function ControllerSupportSection() {
     <SidebarSection title={t("controller_support")}>
       <div className="controller-support">
         {isPending ? (
-          <div className="controller-support__skeleton">
-            <Skeleton height={32} width="70%" />
-            <Skeleton height={16} width="90%" />
-            <Skeleton height={16} width="60%" />
-          </div>
+          <>
+            <div className="controller-support__icons">
+              <Skeleton width={36} height={36} borderRadius={18} />
+              <Skeleton width={47} height={36} borderRadius={12} />
+            </div>
+            <Skeleton width={150} height={26} borderRadius={999} />
+            <p className="controller-support__description">
+              <Skeleton width={220} />
+            </p>
+          </>
         ) : (
           <>
             {status !== "none" && (

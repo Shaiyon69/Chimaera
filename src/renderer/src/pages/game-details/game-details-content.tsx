@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { PencilIcon } from "@primer/octicons-react";
+import { DescriptionSkeleton } from "./game-details-skeleton";
 import { GameHeroCard } from "./hero/game-hero-card";
 import { useTranslation } from "react-i18next";
 import { useArtAccent } from "@renderer/components/game-art/art-accent";
@@ -73,12 +74,15 @@ export function GameDetailsContent() {
   const {
     objectId,
     shopDetails,
+    assets,
+    isLoading,
     game,
     hasNSFWContentBlocked,
     shop,
     setShowGameOptionsModal,
     setGameOptionsInitialCategory,
   } = useContext(gameDetailsContext);
+  const isPending = isLoading && !shopDetails;
 
   const aboutTheGame = useMemo(() => {
     const aboutTheGame = shopDetails?.about_the_game;
@@ -170,20 +174,20 @@ export function GameDetailsContent() {
   const heroImage = isCustomGame
     ? game?.libraryHeroImageUrl ||
       // A bundled game's library record can predate its art.
-      shopDetails?.assets?.libraryHeroImageUrl ||
+      assets?.libraryHeroImageUrl ||
       game?.iconUrl ||
       ""
     : getImageWithCustomPriority(
         game?.customHeroImageUrl,
-        shopDetails?.assets?.libraryHeroImageUrl
+        assets?.libraryHeroImageUrl
       );
 
   const coverImage =
     game?.customCoverImageUrl ||
-    shopDetails?.assets?.coverImageUrl ||
-    shopDetails?.assets?.libraryImageUrl ||
+    assets?.coverImageUrl ||
+    assets?.libraryImageUrl ||
     game?.libraryImageUrl ||
-    shopDetails?.assets?.iconUrl ||
+    assets?.iconUrl ||
     game?.iconUrl ||
     "";
 
@@ -290,8 +294,7 @@ export function GameDetailsContent() {
     </div>
   );
 
-  const iconUrl =
-    game?.customIconUrl || game?.iconUrl || shopDetails?.assets?.iconUrl || "";
+  const iconUrl = game?.customIconUrl || game?.iconUrl || assets?.iconUrl || "";
 
   return (
     <div
@@ -361,11 +364,19 @@ export function GameDetailsContent() {
 
             <section className="game-details__section">
               <h2 className="game-details__description-title">{t("media")}</h2>
-              <GallerySlider />
+              {isPending ? (
+                <div className="gallery-slider__container">
+                  <div className="gallery-slider__viewport">
+                    <div className="skeleton" style={{ height: "100%" }} />
+                  </div>
+                </div>
+              ) : (
+                <GallerySlider />
+              )}
             </section>
 
             <section className="game-details__section">
-              {shopDetails?.about_the_game && (
+              {(isPending || shopDetails?.about_the_game) && (
                 <h2 className="game-details__description-title">
                   {t("about_this_game")}
                 </h2>
@@ -375,10 +386,12 @@ export function GameDetailsContent() {
                 <p className="game-details__description-lead">{leadText}</p>
               )}
 
+              {isPending && <DescriptionSkeleton />}
+
               <div
                 ref={descriptionRef}
                 dangerouslySetInnerHTML={{
-                  __html: aboutTheGame,
+                  __html: isPending ? "" : aboutTheGame,
                 }}
                 className={`game-details__description ${
                   isDescriptionExpanded

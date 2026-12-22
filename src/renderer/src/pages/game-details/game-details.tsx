@@ -86,7 +86,7 @@ export default function GameDetails() {
     >
       <GameDetailsContextConsumer>
         {({
-          isLoading,
+          canShowPage,
           game,
           gameTitle,
           shop,
@@ -148,7 +148,7 @@ export default function GameDetails() {
 
           return (
             <SkeletonTheme baseColor="#0c0c0c" highlightColor="#444">
-              {isLoading ? <GameDetailsSkeleton /> : <GameDetailsContent />}
+              {canShowPage ? <GameDetailsContent /> : <GameDetailsSkeleton />}
 
               <RepacksModal
                 visible={showRepacksModal}
