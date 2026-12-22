@@ -16,6 +16,7 @@ import {
   useUserDetails,
   useScrollRestoration,
   useGameGenres,
+  useGameLengths,
   gameGenreKey,
   useEnterOnScroll,
 } from "@renderer/hooks";
@@ -28,7 +29,7 @@ import {
   SyncIcon,
   ZapIcon,
 } from "@primer/octicons-react";
-import { CirclePlus, Download } from "lucide-react";
+import { CirclePlus, Download, Monitor, MonitorOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { removeDiacritics } from "@shared";
 import { GameCollection, LibraryGame } from "@types";
@@ -37,6 +38,7 @@ import { useCollectionContextMenu } from "@renderer/context";
 import {
   getGameCollectionIds,
   isGameInstalled,
+  isMobile,
   sortLibraryGames,
 } from "@renderer/helpers";
 import { useLocation, useSearchParams } from "react-router-dom";
@@ -62,7 +64,18 @@ import { PlatformFilter } from "./platform-filter";
 import { GenreFilter } from "./genre-filter";
 import { SourceFilter } from "./source-filter";
 import { CollectionsFilter } from "./collections-filter";
+import {
+  inSmartCollection,
+  isSmartCollectionId,
+  SHORT_GAME_HOURS,
+  SMART_COLLECTION_IDS,
+  type SmartCollectionId,
+} from "./smart-collections-core";
+import { PlayingFriendsProvider } from "./friends-playing-badge";
+import { asOnPc, pcOnlyGames } from "./pc-library-core";
+import { usePcRemote } from "./use-pc-action";
 import { LibraryGamesSkeleton } from "./library-games-skeleton";
+import { LibrarySideSkeleton } from "./library-side-skeleton";
 import {
   categoryShowsPlatforms,
   categoryShowsSources,
@@ -84,6 +97,13 @@ import "./library.scss";
 
 const FAVORITES_COLLECTION_ID = "__favorites__";
 const HIDDEN_COLLECTION_ID = "__hidden__";
+const SMART_COLLECTION_NAMES: Record<SmartCollectionId, string> = {
+  __playing__: "smart_playing",
+  __finished__: "smart_finished",
+  __dropped__: "smart_dropped",
+  __unplayed__: "smart_unplayed",
+  __short__: "smart_short",
+};
 const EMPTY_HIDDEN_GAMES: LibraryGame[] = [];
 const GAP = 16;
 const LARGE_CARD_ESTIMATED_HEIGHT = 300;
@@ -130,7 +150,8 @@ const SORT_OPTIONS: SortOption[] = [
 ];
 
 export default function Library() {
-  const { library, updateLibrary } = useLibrary();
+  const { library: ownLibrary, updateLibrary } = useLibrary();
+  const remote = usePcRemote();
   const { userDetails } = useUserDetails();
   const accountId = userDetails?.id ?? null;
   const activeAccountIdRef = useRef(accountId);
@@ -139,10 +160,31 @@ export default function Library() {
     ownerId: string | null;
     games: LibraryGame[];
   }>({ ownerId: null, games: [] });
-  const hiddenGames =
+  const ownHiddenGames =
     accountId && hiddenGamesState.ownerId === accountId
       ? hiddenGamesState.games
       : EMPTY_HIDDEN_GAMES;
+  const isPhone = remote !== null;
+  const pcInstalled = remote?.installed ?? null;
+  const pcRows = remote?.rows;
+  // The phone shows the PC's library: what is installed there, plus games only the PC has.
+  const library = useMemo(
+    () =>
+      isPhone
+        ? [
+            ...ownLibrary,
+            ...pcOnlyGames(pcRows ?? [], [...ownLibrary, ...ownHiddenGames]),
+          ].map((game) => asOnPc(game, pcInstalled))
+        : ownLibrary,
+    [isPhone, ownLibrary, ownHiddenGames, pcRows, pcInstalled]
+  );
+  const hiddenGames = useMemo(
+    () =>
+      isPhone
+        ? ownHiddenGames.map((game) => asOnPc(game, pcInstalled))
+        : ownHiddenGames,
+    [isPhone, ownHiddenGames, pcInstalled]
+  );
   const [hiddenGamesLoadFailed, setHiddenGamesLoadFailed] = useState(false);
   const [hiddenGamesLoading, setHiddenGamesLoading] = useState(true);
   const updateHiddenGames = useCallback(async () => {
@@ -287,18 +329,15 @@ export default function Library() {
       if (isListViewRef.current) return;
       if (event.deltaY > 0) {
         if (!isHeaderHiddenRef.current) {
-          event.preventDefault();
-          el.scrollTo({ top: el.scrollTop, behavior: "auto" });
           setHeaderHidden(true);
         }
       } else if (event.deltaY < 0 && isHeaderHiddenRef.current) {
-        event.preventDefault();
-        el.scrollTo({ top: el.scrollTop, behavior: "auto" });
         setHeaderHidden(false);
       }
     };
 
-    el.addEventListener("wheel", handleWheel, { passive: false });
+    // Passive, so scrolling never waits for this handler.
+    el.addEventListener("wheel", handleWheel, { passive: true });
     return () => el.removeEventListener("wheel", handleWheel);
   }, [setHeaderHidden]);
 
@@ -359,7 +398,7 @@ export default function Library() {
   const isLibraryLoading = useAppSelector(selectIsLibraryLoading);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const dispatch = useAppDispatch();
-  const { t } = useTranslation(["library", "sidebar"]);
+  const { t } = useTranslation(["library", "sidebar", "my_pc"]);
 
   const selectedCollectionId = searchParams.get("collection");
 
@@ -506,6 +545,7 @@ export default function Library() {
   useEffect(() => {
     if (!selectedCollectionId) return;
     if (selectedCollectionId === FAVORITES_COLLECTION_ID) return;
+    if (isSmartCollectionId(selectedCollectionId)) return;
     if (selectedCollectionId === HIDDEN_COLLECTION_ID) {
       if (!userDetails) handleCollectionSelect(null);
       return;
@@ -572,6 +612,18 @@ export default function Library() {
   const showPlatformFilter =
     categoryShowsPlatforms(effectiveCategory) && hasPlatforms;
 
+  const gameLengths = useGameLengths(library, !isLibraryLoading);
+  const isInSmartCollection = useCallback(
+    (game: LibraryGame, id: SmartCollectionId) =>
+      inSmartCollection(
+        game,
+        id,
+        isGameInstalled,
+        gameLengths[gameGenreKey(game)]?.hours
+      ),
+    [gameLengths]
+  );
+
   const filteredLibrary = useMemo(() => {
     let filtered =
       selectedCollectionId === HIDDEN_COLLECTION_ID
@@ -585,6 +637,10 @@ export default function Library() {
         filtered = filtered.filter((game) => game.favorite);
       } else if (selectedCollectionId === HIDDEN_COLLECTION_ID) {
         // Hidden games are populated by the authenticated owner's private list.
+      } else if (isSmartCollectionId(selectedCollectionId)) {
+        filtered = filtered.filter((game) =>
+          isInSmartCollection(game, selectedCollectionId)
+        );
       } else {
         filtered = filtered.filter((game) =>
           getGameCollectionIds(game).includes(selectedCollectionId)
@@ -645,6 +701,7 @@ export default function Library() {
     showInstalledOnly,
     selectedGenres,
     genresByGame,
+    isInSmartCollection,
   ]);
 
   const handleMoveGame = useCallback(
@@ -762,6 +819,14 @@ export default function Library() {
             },
           ]
         : []),
+      ...SMART_COLLECTION_IDS.map((id) => ({
+        id,
+        name: t(SMART_COLLECTION_NAMES[id], { hours: SHORT_GAME_HOURS }),
+        gamesCount: library.filter((game) => isInSmartCollection(game, id))
+          .length,
+      })).filter(
+        ({ id, gamesCount }) => gamesCount > 0 || id === selectedCollectionId
+      ),
       ...collections.map((collection) => ({
         ...collection,
         gamesCount:
@@ -774,6 +839,9 @@ export default function Library() {
     customGamesCountByCollectionId,
     favoritesCount,
     hiddenGames.length,
+    isInSmartCollection,
+    library,
+    selectedCollectionId,
     t,
     userDetails,
   ]);
@@ -891,6 +959,22 @@ export default function Library() {
           className={`library__page-header${isHeaderHidden ? " library__page-header--hidden" : ""}`}
         >
           <div className="library__controls-row">
+            {remote &&
+              (remote.pcs.length > 0 ? (
+                <span className="library__pc library__pc--on" role="status">
+                  <Monitor size={16} aria-hidden="true" />
+                  {t("online", { ns: "my_pc" })}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="library__pc"
+                  onClick={remote.explainOffline}
+                >
+                  <MonitorOff size={16} aria-hidden="true" />
+                  {t("offline", { ns: "my_pc" })}
+                </button>
+              ))}
             <FilterOptions sortBy={sortBy} onSortChange={handleSortChange} />
             <ViewOptions
               viewMode={viewMode}
@@ -1085,7 +1169,8 @@ export default function Library() {
       <div
         className={`library__body${isListView ? " library__body--split" : ""}`}
       >
-        {isListView && showList && continueGame && (
+        {/* A phone has no room beside the rows, which already list every game. */}
+        {!isMobile && isListView && showList && continueGame && (
           <div className="library__side">
             <LibraryContinueCard
               game={continueGame}
@@ -1093,6 +1178,9 @@ export default function Library() {
             />
             <LibraryRecentGames games={recentGames} />
           </div>
+        )}
+        {!isMobile && isListView && isLibraryLoading && !showList && (
+          <LibrarySideSkeleton />
         )}
         <div
           className={`library__games-scroll${isListView ? " library__games-scroll--panel" : ""}`}
@@ -1114,69 +1202,71 @@ export default function Library() {
             />
           )}
           {showList && (
-            <div
-              style={{
-                height: `${rowVirtualizer.getTotalSize()}px`,
-                position: "relative",
-              }}
-            >
-              {rowVirtualizer.getVirtualItems().map((virtualRow) => (
-                <div
-                  key={virtualRow.key}
-                  className="library__row"
-                  data-enter-key={`${viewMode}-${virtualRow.key}`}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    transform: `translateY(${virtualRow.start}px)`,
-                    display: "grid",
-                    gridTemplateColumns: `repeat(${columnsCount}, 1fr)`,
-                    gap: isListView ? 0 : `${GAP}px`,
-                  }}
-                >
-                  {rows[virtualRow.index].map((game, column) => {
-                    const key = `${game.shop}-${game.objectId}`;
-                    const view = isListView ? (
-                      <LibraryGameRow
-                        key={key}
-                        game={game}
-                        onContextMenu={handleOpenContextMenu}
-                      />
-                    ) : viewMode === "large" ? (
-                      <LibraryGameCardLarge
-                        key={key}
-                        game={game}
-                        onContextMenu={handleOpenContextMenu}
-                      />
-                    ) : (
-                      <LibraryGameCard
-                        key={key}
-                        game={game}
-                        mini={viewMode === "mini"}
-                        onContextMenu={handleOpenContextMenu}
-                      />
-                    );
-                    if (!isCustomOrder) return view;
-                    return (
-                      <ReorderableGame
-                        key={key}
-                        id={game.id}
-                        index={virtualRow.index * columnsCount + column}
-                        columns={columnsCount}
-                        games={filteredLibrary}
-                        draggedId={draggedGameId}
-                        onDrag={setDraggedGameId}
-                        onMove={handleMoveGame}
-                      >
-                        {view}
-                      </ReorderableGame>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+            <PlayingFriendsProvider>
+              <div
+                style={{
+                  height: `${rowVirtualizer.getTotalSize()}px`,
+                  position: "relative",
+                }}
+              >
+                {rowVirtualizer.getVirtualItems().map((virtualRow) => (
+                  <div
+                    key={virtualRow.key}
+                    className="library__row"
+                    data-enter-key={`${viewMode}-${virtualRow.key}`}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      transform: `translateY(${virtualRow.start}px)`,
+                      display: "grid",
+                      gridTemplateColumns: `repeat(${columnsCount}, 1fr)`,
+                      gap: isListView ? 0 : `${GAP}px`,
+                    }}
+                  >
+                    {rows[virtualRow.index].map((game, column) => {
+                      const key = `${game.shop}-${game.objectId}`;
+                      const view = isListView ? (
+                        <LibraryGameRow
+                          key={key}
+                          game={game}
+                          onContextMenu={handleOpenContextMenu}
+                        />
+                      ) : viewMode === "large" ? (
+                        <LibraryGameCardLarge
+                          key={key}
+                          game={game}
+                          onContextMenu={handleOpenContextMenu}
+                        />
+                      ) : (
+                        <LibraryGameCard
+                          key={key}
+                          game={game}
+                          mini={viewMode === "mini"}
+                          onContextMenu={handleOpenContextMenu}
+                        />
+                      );
+                      if (!isCustomOrder) return view;
+                      return (
+                        <ReorderableGame
+                          key={key}
+                          id={game.id}
+                          index={virtualRow.index * columnsCount + column}
+                          columns={columnsCount}
+                          games={filteredLibrary}
+                          draggedId={draggedGameId}
+                          onDrag={setDraggedGameId}
+                          onMove={handleMoveGame}
+                        >
+                          {view}
+                        </ReorderableGame>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </PlayingFriendsProvider>
           )}
         </div>
       </div>

@@ -1,0 +1,277 @@
+@use "../../scss/globals.scss";
+
+.stats {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 8px 24px 24px 28px;
+  font-variant-numeric: tabular-nums;
+
+  h2,
+  h3 {
+    margin: 0;
+    color: var(--text);
+  }
+
+  h2 {
+    min-width: 200px;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  h3 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  &__ranges {
+    @include globals.segmented;
+  }
+
+  &__range {
+    @include globals.segment;
+
+    &--active {
+      @include globals.segment-active;
+    }
+  }
+
+  &__period {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__step {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--text);
+    cursor: pointer;
+    @include globals.transition-paint(0.18s, var(--ease));
+
+    &:hover:not(:disabled) {
+      background: var(--fill-hover);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+
+  &__step:focus-visible,
+  &__range:focus-visible,
+  &__game:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+
+  &__panel {
+    @include globals.panel;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  &__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 20px;
+
+    @media (max-width: 800px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  &__chart-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  &__chart {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // The whole column answers to the pointer, not only the bar.
+  &__column {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    position: relative;
+  }
+
+  &__column:hover &__bar {
+    background: var(--accent-text);
+  }
+
+  // Read aloud in place of the drawn bar.
+  &__column-value {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  &__plot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 100%;
+    height: 180px;
+    padding: 0 1px;
+    border-top: 1px dashed var(--line);
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  &__bar {
+    width: 100%;
+    max-width: 28px;
+    min-height: 2px;
+    border-radius: 4px 4px 0 0;
+    background: var(--accent);
+    transition: background-color 0.18s var(--ease);
+  }
+
+  &__column-label {
+    height: 16px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  &__games {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 -8px;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__game {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.18s var(--ease);
+
+    &:hover:not(:disabled) {
+      background: var(--fill);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+
+  &__game-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__game-time {
+    color: var(--muted);
+  }
+
+  &__game-track {
+    grid-column: 1 / -1;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--fill);
+
+    > span {
+      display: block;
+      height: 100%;
+      min-width: 4px;
+      border-radius: inherit;
+      background: var(--accent);
+    }
+  }
+
+  &__facts {
+    margin: 0;
+  }
+
+  &__fact {
+    @include globals.stats-row;
+    font-size: 14px;
+
+    dt {
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+
+    dd {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      margin: 0;
+      color: var(--text);
+      font-weight: 600;
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+
+    small {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 400;
+    }
+  }
+
+  &__empty {
+    margin: 0;
+    padding: 64px 16px;
+    color: var(--muted);
+    font-size: 14px;
+    text-align: center;
+  }
+
+  &__note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+}

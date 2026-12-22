@@ -445,14 +445,15 @@
   aspect-ratio: 215 / 320;
 }
 
-// Mini view: as many covers as fit, nothing on top of them.
-.library-game-card__wrapper--mini {
-  .library-game-card__top-section,
-  .library-game-card__achievements {
-    display: none;
-  }
+// Under the top badge row; mini has no badges, so there it takes the corner.
+.library-game-card__wrapper > .friends-playing-badge {
+  position: absolute;
+  top: 38px;
+  right: 8px;
+  z-index: 4;
+}
 
-  .library-game-card__overlay {
-    background: none;
-  }
+.library-game-card__wrapper--mini > .friends-playing-badge {
+  top: 4px;
+  right: 4px;
 }

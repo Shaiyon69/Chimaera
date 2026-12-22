@@ -6,15 +6,11 @@ import { buildGameDetailsPath } from "@renderer/helpers";
 import { MAX_MINUTES_TO_SHOW_IN_PLAYTIME } from "@renderer/constants";
 import { LibraryGame } from "@types";
 
-export function useGameCard(
-  game: LibraryGame,
-  onContextMenu: (game: LibraryGame, position: { x: number; y: number }) => void
-) {
+export function usePlayTimeFormat() {
   const { t } = useTranslation("library");
   const { numberFormatter } = useFormat();
-  const navigate = useNavigate();
 
-  const formatPlayTime = useCallback(
+  return useCallback(
     (playTimeInMilliseconds = 0, isShort = false) => {
       const minutes = playTimeInMilliseconds / 60000;
 
@@ -34,6 +30,15 @@ export function useGameCard(
     },
     [numberFormatter, t]
   );
+}
+
+export function useGameCard(
+  game: LibraryGame,
+  onContextMenu: (game: LibraryGame, position: { x: number; y: number }) => void
+) {
+  const navigate = useNavigate();
+
+  const formatPlayTime = usePlayTimeFormat();
 
   const handleCardClick = useCallback(() => {
     navigate(buildGameDetailsPath(game));

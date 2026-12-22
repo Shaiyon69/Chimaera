@@ -1,4 +1,4 @@
-import type { GameShop, LinkedGame } from "@types";
+import type { BacklogStatus, GameShop, LinkedGame } from "@types";
 
 export interface GameContextMenuGame {
   id?: string;
@@ -9,6 +9,7 @@ export interface GameContextMenuGame {
   download?: { downloadPath?: string | null; status?: string | null } | null;
   favorite?: boolean;
   isPinned?: boolean;
+  backlogStatus?: BacklogStatus | null;
   isHiddenFromOthers?: boolean;
   isConcealed?: boolean;
   collectionIds?: string[];

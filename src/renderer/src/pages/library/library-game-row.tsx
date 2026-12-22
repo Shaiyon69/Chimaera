@@ -1,13 +1,30 @@
 import { memo, type ReactEventHandler } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, EllipsisVertical, Play } from "lucide-react";
+import {
+  CircleCheck,
+  CloudDownload,
+  Download,
+  EllipsisVertical,
+  Play,
+} from "lucide-react";
 import type { LibraryGame } from "@types";
-import { ConfirmationModal, useGameActions } from "@renderer/components";
+import {
+  AchievementProgress,
+  ConfirmationModal,
+  useGameActions,
+} from "@renderer/components";
+import { canPlayGame } from "@renderer/components/game-context-menu/use-game-actions";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
-import { useAppSelector, useDate, useGameCard } from "@renderer/hooks";
+import { isMobile } from "@renderer/helpers";
+import { useAppSelector, useGameCard } from "@renderer/hooks";
 import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
+import { FriendsPlayingBadge } from "./friends-playing-badge";
 import { resolveImageSource } from "./library-game-card";
+import { usePcAction, usePcRemote } from "./use-pc-action";
+
+// Short side of the row art in CSS pixels; a phone row shows a strip about 285 by 81.
+const ART_SIZE = isMobile ? 120 : 400;
 
 // Scalloped badge tints from the Orion boards: [fill, letter].
 export const ROW_TINTS = [
@@ -31,7 +48,7 @@ export function GameBadge({
   size = 56,
   onLoad,
 }: Readonly<{
-  game: LibraryGame;
+  game: Pick<LibraryGame, "title" | "iconUrl" | "customIconUrl">;
   size?: number;
   onLoad?: ReactEventHandler<HTMLImageElement>;
 }>) {
@@ -56,6 +73,74 @@ export function GameBadge({
   );
 }
 
+/** Its own component so phones, which cannot launch PC games, skip its hooks on every row. */
+function LibraryRowAction({ game }: Readonly<{ game: LibraryGame }>) {
+  const { t } = useTranslation("library");
+  const { t: tDetails } = useTranslation("game_details");
+  const {
+    canPlay,
+    isGameRunning,
+    rpcs3ConfirmPending,
+    handlePlayGame,
+    handleConfirmRpcs3Launch,
+    handleCancelRpcs3Launch,
+  } = useGameActions(game);
+
+  const label = isGameRunning
+    ? tDetails("playing_now")
+    : canPlay
+      ? t("play")
+      : tDetails("install");
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        className={`library-row__action${canPlay ? " library-row__action--play" : ""}`}
+        onClick={handlePlayGame}
+        disabled={isGameRunning}
+      >
+        {canPlay ? (
+          <Play size={18} fill="currentColor" aria-hidden="true" />
+        ) : (
+          <Download size={18} aria-hidden="true" />
+        )}
+      </button>
+      <ConfirmationModal
+        visible={rpcs3ConfirmPending !== null}
+        title={tDetails("rpcs3_already_running_title")}
+        descriptionText={tDetails("rpcs3_already_running_description")}
+        confirmButtonLabel={tDetails("rpcs3_already_running_confirm")}
+        cancelButtonLabel={tDetails("cancel")}
+        onClose={handleCancelRpcs3Launch}
+        onConfirm={handleConfirmRpcs3Launch}
+      />
+    </>
+  );
+}
+
+/** The phone's button: the game starts, or Steam installs it, on the PC. */
+function PcRowAction({ game }: Readonly<{ game: LibraryGame }>) {
+  const action = usePcAction(game);
+  if (!action) return null;
+  const { canLaunch, label, Icon, disabled, onClick } = action;
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`library-row__action${canLaunch ? " library-row__action--play" : ""}`}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <Icon size={18} aria-hidden="true" />
+    </button>
+  );
+}
+
 interface LibraryGameRowProps {
   game: LibraryGame;
   onContextMenu: (
@@ -69,45 +154,42 @@ export const LibraryGameRow = memo(function LibraryGameRow({
   onContextMenu,
 }: Readonly<LibraryGameRowProps>) {
   const { t } = useTranslation("library");
-  const { t: tDetails } = useTranslation("game_details");
-  const { formatDistance } = useDate();
   const {
     formatPlayTime,
     handleCardClick,
     handleContextMenuClick,
     handleMenuButtonClick,
   } = useGameCard(game, onContextMenu);
-  const {
-    canPlay,
-    isGameRunning,
-    rpcs3ConfirmPending,
-    handlePlayGame,
-    handleConfirmRpcs3Launch,
-    handleCancelRpcs3Launch,
-  } = useGameActions(game);
-  const lastPacket = useAppSelector((state) => state.download.lastPacket);
+  // Only this game's progress, so a download does not re-render every row.
+  const liveProgress = useAppSelector(({ download: { lastPacket } }) =>
+    lastPacket?.gameId === game.id ? lastPacket.progress : null
+  );
+  const hideAchievementProgress = useAppSelector(
+    (state) => state.userPreferences.value?.hideLibraryAchievementProgress
+  );
 
   const isDownloading = game.download?.status === "active";
-  const progress =
-    lastPacket?.gameId === game.id
-      ? lastPacket.progress
-      : (game.download?.progress ?? 0);
+  const progress = liveProgress ?? game.download?.progress ?? 0;
+  const achievementCount = game.achievementCount ?? 0;
+  const unlockedAchievementCount = game.unlockedAchievementCount ?? 0;
   const playTime = getDisplayedPlayTimeInMilliseconds(game);
 
+  const remote = usePcRemote();
+  // On the phone the library page already answers for the PC.
+  const isInstalled = remote ? Boolean(game.executablePath) : canPlayGame(game);
+  const showInstalled =
+    !isDownloading && (!remote || remote.installed !== null);
+  const InstallIcon = isInstalled ? CircleCheck : CloudDownload;
+  const installLabel = isInstalled ? t("installed") : t("not_installed");
+
   const status = isDownloading
-    ? [`${t("downloading")}, ${Math.round(progress * 100)}%`]
+    ? `${t("downloading")}, ${Math.round(progress * 100)}%`
     : [
-        canPlay ? t("installed") : t("not_installed"),
         playTime > 0 ? formatPlayTime(playTime) : null,
-        game.lastTimePlayed
-          ? t("last_played_lower", {
-              period: formatDistance(game.lastTimePlayed, new Date(), {
-                addSuffix: true,
-              }),
-            })
-          : null,
         game.favorite ? t("favorites") : null,
-      ];
+      ]
+        .filter(Boolean)
+        .join(", ");
 
   return (
     <div
@@ -124,7 +206,7 @@ export const LibraryGameRow = memo(function LibraryGameRow({
           game.coverImageUrl,
           game.libraryImageUrl,
         ]}
-        size={400}
+        size={ART_SIZE}
         onLoad={tintFromArt}
         loading="lazy"
       />
@@ -135,11 +217,34 @@ export const LibraryGameRow = memo(function LibraryGameRow({
       >
         <GameBadge game={game} />
         <span className="library-row__text">
-          <span className="library-row__title">{game.title}</span>
-          <span className="library-row__status">
-            {status.filter(Boolean).join(", ")}
+          <span className="library-row__heading">
+            <span className="library-row__title" title={game.title}>
+              {game.title}
+            </span>
+            {showInstalled && (
+              <span
+                className={`library-row__install${isInstalled ? " library-row__install--ready" : ""}`}
+                role="img"
+                aria-label={installLabel}
+                title={installLabel}
+              >
+                <InstallIcon size={15} aria-hidden="true" />
+              </span>
+            )}
           </span>
+          {status && <span className="library-row__status">{status}</span>}
+          {!hideAchievementProgress &&
+            (achievementCount > 0 || unlockedAchievementCount > 0) && (
+              <AchievementProgress
+                achievementCount={achievementCount}
+                unlockedAchievementCount={unlockedAchievementCount}
+                classNamePrefix="library-row"
+                label={t("trophies")}
+                trophyIconSize={12}
+              />
+            )}
         </span>
+        <FriendsPlayingBadge game={game} />
       </button>
 
       {isDownloading ? (
@@ -152,24 +257,10 @@ export const LibraryGameRow = memo(function LibraryGameRow({
         >
           <span style={{ width: `${Math.max(4, progress * 100)}%` }} />
         </span>
+      ) : isMobile ? (
+        <PcRowAction game={game} />
       ) : (
-        <button
-          type="button"
-          className={`library-row__action${canPlay ? " library-row__action--play" : ""}`}
-          onClick={handlePlayGame}
-          disabled={isGameRunning}
-        >
-          {canPlay ? (
-            <Play size={18} fill="currentColor" aria-hidden="true" />
-          ) : (
-            <Download size={18} aria-hidden="true" />
-          )}
-          {isGameRunning
-            ? tDetails("playing_now")
-            : canPlay
-              ? t("play")
-              : tDetails("install")}
-        </button>
+        <LibraryRowAction game={game} />
       )}
 
       <button
@@ -180,16 +271,6 @@ export const LibraryGameRow = memo(function LibraryGameRow({
       >
         <EllipsisVertical size={20} aria-hidden="true" />
       </button>
-
-      <ConfirmationModal
-        visible={rpcs3ConfirmPending !== null}
-        title={tDetails("rpcs3_already_running_title")}
-        descriptionText={tDetails("rpcs3_already_running_description")}
-        confirmButtonLabel={tDetails("rpcs3_already_running_confirm")}
-        cancelButtonLabel={tDetails("cancel")}
-        onClose={handleCancelRpcs3Launch}
-        onConfirm={handleConfirmRpcs3Launch}
-      />
     </div>
   );
 });

@@ -543,7 +543,7 @@ struct Playtime {
     last_played: Option<u64>,
 }
 
-fn is_app_id(id: &str) -> bool {
+pub(crate) fn is_app_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 10 && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit())
 }
 

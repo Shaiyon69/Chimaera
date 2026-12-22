@@ -44,6 +44,7 @@ import {
   EMULATOR_ICONS,
   RETROARCH_EMULATOR_ICON,
 } from "@renderer/pages/settings/emulation/emulator-icons";
+import { FriendsPlayingBadge } from "./friends-playing-badge";
 import "./library-game-card-large.scss";
 import { linkedLauncherIds } from "./linked-games";
 
@@ -419,6 +420,7 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
           )}
 
           <div className="library-game-card-large__top-right">
+            <FriendsPlayingBadge game={game} />
             <GameVisibilityBadge
               variant="large"
               isHiddenFromOthers={game.isHiddenFromOthers}

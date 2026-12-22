@@ -26,6 +26,7 @@ import {
   useSearchSuggestions,
 } from "@renderer/hooks";
 
+import { openCommandPalette } from "../command-palette/command-palette";
 import "./header.scss";
 import { ScanGamesModal, type ScanResult } from "./scan-games-modal";
 import { setFilters, setLibrarySearchQuery } from "@renderer/features";
@@ -47,6 +48,7 @@ const pathTitle: Record<string, string> = {
   "/settings": "settings",
   "/friends": "friends",
   "/mods": "mods",
+  "/stats": "stats",
 };
 
 export function Header() {
@@ -369,18 +371,6 @@ export function Header() {
     return () => window.removeEventListener("resize", handleResize);
   }, [isDropdownVisible]);
 
-  // Ctrl+K (Cmd+K on macOS) jumps to search from anywhere, as the hint in the pill says.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        inputRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   useEffect(() => {
     if (searchParams.get("openScanModal") === "true") {
       setShowScanModal(true);
@@ -438,9 +428,14 @@ export function Header() {
               <XIcon />
             </button>
           ) : (
-            <kbd className="header__kbd">
+            <button
+              type="button"
+              className="header__kbd"
+              onClick={openCommandPalette}
+              aria-label={t("title", { ns: "command_palette" })}
+            >
               {window.electron.platform === "darwin" ? "⌘ K" : "Ctrl K"}
-            </kbd>
+            </button>
           )}
         </div>
 

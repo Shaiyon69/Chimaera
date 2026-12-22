@@ -17,6 +17,7 @@ import {
 } from "@renderer/hooks";
 import {
   CLASSICS_PS_PLATFORM_LABELS,
+  isMobile,
   isGameReadyToPlay,
   resolveClassicsBadge,
   shouldShowSteamLibraryBadge,
@@ -42,10 +43,12 @@ import {
 } from "@renderer/pages/settings/emulation/emulator-icons";
 import "./library-game-card.scss";
 import { logger } from "@renderer/logger";
+import { FriendsPlayingBadge } from "./friends-playing-badge";
 import { linkedLauncherIds } from "./linked-games";
 
-// Widest a grid card gets, in CSS pixels.
-const COVER_SIZE = 300;
+// Widest a card gets, in CSS pixels. Larger covers cost decode time and memory for nothing.
+const COVER_SIZE = isMobile ? 200 : 300;
+const MINI_COVER_SIZE = isMobile ? 80 : 170;
 
 interface LibraryGameCardProps {
   game: LibraryGame;
@@ -157,9 +160,10 @@ export const LibraryGameCard = memo(function LibraryGameCard({
   const [fallbackIndex, setFallbackIndex] = useState(0);
   const [imageError, setImageError] = useState(false);
 
+  const coverSize = mini ? MINI_COVER_SIZE : COVER_SIZE;
   const activeImageSource = resolveImageSource(
     sources[fallbackIndex],
-    COVER_SIZE
+    coverSize
   );
   const isChosenCoverActive = Boolean(candidates[fallbackIndex]?.isChosenCover);
 
@@ -177,7 +181,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
   );
   const displayImageSource =
     shouldHoldFrame && coverPoster
-      ? resolveImageSource(coverPoster, COVER_SIZE)
+      ? resolveImageSource(coverPoster, coverSize)
       : activeImageSource;
 
   const { label: classicsPlatformLabel, icon: classicsEmulatorIcon } =
@@ -194,6 +198,9 @@ export const LibraryGameCard = memo(function LibraryGameCard({
   const showPlatformBadge =
     !hideClassicsBadges && Boolean(classicsPlatformLabel);
   const showReadyBadge = !hideReadySizeBadges && isInstalled;
+
+  // Mini shows no tinted text, and reading the tint loads the cover a second time.
+  const handleCoverLoad = mini ? undefined : tintFromArt;
 
   const handleImageError = () => {
     logger.warn(`Image failed to load for ${game.title}`, {
@@ -250,7 +257,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
             className="library-game-card__classics-image"
             loading="lazy"
             decoding="async"
-            onLoad={tintFromArt}
+            onLoad={handleCoverLoad}
             onError={handleImageError}
           />
         </div>
@@ -266,7 +273,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
         }`}
         loading="lazy"
         decoding="async"
-        onLoad={tintFromArt}
+        onLoad={handleCoverLoad}
         onError={handleImageError}
       />
     );
@@ -291,108 +298,111 @@ export const LibraryGameCard = memo(function LibraryGameCard({
       onClick={handleCardClick}
       onContextMenu={handleContextMenuClick}
     >
-      <div
-        className={cn("library-game-card__overlay", {
-          "library-game-card__overlay--classics":
-            game.shop === "launchbox" && !isChosenCoverActive,
-          "library-game-card__overlay--no-fade":
-            hideAchievementProgress ||
-            ((game.achievementCount ?? 0) === 0 &&
-              (game.unlockedAchievementCount ?? 0) === 0),
-        })}
-      >
-        <div className="library-game-card__top-section">
-          <div className="library-game-card__top-left">
-            <GameVisibilityBadge
-              isHiddenFromOthers={game.isHiddenFromOthers}
-              isConcealed={game.isConcealed}
-            />
-            {!hideBadges && (
-              <div className="library-game-card__playtime">
-                {game.hasManuallyUpdatedPlaytime ? (
-                  <AlertFillIcon
-                    size={11}
-                    className="library-game-card__manual-playtime"
-                  />
-                ) : (
-                  <ClockIcon size={11} />
-                )}
-                <span className="library-game-card__playtime-long">
-                  {formatPlayTime(getDisplayedPlayTimeInMilliseconds(game))}
-                </span>
-                <span className="library-game-card__playtime-short">
-                  {formatPlayTime(
-                    getDisplayedPlayTimeInMilliseconds(game),
-                    true
+      {!mini && (
+        <div
+          className={cn("library-game-card__overlay", {
+            "library-game-card__overlay--classics":
+              game.shop === "launchbox" && !isChosenCoverActive,
+            "library-game-card__overlay--no-fade":
+              hideAchievementProgress ||
+              ((game.achievementCount ?? 0) === 0 &&
+                (game.unlockedAchievementCount ?? 0) === 0),
+          })}
+        >
+          <div className="library-game-card__top-section">
+            <div className="library-game-card__top-left">
+              <GameVisibilityBadge
+                isHiddenFromOthers={game.isHiddenFromOthers}
+                isConcealed={game.isConcealed}
+              />
+              {!hideBadges && (
+                <div className="library-game-card__playtime">
+                  {game.hasManuallyUpdatedPlaytime ? (
+                    <AlertFillIcon
+                      size={11}
+                      className="library-game-card__manual-playtime"
+                    />
+                  ) : (
+                    <ClockIcon size={11} />
                   )}
-                </span>
-              </div>
-            )}
-            {!hideBadges && linkedLaunchers && (
-              <div className="library-game-card__playtime">
-                <span>{linkedLaunchers}</span>
+                  <span className="library-game-card__playtime-long">
+                    {formatPlayTime(getDisplayedPlayTimeInMilliseconds(game))}
+                  </span>
+                  <span className="library-game-card__playtime-short">
+                    {formatPlayTime(
+                      getDisplayedPlayTimeInMilliseconds(game),
+                      true
+                    )}
+                  </span>
+                </div>
+              )}
+              {!hideBadges && linkedLaunchers && (
+                <div className="library-game-card__playtime">
+                  <span>{linkedLaunchers}</span>
+                </div>
+              )}
+            </div>
+
+            {(showSteamLibraryBadge ||
+              showPlatformBadge ||
+              showReadyBadge ||
+              protonTier) && (
+              <div className="library-game-card__top-right">
+                {showSteamLibraryBadge && <SteamLibraryBadge />}
+
+                {protonTier && <ProtonDBBadge badge={protonTier} />}
+
+                {showPlatformBadge && (
+                  <div className="library-game-card__classics-badges">
+                    <span className="library-game-card__platform-badge">
+                      {classicsPlatformLabel}
+                    </span>
+                  </div>
+                )}
+
+                {showReadyBadge && (
+                  <div
+                    className={cn("library-game-card__installed-badge", {
+                      "library-game-card__installed-badge--classics":
+                        classicsEmulatorIcon,
+                    })}
+                    title={t("installed_tooltip")}
+                  >
+                    {classicsEmulatorIcon ? (
+                      <img
+                        src={classicsEmulatorIcon}
+                        alt=""
+                        className="library-game-card__installed-emulator-icon"
+                      />
+                    ) : (
+                      <CheckCircleFillIcon
+                        size={11}
+                        className="library-game-card__installed-icon"
+                      />
+                    )}
+                    <span className="library-game-card__installed-text">
+                      {t("installed")}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {(showSteamLibraryBadge ||
-            showPlatformBadge ||
-            showReadyBadge ||
-            protonTier) && (
-            <div className="library-game-card__top-right">
-              {showSteamLibraryBadge && <SteamLibraryBadge />}
-
-              {protonTier && <ProtonDBBadge badge={protonTier} />}
-
-              {showPlatformBadge && (
-                <div className="library-game-card__classics-badges">
-                  <span className="library-game-card__platform-badge">
-                    {classicsPlatformLabel}
-                  </span>
-                </div>
-              )}
-
-              {showReadyBadge && (
-                <div
-                  className={cn("library-game-card__installed-badge", {
-                    "library-game-card__installed-badge--classics":
-                      classicsEmulatorIcon,
-                  })}
-                  title={t("installed_tooltip")}
-                >
-                  {classicsEmulatorIcon ? (
-                    <img
-                      src={classicsEmulatorIcon}
-                      alt=""
-                      className="library-game-card__installed-emulator-icon"
-                    />
-                  ) : (
-                    <CheckCircleFillIcon
-                      size={11}
-                      className="library-game-card__installed-icon"
-                    />
-                  )}
-                  <span className="library-game-card__installed-text">
-                    {t("installed")}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
+          {!hideAchievementProgress &&
+            ((game.achievementCount ?? 0) > 0 ||
+              (game.unlockedAchievementCount ?? 0) > 0) && (
+              <AchievementProgress
+                achievementCount={game.achievementCount ?? 0}
+                unlockedAchievementCount={game.unlockedAchievementCount ?? 0}
+                classNamePrefix="library-game-card"
+                label={`${game.title} achievements`}
+              />
+            )}
         </div>
+      )}
 
-        {!hideAchievementProgress &&
-          ((game.achievementCount ?? 0) > 0 ||
-            (game.unlockedAchievementCount ?? 0) > 0) && (
-            <AchievementProgress
-              achievementCount={game.achievementCount ?? 0}
-              unlockedAchievementCount={game.unlockedAchievementCount ?? 0}
-              classNamePrefix="library-game-card"
-              label={`${game.title} achievements`}
-            />
-          )}
-      </div>
-
+      <FriendsPlayingBadge game={game} />
       {renderCoverMedia()}
     </button>
   );

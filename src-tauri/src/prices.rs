@@ -38,7 +38,7 @@ pub fn client() -> &'static reqwest::Client {
     &CLIENT
 }
 
-fn is_app_id(id: &str) -> bool {
+pub fn is_app_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 10 && id.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -118,7 +118,7 @@ pub fn parse_items(payload: &Value) -> Vec<(String, Value)> {
     payload["response"]["store_items"].as_array().into_iter().flatten().filter_map(item_entry).collect()
 }
 
-fn is_fresh(entry: &Value, now: u64, ttl: u64) -> bool {
+pub fn is_fresh(entry: &Value, now: u64, ttl: u64) -> bool {
     entry["fetchedAt"].as_u64().is_some_and(|at| now.saturating_sub(at) < ttl)
 }
 

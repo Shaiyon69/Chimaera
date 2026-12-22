@@ -1,7 +1,7 @@
 import Skeleton from "react-loading-skeleton";
 import cn from "classnames";
-import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import type { ViewMode } from "./view-options";
+import "./library.scss";
 import "./library-games-skeleton.scss";
 
 interface LibraryGamesSkeletonProps {
@@ -18,7 +18,24 @@ export function LibraryGamesSkeleton({
   gap,
 }: Readonly<LibraryGamesSkeletonProps>) {
   if (viewMode === "list") {
-    return <SkeletonRows count={rows} iconSize={56} iconRadius={14} />;
+    return (
+      <div aria-hidden="true">
+        {Array.from({ length: rows }, (_, index) => (
+          <div key={index} className="library-row">
+            <Skeleton width={56} height={56} borderRadius="30%" />
+            <div className="library-row__text library-games-skeleton__text">
+              <span className="library-row__title">
+                <Skeleton width={index % 2 ? "28%" : "40%"} />
+              </span>
+              <span className="library-row__status">
+                <Skeleton width="18%" />
+              </span>
+            </div>
+            <Skeleton width={44} height={44} borderRadius={22} />
+          </div>
+        ))}
+      </div>
+    );
   }
 
   return (

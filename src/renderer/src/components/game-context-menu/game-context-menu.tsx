@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   PlayIcon,
@@ -9,6 +9,7 @@ import {
   HeartFillIcon,
   PlusIcon,
   GearIcon,
+  InfoIcon,
   ImageIcon,
   PencilIcon,
   FileDirectoryIcon,
@@ -21,6 +22,8 @@ import {
   EyeClosedIcon,
   LockIcon,
   DuplicateIcon,
+  CheckIcon,
+  TasklistIcon,
 } from "@primer/octicons-react";
 import SteamLogo from "@renderer/assets/steam-logo.svg?react";
 import {
@@ -39,10 +42,15 @@ import {
 } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { useCollectionContextMenu } from "@renderer/context";
-import { getGameCollectionIds } from "@renderer/helpers";
+import { buildGameDetailsPath, getGameCollectionIds } from "@renderer/helpers";
 import { RemoveGameFromLibraryModal } from "@renderer/pages/game-details/modals/remove-from-library-modal";
 import { DeleteGameModal } from "@renderer/pages/downloads/delete-game-modal";
-import type { GameCollection } from "@types";
+import {
+  usePcAction,
+  usePcRemote,
+} from "@renderer/pages/library/use-pc-action";
+import { isPcOnly } from "@renderer/pages/library/pc-library-core";
+import type { BacklogStatus, GameCollection } from "@types";
 import type { GameContextMenuGame } from "./game-context-menu.types";
 
 interface GameContextMenuProps extends Omit<ContextMenuProps, "items"> {
@@ -56,6 +64,7 @@ interface GameContextMenuProps extends Omit<ContextMenuProps, "items"> {
 }
 
 const FAVORITES_COLLECTION_ID = "__favorites__";
+const BACKLOG_STATUSES: BacklogStatus[] = ["playing", "finished", "dropped"];
 
 export function GameContextMenu({
   game,
@@ -68,6 +77,9 @@ export function GameContextMenu({
 }: GameContextMenuProps) {
   const { t } = useTranslation("game_details");
   const { showSuccessToast, showErrorToast } = useToast();
+  const navigate = useNavigate();
+  const pcRemote = usePcRemote();
+  const pcAction = usePcAction(game);
   const { userDetails } = useUserDetails();
   const { updateLibrary } = useLibrary();
   const [searchParams] = useSearchParams();
@@ -195,6 +207,22 @@ export function GameContextMenu({
     }
   };
 
+  // Choosing the current status again clears it.
+  const handleBacklogStatus = async (status: BacklogStatus) => {
+    try {
+      await window.electron.setGameBacklogStatus(
+        game.shop,
+        game.objectId,
+        game.backlogStatus === status ? null : status
+      );
+      await updateLibrary();
+      onClose();
+    } catch (error) {
+      logger.error("Failed to update backlog status", error);
+      showErrorToast(t("failed_update_backlog_status"));
+    }
+  };
+
   const handleAssignGameCollection = async (collectionId: string) => {
     if (pendingCollectionId || isFavoritePending) return;
 
@@ -301,28 +329,40 @@ export function GameContextMenu({
     },
   ];
 
-  const items: ContextMenuItemData[] = [
-    {
-      id: "play",
-      label: isGameRunning ? t("close") : canPlay ? t("play") : t("download"),
-      icon: isGameRunning ? (
-        <XIcon size={16} />
-      ) : canPlay ? (
-        <PlayIcon size={16} />
-      ) : (
-        <DownloadIcon size={16} />
-      ),
-      onClick: () => {
-        if (isGameRunning) {
-          void handleCloseGame();
-        } else if (canPlay) {
-          void handlePlayGame();
-        } else {
-          handleOpenDownloadOptions();
-        }
-      },
-      disabled: isDeleting,
+  const playItem: ContextMenuItemData = {
+    id: "play",
+    label: isGameRunning ? t("close") : canPlay ? t("play") : t("download"),
+    icon: isGameRunning ? (
+      <XIcon size={16} />
+    ) : canPlay ? (
+      <PlayIcon size={16} />
+    ) : (
+      <DownloadIcon size={16} />
+    ),
+    onClick: () => {
+      if (isGameRunning) {
+        void handleCloseGame();
+      } else if (canPlay) {
+        void handlePlayGame();
+      } else {
+        handleOpenDownloadOptions();
+      }
     },
+    disabled: isDeleting,
+  };
+
+  // On the phone, games start on the PC, and files and shortcuts are out of reach.
+  const localExecutable = pcRemote ? null : game.executablePath;
+  const pcItem = pcAction && {
+    id: "play",
+    label: pcAction.label,
+    icon: <pcAction.Icon size={16} />,
+    onClick: pcAction.onClick,
+    disabled: pcAction.disabled,
+  };
+
+  const items: ContextMenuItemData[] = [
+    ...(pcRemote ? (pcItem ? [pcItem] : []) : [playItem]),
     {
       id: "collection",
       label: t("collection"),
@@ -341,7 +381,22 @@ export function GameContextMenu({
           ]
         : collectionSubmenu,
     },
-    ...(game.executablePath
+    {
+      id: "backlog-status",
+      label: t("backlog_status"),
+      icon: <TasklistIcon size={16} />,
+      disabled: isDeleting,
+      submenu: BACKLOG_STATUSES.map((status) => ({
+        id: `backlog-${status}`,
+        label: t(`backlog_${status}`),
+        icon:
+          game.backlogStatus === status ? <CheckIcon size={16} /> : undefined,
+        onClick: () => void handleBacklogStatus(status),
+        closeOnClick: false,
+        disabled: isDeleting,
+      })),
+    },
+    ...(localExecutable
       ? [
           {
             id: "shortcuts",
@@ -436,7 +491,7 @@ export function GameContextMenu({
           onClick: () => handleOpenGameOptions("assets"),
           disabled: isDeleting,
         },
-        ...(game.executablePath
+        ...(localExecutable
           ? [
               {
                 id: "open-folder",
@@ -447,7 +502,7 @@ export function GameContextMenu({
               },
             ]
           : []),
-        ...(game.executablePath
+        ...(localExecutable
           ? [
               {
                 id: "download-options",
@@ -504,6 +559,17 @@ export function GameContextMenu({
     },
   ];
 
+  // The other actions change the phone's own record, which a PC-only game lacks.
+  const pcOnlyItems: ContextMenuItemData[] = [
+    ...(pcItem ? [pcItem] : []),
+    {
+      id: "details",
+      label: t("details"),
+      icon: <InfoIcon size={16} />,
+      onClick: () => navigate(buildGameDetailsPath(game)),
+    },
+  ];
+
   let forceOpenSubmenuId: string | undefined;
   if (showConfirmRemoveLibrary || showConfirmRemoveFiles) {
     forceOpenSubmenuId = "manage";
@@ -514,7 +580,7 @@ export function GameContextMenu({
   return (
     <>
       <ContextMenu
-        items={items}
+        items={isPcOnly(game) ? pcOnlyItems : items}
         visible={visible}
         position={position}
         onClose={onClose}

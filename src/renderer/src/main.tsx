@@ -44,6 +44,7 @@ const Profile = lazy(pageLoaders.profile);
 const Achievements = lazy(pageLoaders.achievements);
 const ThemeEditor = lazy(() => import("./pages/theme-editor/theme-editor"));
 const Notifications = lazy(pageLoaders.notifications);
+const Stats = lazy(pageLoaders.stats);
 const AchievementNotification = lazy(() =>
   import("./pages/achievements/notification/achievement-notification").then(
     (m) => ({ default: m.AchievementNotification })
@@ -194,6 +195,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                         path="/notifications"
                         element={<Notifications />}
                       />
+                      <Route path="/stats" element={<Stats />} />
                     </Route>
 
                     <Route path="/theme-editor" element={<ThemeEditor />} />

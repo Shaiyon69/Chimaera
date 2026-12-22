@@ -7,6 +7,10 @@
     line-height: 0;
   }
 
+  &__text {
+    flex: 1;
+  }
+
   &__card {
     display: block;
     width: 100%;

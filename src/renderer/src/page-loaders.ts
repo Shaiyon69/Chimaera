@@ -8,6 +8,7 @@ export const pageLoaders = {
   profile: () => import("./pages/profile/profile"),
   achievements: () => import("./pages/achievements/achievements"),
   notifications: () => import("./pages/notifications/notifications"),
+  stats: () => import("./pages/stats/stats"),
 };
 
 /** Fetches every page ahead of time, one by one, so a first visit does not start blank. */

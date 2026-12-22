@@ -3,6 +3,9 @@ import type {
   SystemPowerAction,
   AppUpdaterEvent,
   GameShop,
+  BacklogStatus,
+  PlaySession,
+  SteamNewsItem,
   ModOverview,
   ModHealthIssue,
   ModDetails,
@@ -387,6 +390,12 @@ declare global {
       executablePath: string
     ) => Promise<boolean>;
     installGameOnSteam: (steamAppId: string) => Promise<void>;
+    /** Runs a command from the user's phone; null once started, else an error code. */
+    runRemoteCommand: (
+      action: string,
+      shop: string,
+      objectId: string
+    ) => Promise<string | null>;
     isMangohudAvailable: () => Promise<boolean>;
     isWinetricksAvailable: () => Promise<boolean>;
     addGameToLibrary: (
@@ -486,6 +495,11 @@ declare global {
       shop: GameShop,
       objectId: string,
       collectionIds: string[]
+    ) => Promise<void>;
+    setGameBacklogStatus: (
+      shop: GameShop,
+      objectId: string,
+      status: BacklogStatus | null
     ) => Promise<void>;
     clearNewDownloadOptions: (
       shop: GameShop,
@@ -1358,17 +1372,11 @@ declare global {
         playTimeInMilliseconds: number;
       }[];
     }>;
+    getAllPlaySessions: () => Promise<PlaySession[]>;
     getPlaySessions: (
       shop: GameShop,
       objectId: string
-    ) => Promise<
-      {
-        gameKey: string;
-        startedAt: number;
-        endedAt: number;
-        durationMs: number;
-      }[]
-    >;
+    ) => Promise<Omit<PlaySession, "title">[]>;
     listLocalSaveBackups: (
       shop: GameShop,
       objectId: string
@@ -1710,6 +1718,7 @@ declare global {
     getSteamCatalogueTags: (
       language: string
     ) => Promise<{ tags: Record<string, number>; genres: string[] }>;
+    getSteamNews: (appId: string) => Promise<SteamNewsItem[]>;
     getPriceRegion: () => Promise<string>;
     getWishlist: () => Promise<WishlistEntry[]>;
     addToWishlist: (

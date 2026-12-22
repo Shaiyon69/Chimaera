@@ -1,0 +1,12 @@
+.friends-playing-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  // Solid, so the green stays readable over any cover.
+  background: #121212;
+  color: #8fd19e;
+}

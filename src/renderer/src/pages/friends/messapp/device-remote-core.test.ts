@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import {
+  actionFor,
+  parseCommand,
+  parseError,
+  parsePcs,
+} from "./device-remote-core.js";
+
+const command = {
+  id: "1",
+  pcId: "a",
+  action: "launch",
+  shop: "steam",
+  objectId: "10",
+};
+
+it("accepts only well-formed commands for this PC", () => {
+  assert.deepEqual(parseCommand({ ...command, path: "/bin/sh" }, "a"), command);
+  assert.equal(parseCommand(command, "b"), null);
+  assert.equal(parseCommand({ ...command, action: "delete" }, "a"), null);
+  assert.equal(parseCommand({ ...command, objectId: 10 }, "a"), null);
+  assert.equal(parseCommand(null, "a"), null);
+});
+
+it("reads results, and treats an unknown error as failed", () => {
+  assert.equal(parseError(null), null);
+  assert.equal(parseError("busy"), "busy");
+  assert.equal(parseError(undefined), "failed");
+});
+
+it("keeps one state per PC and drops malformed ones", () => {
+  assert.deepEqual(
+    parsePcs([
+      { pcId: "a", installed: [], running: null },
+      { pcId: "a", installed: ["steam:10", 5], running: "steam:10" },
+      { installed: [] },
+    ]),
+    [{ pcId: "a", installed: ["steam:10"], running: "steam:10" }]
+  );
+});
+
+it("launches where the game is installed, preferring an idle PC", () => {
+  const pcs = [
+    { pcId: "a", installed: ["steam:10"], running: "steam:9" },
+    { pcId: "b", installed: ["steam:10"], running: null },
+  ];
+  assert.deepEqual(actionFor(pcs, "steam", "10"), {
+    action: "launch",
+    pcId: "b",
+  });
+  assert.deepEqual(actionFor(pcs, "steam", "11"), {
+    action: "install",
+    pcId: "a",
+  });
+  assert.equal(actionFor(pcs, "launchbox", "11"), null);
+  assert.equal(actionFor([], "steam", "10"), null);
+});

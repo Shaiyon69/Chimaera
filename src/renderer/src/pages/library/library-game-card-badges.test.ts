@@ -92,6 +92,7 @@ function renderCard(
       EMULATOR_ICONS: {},
     },
     "@renderer/logger": { logger: { warn: () => {} } },
+    "./friends-playing-badge": { FriendsPlayingBadge: () => null },
     "./linked-games": { linkedLauncherIds: () => [] },
     "react-i18next": { useTranslation: () => ({ t: (key: string) => key }) },
     "react-router-dom": { useNavigate: () => () => {} },

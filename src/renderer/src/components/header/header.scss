@@ -92,6 +92,17 @@
     color: var(--muted);
     font-family: inherit;
     font-size: 12px;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--text);
+      background: var(--fill-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent-text);
+      outline-offset: 2px;
+    }
   }
 
   // Kept for screen readers; the redesign shows no visible page title.

@@ -126,6 +126,7 @@ async function renderLibrary(
 
   const gameCard = ({ game }: { game: TestGame }) =>
     React.createElement("span", { "data-hidden-game": game.id }, game.title);
+  const gameLengths = {};
   const stubs: Record<string, unknown> = {
     "@tanstack/react-virtual": {
       useVirtualizer: ({ count }: { count: number }) => {
@@ -139,6 +140,7 @@ async function renderLibrary(
       useScrollRestoration: noop,
       useEnterOnScroll: noop,
       useGameGenres: () => ({ genresByGame: {}, genres: [] }),
+      useGameLengths: () => gameLengths,
       gameGenreKey: (game: { shop: string; objectId: string }) =>
         `${game.shop}:${game.objectId}`,
       useAppDispatch: () => noop,
@@ -212,7 +214,18 @@ async function renderLibrary(
     "./genre-filter": { GenreFilter: () => null },
     "./source-filter": { SourceFilter: () => null },
     "./collections-filter": { CollectionsFilter: () => null },
+    "./smart-collections-core": {
+      inSmartCollection: () => false,
+      isSmartCollectionId: () => false,
+      SMART_COLLECTION_IDS: [],
+    },
+    "./friends-playing-badge": {
+      PlayingFriendsProvider: ({ children }: { children: unknown }) => children,
+    },
+    "./pc-library-core": { isPcOnly: () => false },
+    "./use-pc-action": { usePcRemote: () => null },
     "./library-games-skeleton": { LibraryGamesSkeleton: () => null },
+    "./library-side-skeleton": { LibrarySideSkeleton: () => null },
     "./library-category": {
       categoryShowsPlatforms: () => false,
       categoryShowsSources: () => false,

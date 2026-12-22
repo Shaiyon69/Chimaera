@@ -62,6 +62,26 @@ export interface LinkedGame {
   executablePath: string | null;
 }
 
+export type BacklogStatus = "playing" | "finished" | "dropped";
+
+/** One recorded play session; `title` is null once the game has left the store. */
+export interface PlaySession {
+  gameKey: string;
+  startedAt: number;
+  endedAt: number;
+  durationMs: number;
+  title: string | null;
+}
+
+export interface SteamNewsItem {
+  id: string;
+  title: string;
+  url: string;
+  publishedAt: number;
+  summary: string;
+  isPatchNotes: boolean;
+}
+
 export interface Game {
   title: string;
   iconUrl: string | null;
@@ -108,6 +128,7 @@ export interface Game {
   isHiddenFromOthers?: boolean;
   isConcealed?: boolean;
   isPinned?: boolean;
+  backlogStatus?: BacklogStatus | null;
   achievementCount?: number;
   unlockedAchievementCount?: number;
   reportedUnlockedAchievementCount?: number;
@@ -271,6 +292,8 @@ export interface UserPreferences {
   achievementScreenshotsPath?: string;
   autoplayGameTrailers?: boolean;
   hideToTrayOnGameStart?: boolean;
+  /** Lets the user's phone start and install games here; off unless set to true. */
+  allowRemoteControl?: boolean;
   /** Discord Rich Presence; on unless set to false. */
   discordRichPresence?: boolean;
   /** Own Discord app id; empty uses Chimaera's shared app. */

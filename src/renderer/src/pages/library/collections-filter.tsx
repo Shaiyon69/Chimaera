@@ -7,9 +7,11 @@ import {
   HeartIcon,
   LockIcon,
   PlusIcon,
+  ZapIcon,
 } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 import type { GameCollection } from "@types";
+import { isSmartCollectionId } from "./smart-collections-core";
 import { useCloseOnLibraryScroll } from "./use-close-on-library-scroll";
 import {
   LIBRARY_DROPDOWN_CHEVRON_SIZE,
@@ -39,18 +41,21 @@ const getTriggerIcon = (
   if (!selectedCollection) return FileDirectoryIcon;
   if (selectedCollection.id === favoritesCollectionId) return HeartFillIcon;
   if (selectedCollection.id === hiddenCollectionId) return LockIcon;
+  if (isSmartCollectionId(selectedCollection.id)) return ZapIcon;
   return FileDirectoryFillIcon;
 };
 
 const getCollectionIcon = (
   isFavorites: boolean,
   isHidden: boolean,
+  isSmart: boolean,
   isActive: boolean
 ) => {
   if (isFavorites) {
     return isActive ? HeartFillIcon : HeartIcon;
   }
   if (isHidden) return LockIcon;
+  if (isSmart) return ZapIcon;
   return isActive ? FileDirectoryFillIcon : FileDirectoryIcon;
 };
 
@@ -118,11 +123,13 @@ export function CollectionsFilter({
             {collections.map((collection) => {
               const isFavorites = collection.id === favoritesCollectionId;
               const isHidden = collection.id === hiddenCollectionId;
+              const isSmart = isSmartCollectionId(collection.id);
               const isActive = collection.id === selectedCollectionId;
 
               const CollectionIcon = getCollectionIcon(
                 isFavorites,
                 isHidden,
+                isSmart,
                 isActive
               );
 
@@ -132,7 +139,7 @@ export function CollectionsFilter({
                   className={`collections-filter__item${isActive ? " collections-filter__item--active" : ""}`}
                   onSelect={() => onSelect(isActive ? null : collection.id)}
                   onContextMenu={
-                    isFavorites || isHidden
+                    isFavorites || isHidden || isSmart
                       ? undefined
                       : (event) => onCollectionContextMenu(event, collection)
                   }

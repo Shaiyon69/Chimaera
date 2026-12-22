@@ -17,6 +17,12 @@ import { useGameOptionsModal } from "@renderer/context/game-options-modal/game-o
 import type { GameSettingsCategoryId } from "@renderer/pages/game-details/modals/game-options-modal/types";
 import type { GameContextMenuGame } from "./game-context-menu.types";
 
+/** True when Play launches the game on this machine, false when it would install it. */
+export const canPlayGame = (game: GameContextMenuGame): boolean =>
+  Boolean(game.executablePath) ||
+  Boolean(findBundledGame(game)) ||
+  (game.shop === "launchbox" && (game.discs?.length ?? 0) > 0);
+
 export function useGameActions(game: GameContextMenuGame) {
   const { t } = useTranslation("game_details");
   const { showSuccessToast, showErrorToast } = useToast();
@@ -41,11 +47,7 @@ export function useGameActions(game: GameContextMenuGame) {
   } | null>(null);
 
   const isClassics = game.shop === "launchbox";
-  const hasClassicsDiscs = (game.discs?.length ?? 0) > 0;
-  const canPlay =
-    Boolean(game.executablePath) ||
-    Boolean(findBundledGame(game)) ||
-    (isClassics && hasClassicsDiscs);
+  const canPlay = canPlayGame(game);
   const isDeleting = isGameDeleting(game.id ?? "");
   const isGameDownloading =
     game.download?.status === "active" && activeGameId === game.id;

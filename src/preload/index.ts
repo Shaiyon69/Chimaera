@@ -7,6 +7,7 @@ import type {
   CatalogueSearchPayload,
   SystemPowerAction,
   GameShop,
+  BacklogStatus,
   LauncherId,
   DownloadProgress,
   UserPreferences,
@@ -668,6 +669,8 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("isSteamAppExecutable", appId, executablePath),
   installGameOnSteam: (steamAppId: string) =>
     ipcRenderer.invoke("installGameOnSteam", steamAppId),
+  runRemoteCommand: (action: string, shop: string, objectId: string) =>
+    ipcRenderer.invoke("runRemoteCommand", action, shop, objectId),
   isMangohudAvailable: () => ipcRenderer.invoke("isMangohudAvailable"),
   isWinetricksAvailable: () => ipcRenderer.invoke("isWinetricksAvailable"),
   addGameToLibrary: (
@@ -788,6 +791,11 @@ contextBridge.exposeInMainWorld("electron", {
     collectionIds: string[]
   ) =>
     ipcRenderer.invoke("assignGameToCollection", shop, objectId, collectionIds),
+  setGameBacklogStatus: (
+    shop: GameShop,
+    objectId: string,
+    status: BacklogStatus | null
+  ) => ipcRenderer.invoke("setGameBacklogStatus", shop, objectId, status),
   setGameVisibility: (
     shop: GameShop,
     objectId: string,
@@ -1325,6 +1333,7 @@ contextBridge.exposeInMainWorld("electron", {
   openHydraBackupsFolder: () => ipcRenderer.invoke("openHydraBackupsFolder"),
   importHydraBackup: () => ipcRenderer.invoke("importHydraBackup"),
   getPlaytimeSummary: () => ipcRenderer.invoke("getPlaytimeSummary"),
+  getAllPlaySessions: () => ipcRenderer.invoke("getAllPlaySessions"),
   getPlaySessions: (shop: GameShop, objectId: string) =>
     ipcRenderer.invoke("getPlaySessions", shop, objectId),
   listLocalSaveBackups: (shop: GameShop, objectId: string) =>
@@ -1829,6 +1838,7 @@ contextBridge.exposeInMainWorld("electron", {
   ) => ipcRenderer.invoke("searchSteamCatalogue", payload),
   getSteamCatalogueTags: (language: string) =>
     ipcRenderer.invoke("getSteamCatalogueTags", language),
+  getSteamNews: (appId: string) => ipcRenderer.invoke("getSteamNews", appId),
   getPriceRegion: () => ipcRenderer.invoke("getPriceRegion"),
   getWishlist: () => ipcRenderer.invoke("getWishlist"),
   addToWishlist: (shop: GameShop, objectId: string, title?: string) =>

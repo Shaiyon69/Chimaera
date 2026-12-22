@@ -9,6 +9,7 @@ import {
 } from "@renderer/components";
 import { VideoIcon } from "@primer/octicons-react";
 import {
+  useAndroidBack,
   useAppDispatch,
   useAppSelector,
   useLibrary,
@@ -59,6 +60,7 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import { FomodModal } from "./pages/mod-manager/fomod-modal";
+import { CommandPalette } from "./components/command-palette/command-palette";
 import { ArchiveDeletionModal } from "./pages/downloads/archive-deletion-error-modal";
 import { BundledGameSetupModal } from "./components/bundled-game-setup-modal/bundled-game-setup-modal";
 import { BUNDLED_GAMES } from "@shared";
@@ -75,6 +77,7 @@ import {
   getAchievementSoundUrl,
   getAchievementSoundVolume,
   injectCustomCss,
+  isMobile,
   removeCustomCss,
 } from "./helpers";
 import { levelDBService } from "./services/leveldb.service";
@@ -82,6 +85,8 @@ import { useMessappUserId } from "./pages/friends/messapp/use-messapp";
 import { useChatSetup } from "./pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "./pages/friends/messapp/presence";
 import { useLibrarySync } from "./pages/friends/messapp/library-sync";
+import { useRemoteHost } from "./pages/friends/messapp/device-remote";
+import { PcRemoteProvider } from "./pages/library/pc-remote-provider";
 import { useRichPresence } from "./rich-presence";
 
 export interface AppProps {
@@ -147,6 +152,7 @@ export function App() {
 
   // Listen for new download options updates
   useDownloadOptionsListener();
+  useAndroidBack();
 
   const { t } = useTranslation("app");
 
@@ -161,7 +167,9 @@ export function App() {
   const messappUserId = useMessappUserId();
   const presenceLines = useRichPresence();
   usePresenceBroadcast(messappUserId, presenceLines);
-  useLibrarySync(messappUserId);
+  // Only the PC owns the synced library: a phone's own list would delete the PC's rows.
+  useLibrarySync(isMobile ? null : messappUserId);
+  useRemoteHost(isMobile ? null : messappUserId);
   useChatSetup(messappUserId);
 
   const clearDownload = useCallback(
@@ -717,6 +725,8 @@ export function App() {
         duration={toast.duration}
       />
 
+      <CommandPalette />
+
       <FomodModal />
 
       <BundledGameSetupModal />
@@ -730,42 +740,45 @@ export function App() {
       <ClassicsScanModal />
       <RetroArchScanModal />
 
-      <main>
-        <NavDock />
+      <PcRemoteProvider userId={messappUserId}>
+        <main>
+          <NavDock />
 
-        {/* Hidden, not unmounted: it keeps the library in sync on download/pin events. */}
-        <div hidden>
-          <Sidebar />
-        </div>
+          {/* Hidden, not unmounted: it keeps the library in sync on download/pin events. */}
+          <div hidden>
+            <Sidebar />
+          </div>
 
-        <article className="container">
-          <Header />
+          <article className="container">
+            <Header />
 
-          <section
-            ref={contentRef}
-            id="scrollableDiv"
-            className="container__content"
-          >
-            {visitedPages.map((path) => (
-              <div
-                key={path}
-                style={{
-                  display: path === activeKeptPage ? "contents" : "none",
-                }}
-              >
-                <KeptPage active={path === activeKeptPage}>
-                  {KEPT_ALIVE_PAGES[path]()}
-                </KeptPage>
-              </div>
-            ))}
-            {!activeKeptPage && (
-              <Suspense fallback={null}>
-                <Outlet />
-              </Suspense>
-            )}
-          </section>
-        </article>
-      </main>
+            <section
+              ref={contentRef}
+              id="scrollableDiv"
+              className="container__content"
+              data-page={activeKeptPage ?? undefined}
+            >
+              {visitedPages.map((path) => (
+                <div
+                  key={path}
+                  style={{
+                    display: path === activeKeptPage ? "contents" : "none",
+                  }}
+                >
+                  <KeptPage active={path === activeKeptPage}>
+                    {KEPT_ALIVE_PAGES[path]()}
+                  </KeptPage>
+                </div>
+              ))}
+              {!activeKeptPage && (
+                <Suspense fallback={null}>
+                  <Outlet />
+                </Suspense>
+              )}
+            </section>
+          </article>
+        </main>
+      </PcRemoteProvider>
 
       <BottomPanel />
     </>

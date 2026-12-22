@@ -178,6 +178,17 @@ pub fn assign_to_collection(store: &Store, shop: &str, object_id: &str, collecti
     Ok(())
 }
 
+const BACKLOG_STATUSES: [&str; 3] = ["playing", "finished", "dropped"];
+
+/// The user's own progress mark on a game; None clears it.
+pub fn set_backlog_status(store: &Store, shop: &str, object_id: &str, status: Option<&str>) -> Result<(), String> {
+    if status.is_some_and(|s| !BACKLOG_STATUSES.contains(&s)) {
+        return Err("unknown backlog status".into());
+    }
+    update(store, &game_key(shop, object_id), set("backlogStatus", json!(status)))?.ok_or("game/not-found-local")?;
+    Ok(())
+}
+
 /// getGameSaveFolderShellPath (open-game-save-folder-core.ts): Explorer cannot open `\\?\` paths.
 pub fn save_folder_shell_path(folder: &str) -> String {
     if !cfg!(windows) {
@@ -385,6 +396,25 @@ pub fn play_sessions(store: &Store, shop: &str, object_id: &str) -> Result<Value
     Ok(Value::Array(sessions))
 }
 
+/// Every recorded session with its game's title, oldest first, for the stats page. Hidden games stay out.
+pub fn all_play_sessions(store: &Store) -> Result<Value, String> {
+    let games: std::collections::HashMap<String, Value> = store.entries("games")?.into_iter().collect();
+    let mut sessions: Vec<Value> = store
+        .entries("playSessions")?
+        .into_iter()
+        .filter_map(|(_, mut session)| {
+            let game = games.get(session["gameKey"].as_str()?);
+            if game.is_some_and(|g| g["isConcealed"].as_bool().unwrap_or(false)) {
+                return None;
+            }
+            session["title"] = game.map_or(Value::Null, |g| g["title"].clone());
+            Some(session)
+        })
+        .collect();
+    sessions.sort_by_key(|s| s["startedAt"].as_i64().unwrap_or(0));
+    Ok(Value::Array(sessions))
+}
+
 /// Chimaera's own playtime plus what Steam reports, as `getDisplayedPlayTimeInMilliseconds` shows it.
 pub fn total_play_ms(g: &Value) -> f64 {
     let part = |k: &str| g[k].as_f64().unwrap_or(0.0).max(0.0);
@@ -411,6 +441,31 @@ pub fn playtime_summary(store: &Store) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backlog_status_is_validated_and_cleared() {
+        let store = Store::memory().unwrap();
+        store.put("games", "steam:1", &json!({ "shop": "steam", "objectId": "1" })).unwrap();
+        set_backlog_status(&store, "steam", "1", Some("finished")).unwrap();
+        assert_eq!(store.get("games", "steam:1").unwrap()["backlogStatus"], "finished");
+        assert!(set_backlog_status(&store, "steam", "1", Some("nope")).is_err());
+        assert!(set_backlog_status(&store, "steam", "2", None).is_err());
+        set_backlog_status(&store, "steam", "1", None).unwrap();
+        assert!(store.get("games", "steam:1").unwrap()["backlogStatus"].is_null());
+    }
+
+    #[test]
+    fn all_sessions_leave_hidden_games_out() {
+        let store = Store::memory().unwrap();
+        store.put("games", "steam:1", &json!({ "title": "A" })).unwrap();
+        store.put("games", "steam:2", &json!({ "title": "B", "isConcealed": true })).unwrap();
+        for (at, key) in [(3, "steam:1"), (2, "steam:2"), (1, "steam:gone")] {
+            store.put("playSessions", &format!("{at:013}"), &json!({ "gameKey": key, "startedAt": at, "durationMs": 5 })).unwrap();
+        }
+        let sessions = all_play_sessions(&store).unwrap();
+        let titles: Vec<&Value> = sessions.as_array().unwrap().iter().map(|s| &s["title"]).collect();
+        assert_eq!(titles, [&Value::Null, &json!("A")]);
+    }
 
     #[test]
     fn executable_timestamp_moves_only_on_change() {

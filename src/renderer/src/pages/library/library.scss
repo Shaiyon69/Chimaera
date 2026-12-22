@@ -145,6 +145,25 @@
     }
   }
 
+  // Phone only: whether the PC takes commands now.
+  &__pc {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 18px;
+    background: linear-gradient(var(--fill), var(--fill)), var(--bar, #1e1e1e);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    &--on {
+      color: var(--accent);
+    }
+  }
+
   &__chip {
     height: 34px;
     padding: 0 14px;
@@ -557,13 +576,23 @@
     flex-direction: column;
   }
 
+  &__heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  // Two lines, a status and the trophies are the most the 81px row holds.
   &__title {
+    min-width: 0;
     font-size: 17px;
-    line-height: 24px;
+    line-height: 20px;
     font-weight: 500;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
     @include globals.art-title;
   }
 
@@ -576,18 +605,81 @@
     @include globals.art-label;
   }
 
-  &__action {
-    height: 44px;
-    flex-shrink: 0;
-    padding: 0 18px;
-    border-radius: 22px;
-    background: var(--fill-hover);
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 600;
+  // Check or cloud: the shape tells the states apart, the color only helps.
+  &__install {
     display: inline-flex;
+    flex-shrink: 0;
+    color: var(--muted);
+
+    &--ready {
+      color: var(--accent);
+    }
+  }
+
+  // One line under the status: count, bar, percentage.
+  &__achievements {
+    display: flex;
     align-items: center;
     gap: 8px;
+    width: 260px;
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+  }
+
+  &__achievement-header {
+    display: contents;
+  }
+
+  &__achievements-gap,
+  &__achievement-percentage {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  &__achievement-percentage {
+    order: 1;
+
+    &--completed {
+      color: globals.$brand-teal;
+    }
+  }
+
+  &__achievement-progress {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--fill-hover);
+    overflow: hidden;
+  }
+
+  &__achievement-bar {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--art-accent, var(--accent));
+
+    &--platinum {
+      @include globals.platinum-gradient;
+    }
+  }
+
+  .friends-playing-badge {
+    margin-left: auto;
+  }
+
+  &__action {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--fill-hover);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
     transition: filter 0.18s var(--ease);
 
@@ -884,22 +976,84 @@
 // grid fills the width.
 // The library scrolls in its own box: run that box under the floating dock instead of
 // stopping above it, and pad its end so the last row clears the dock.
-html.is-mobile .container__content:has(.library__content) {
+// Same at the top: it runs under the floating search pill and filter chips.
+// Matched by page, not :has(): the library stays mounted, hidden, behind other pages.
+html.is-mobile .container__content[data-page="/library"] {
+  padding-top: 0;
   padding-bottom: 0;
 }
 
+// Tighter boxes leave the width to the game name.
+html.is-mobile .library-row {
+  gap: 8px;
+
+  .library-row__main {
+    gap: 12px;
+  }
+
+  .library-row__title {
+    font-size: 15px;
+  }
+
+  .library-row__progress {
+    width: 56px;
+  }
+}
+
 html.is-mobile .library {
+  // The virtualizer does not know about this padding; its 3 rows of overscan cover it.
   &__games-scroll {
+    padding-top: calc(var(--chips-top) + 52px);
     padding-bottom: var(--dock-clearance);
+    overscroll-behavior-y: contain;
+
+    // List rows run edge to edge: pull out of the page padding, no panel around them.
+    &--panel {
+      margin: 0 -12px;
+      padding-left: 0;
+      padding-right: 0;
+      border-radius: 0;
+      background: none;
+    }
+  }
+
+  &__content {
+    // Where the chips start: just under the search pill.
+    --chips-top: calc(60px + var(--safe-top));
+    padding-top: 0;
+    position: relative;
   }
 
   &__page-header {
-    padding-right: 0;
+    position: absolute;
+    top: var(--chips-top);
+    left: 0;
+    right: 0;
+    z-index: 2;
+    width: auto;
+    padding: 0;
+  }
+
+  // Games pass under these, so their translucent fill needs a solid base.
+  &__round,
+  &__chip:not(.library__chip--on),
+  &__page-header .library__link,
+  &__page-header .collections-filter__trigger,
+  &__page-header .library-multi-select__trigger {
+    background: linear-gradient(var(--fill), var(--fill)), var(--bar, #1e1e1e);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  // All games come in together: a stagger makes the page look slow to load.
+  &__row > * {
+    animation-duration: 0.25s;
+    animation-delay: 0s;
   }
 
   &__controls-row {
     flex-wrap: nowrap;
-    margin: 0 -12px;
+    // Padding inside the scroller, so chips slide to the screen edge instead of being cut short of it.
+    margin: 0;
     padding: 0 12px 2px;
     overflow-x: auto;
     // overflow-x alone makes the row scroll vertically too.

@@ -29,6 +29,19 @@
     animation: none;
   }
 
+  // A phone-style pill above the dock (--dock-clearance: app.scss). Auto margins center it, as
+  // the enter and exit animations own transform.
+  &--hint {
+    inset-inline: 0;
+    bottom: calc(var(--dock-clearance, 24px) + globals.$spacing-unit);
+    width: fit-content;
+    margin-inline: auto;
+    padding: globals.$spacing-unit calc(globals.$spacing-unit * 2);
+    border-radius: 999px;
+    font-size: 14px;
+    pointer-events: none;
+  }
+
   &__content {
     display: flex;
     gap: calc(globals.$spacing-unit * 2);

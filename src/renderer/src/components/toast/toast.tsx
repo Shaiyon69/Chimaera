@@ -14,7 +14,8 @@ export interface ToastProps {
   visible: boolean;
   title: string;
   message?: string;
-  type: "success" | "error" | "warning";
+  /** "hint" is a small text-only pill that goes away by itself. */
+  type: "success" | "error" | "warning" | "hint";
   duration?: number;
   onClose: () => void;
 }
@@ -53,6 +54,17 @@ export function Toast({
   }, [startAnimateClosing, duration, visible]);
 
   if (!visible) return null;
+
+  if (type === "hint") {
+    return (
+      <div
+        className={cn("toast toast--hint", { "toast--closing": isClosing })}
+        role="status"
+      >
+        {title}
+      </div>
+    );
+  }
 
   return (
     <div
