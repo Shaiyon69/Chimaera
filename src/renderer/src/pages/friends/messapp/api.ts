@@ -103,7 +103,11 @@ export const signUp = async (
   return { needsConfirmation: !data.session };
 };
 
-export const signOut = () => messapp.auth.signOut();
+// supabase-js returns its error instead of throwing, and offline the session stays.
+export const signOut = async () => {
+  const { error } = await messapp.auth.signOut();
+  if (error) throw error;
+};
 
 // A missing or failing profile table must not hide people; they just show bare.
 const withChimaeraProfiles = async (

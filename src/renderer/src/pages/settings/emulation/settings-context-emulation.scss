@@ -17,9 +17,12 @@
   }
 
   &__title {
-    @include globals.section-title;
-    font-size: 26px;
-    font-weight: 800;
+    // Same as the other sections' titles (.settings__panel > h2).
+    margin: 0;
+    font-family: "Outfit", sans-serif;
+    font-size: 36px;
+    font-weight: 500;
+    color: var(--text);
   }
 
   &__description {

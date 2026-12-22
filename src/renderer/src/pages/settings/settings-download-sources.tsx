@@ -188,47 +188,49 @@ export function SettingsDownloadSources() {
         buttonsIsDisabled={isRemovingDownloadSource}
       />
 
-      <p>{t("download_sources_description")}</p>
+      <div className="settings-context-panel__group">
+        <p>{t("download_sources_description")}</p>
 
-      <div className="settings-download-sources__header">
-        <Button
-          type="button"
-          theme="outline"
-          disabled={
-            (hasLoadedDownloadSources && !downloadSources.length) ||
-            isSyncingDownloadSources ||
-            isRemovingDownloadSource
-          }
-          onClick={syncDownloadSources}
-        >
-          <SyncIcon />
-          {t("sync_download_sources")}
-        </Button>
-
-        <div className="settings-download-sources__buttons-container">
-          <Button
-            type="button"
-            theme="danger"
-            onClick={() => setShowConfirmationDeleteAllSourcesModal(true)}
-            disabled={
-              isRemovingDownloadSource ||
-              isSyncingDownloadSources ||
-              (hasLoadedDownloadSources && !downloadSources.length)
-            }
-          >
-            <TrashIcon />
-            {t("button_delete_all_sources")}
-          </Button>
-
+        <div className="settings-download-sources__header">
           <Button
             type="button"
             theme="outline"
-            onClick={() => setShowAddDownloadSourceModal(true)}
-            disabled={isSyncingDownloadSources || isRemovingDownloadSource}
+            disabled={
+              (hasLoadedDownloadSources && !downloadSources.length) ||
+              isSyncingDownloadSources ||
+              isRemovingDownloadSource
+            }
+            onClick={syncDownloadSources}
           >
-            <PlusCircleIcon />
-            {t("add_download_source")}
+            <SyncIcon />
+            {t("sync_download_sources")}
           </Button>
+
+          <div className="settings-download-sources__buttons-container">
+            <Button
+              type="button"
+              theme="danger"
+              onClick={() => setShowConfirmationDeleteAllSourcesModal(true)}
+              disabled={
+                isRemovingDownloadSource ||
+                isSyncingDownloadSources ||
+                (hasLoadedDownloadSources && !downloadSources.length)
+              }
+            >
+              <TrashIcon />
+              {t("button_delete_all_sources")}
+            </Button>
+
+            <Button
+              type="button"
+              theme="outline"
+              onClick={() => setShowAddDownloadSourceModal(true)}
+              disabled={isSyncingDownloadSources || isRemovingDownloadSource}
+            >
+              <PlusCircleIcon />
+              {t("add_download_source")}
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -241,10 +243,10 @@ export function SettingsDownloadSources() {
           return (
             <li
               key={downloadSource.id}
-              className={`settings-download-sources__item ${isSyncingDownloadSources ? "settings-download-sources__item--syncing" : ""} ${isPendingOrMatching ? "settings-download-sources__item--pending" : ""}`}
+              className={`settings-context-panel__group settings-download-sources__item ${isSyncingDownloadSources ? "settings-download-sources__item--syncing" : ""} ${isPendingOrMatching ? "settings-download-sources__item--pending" : ""}`}
             >
               <div className="settings-download-sources__item-header">
-                <h2>{downloadSource.name}</h2>
+                <h3>{downloadSource.name}</h3>
 
                 <div style={{ display: "flex" }}>
                   <Badge>

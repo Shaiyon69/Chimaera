@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 
 import { Avatar, Button, TextField } from "@renderer/components";
 import { useToast, useUserDetails } from "@renderer/hooks";
@@ -12,6 +13,7 @@ const hours = (ms: number) => (ms / 3_600_000).toFixed(1);
 /** Everything about the user is local: no Hydra account to manage. */
 export function SettingsProfileData() {
   const { t } = useTranslation("settings");
+  const navigate = useNavigate();
   const { showSuccessToast, showErrorToast } = useToast();
   const { userDetails, patchUser } = useUserDetails();
   const [displayName, setDisplayName] = useState("");
@@ -74,8 +76,8 @@ export function SettingsProfileData() {
   };
 
   return (
-    <div className="settings-profile-data">
-      <section className="settings-profile-data__section">
+    <div className="settings-context-panel">
+      <section className="settings-context-panel__group">
         <h3>{t("profile_data_profile")}</h3>
         <div className="settings-profile-data__avatar">
           <Avatar
@@ -125,7 +127,7 @@ export function SettingsProfileData() {
 
       <ChatPrivacy />
 
-      <section className="settings-profile-data__section">
+      <section className="settings-context-panel__group">
         <h3>{t("profile_data_playtime")}</h3>
         {summary && (
           <>
@@ -139,15 +141,20 @@ export function SettingsProfileData() {
             <ol className="settings-profile-data__top">
               {summary.mostPlayed.map((g) => (
                 <li key={`${g.shop}:${g.objectId}`}>
-                  {g.title ?? g.objectId} · {hours(g.playTimeInMilliseconds)} h
+                  {g.title ?? g.objectId} ({hours(g.playTimeInMilliseconds)} h)
                 </li>
               ))}
             </ol>
           </>
         )}
+        <div>
+          <Button theme="outline" onClick={() => navigate("/stats")}>
+            {t("open_stats")}
+          </Button>
+        </div>
       </section>
 
-      <section className="settings-profile-data__section">
+      <section className="settings-context-panel__group">
         <h3>{t("profile_data_data")}</h3>
         <p>{t("profile_data_data_hint")}</p>
         <div className="settings-profile-data__actions">

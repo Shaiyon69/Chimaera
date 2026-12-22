@@ -30,7 +30,10 @@ export function SettingsIntegrationCard({
 }: Readonly<SettingsIntegrationCardProps>) {
   return (
     <section
-      className={cn("settings-integration-card", className)}
+      className={cn(
+        "settings-context-panel__group settings-integration-card",
+        className
+      )}
       aria-busy={loading}
     >
       <header className="settings-integration-card__header">

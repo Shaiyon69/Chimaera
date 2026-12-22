@@ -8,8 +8,12 @@ import { useUserDetails } from "@renderer/hooks";
 import { isMobile } from "@renderer/helpers";
 import { Fragment, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  SettingsMobileFooter,
+  SettingsMobileProfile,
+  tile,
+} from "./settings-mobile-list";
 import "./settings.scss";
-import type { CSSProperties, ReactNode } from "react";
 import {
   ArrowLeft,
   Bell,
@@ -44,20 +48,6 @@ const MOBILE_HIDDEN = new Set([
   "compatibility",
   "emulation",
 ]);
-
-// Each section's icon has its own colour (palette blues, gold, teal, slate, soft pink, error
-// red; no green, orange or purple), so the list scans by colour as well as by name.
-const tile = (
-  Icon: (props: { size?: number; strokeWidth?: number }) => ReactNode,
-  tint: string
-) => (
-  <span
-    className="settings__sidebar-glyph"
-    style={{ "--tint": tint } as CSSProperties}
-  >
-    <Icon size={17} strokeWidth={2} />
-  </span>
-);
 
 export default function Settings() {
   const { t } = useTranslation("settings");
@@ -213,6 +203,7 @@ export default function Settings() {
                 }`}
               >
                 <aside className="settings__sidebar">
+                  {isMobile && <SettingsMobileProfile />}
                   {categories.map((category, index) => {
                     const prevGroup =
                       index > 0 ? categories[index - 1].group : undefined;
@@ -259,6 +250,7 @@ export default function Settings() {
                       </Fragment>
                     );
                   })}
+                  {isMobile && <SettingsMobileFooter />}
                 </aside>
 
                 <div key={selectedCategoryId} className="settings__panel">

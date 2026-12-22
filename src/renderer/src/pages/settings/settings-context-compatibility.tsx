@@ -224,167 +224,168 @@ export function SettingsContextCompatibility() {
   return (
     <div className="settings-context-panel settings-context-compatibility">
       {window.electron.platform === "linux" && (
-        <div className="settings-context-panel__group">
-          <div className="settings-context-compatibility__stack">
-            <div className="settings-context-compatibility__section">
-              <TextField
-                label={t("default_wine_prefix", {
-                  defaultValue: "Default Wine prefix location",
-                })}
-                value={defaultWinePrefixPath}
-                readOnly
-                disabled
-                placeholder={t("no_directory_selected")}
-                rightContent={
-                  <>
-                    <Button
-                      type="button"
-                      theme="outline"
-                      onClick={handleChooseDefaultWinePrefixPath}
-                    >
-                      {t("change")}
-                    </Button>
-                    {hasCustomDefaultWinePrefixPath && (
+        <>
+          <div className="settings-context-panel__group">
+            <h3>{t("wine_proton")}</h3>
+            <div className="settings-context-compatibility__stack">
+              <div className="settings-context-compatibility__section">
+                <TextField
+                  label={t("default_wine_prefix", {
+                    defaultValue: "Default Wine prefix location",
+                  })}
+                  value={defaultWinePrefixPath}
+                  readOnly
+                  disabled
+                  placeholder={t("no_directory_selected")}
+                  rightContent={
+                    <>
                       <Button
                         type="button"
                         theme="outline"
-                        onClick={handleClearDefaultWinePrefixPath}
+                        onClick={handleChooseDefaultWinePrefixPath}
                       >
-                        {t("clear")}
+                        {t("change")}
                       </Button>
-                    )}
-                  </>
-                }
-              />
-            </div>
-
-            <div className="settings-behavior__proton-section settings-context-compatibility__section">
-              <p className="settings-behavior__proton-description">
-                {t("default_proton_version_description")}
-              </p>
-
-              <ProtonPathPicker
-                versions={protonVersions}
-                selectedPath={selectedDefaultProtonPath}
-                onChange={(value) => {
-                  setSelectedDefaultProtonPath(value);
-                  updateUserPreferences({ defaultProtonPath: value || null });
-                }}
-                radioName="default-proton-version"
-                autoLabel={protonVersionAutoLabel}
-                autoSourceDescription={protonSourceUmuDefault}
-                steamSourceDescription={protonSourceSteam}
-                compatibilityToolsSourceDescription={
-                  protonSourceCompatibilityTools
-                }
-              />
-            </div>
-
-            <div className="settings-context-compatibility__section settings-context-compatibility__global-toggles">
-              <h3 className="settings-behavior__proton-title">
-                {t("behavior")}
-              </h3>
-
-              <div className="settings-behavior__gamemode-toggle">
-                <CheckboxField
-                  label={
-                    <span
-                      className={`settings-behavior__gamemode-label ${
-                        !gamemodeAvailable
-                          ? "settings-behavior__gamemode-label--disabled"
-                          : ""
-                      }`}
-                      data-tooltip-id={
-                        !gamemodeAvailable
-                          ? "settings-gamemode-unavailable-tooltip"
-                          : undefined
-                      }
-                      data-tooltip-content={
-                        !gamemodeAvailable
-                          ? tGameDetails("gamemode_not_available_tooltip", {
-                              defaultValue:
-                                "GameMode is not available in your PATH",
-                            })
-                          : undefined
-                      }
-                    >
-                      <span>{tGameDetails("run_with_gamemode_prefix")}</span>
-                      <Link
-                        to={GAMEMODE_SITE_URL}
-                        className="settings-behavior__gamemode-link"
-                      >
-                        GameMode
-                        <LinkExternalIcon />
-                      </Link>
-                    </span>
-                  }
-                  checked={autoRunGamemode}
-                  disabled={!gamemodeAvailable}
-                  onChange={() =>
-                    setAutoRunGamemode((previousValue) => {
-                      const nextValue = !previousValue;
-                      updateUserPreferences({ autoRunGamemode: nextValue });
-                      return nextValue;
-                    })
+                      {hasCustomDefaultWinePrefixPath && (
+                        <Button
+                          type="button"
+                          theme="outline"
+                          onClick={handleClearDefaultWinePrefixPath}
+                        >
+                          {t("clear")}
+                        </Button>
+                      )}
+                    </>
                   }
                 />
-
-                {!gamemodeAvailable && (
-                  <Tooltip id="settings-gamemode-unavailable-tooltip" />
-                )}
               </div>
 
-              <div className="settings-behavior__mangohud-toggle">
-                <CheckboxField
-                  label={
-                    <span
-                      className={`settings-behavior__mangohud-label ${
-                        !mangohudAvailable
-                          ? "settings-behavior__mangohud-label--disabled"
-                          : ""
-                      }`}
-                      data-tooltip-id={
-                        !mangohudAvailable
-                          ? "settings-mangohud-unavailable-tooltip"
-                          : undefined
-                      }
-                      data-tooltip-content={
-                        !mangohudAvailable
-                          ? tGameDetails("mangohud_not_available_tooltip", {
-                              defaultValue:
-                                "MangoHud is not available in your PATH",
-                            })
-                          : undefined
-                      }
-                    >
-                      <span>{tGameDetails("run_with_mangohud_prefix")}</span>
-                      <Link
-                        to={MANGOHUD_SITE_URL}
-                        className="settings-behavior__mangohud-link"
-                      >
-                        MangoHud
-                        <LinkExternalIcon />
-                      </Link>
-                    </span>
-                  }
-                  checked={autoRunMangohud}
-                  disabled={!mangohudAvailable}
-                  onChange={() =>
-                    setAutoRunMangohud((previousValue) => {
-                      const nextValue = !previousValue;
-                      updateUserPreferences({ autoRunMangohud: nextValue });
-                      return nextValue;
-                    })
+              <div className="settings-behavior__proton-section settings-context-compatibility__section">
+                <p className="settings-behavior__proton-description">
+                  {t("default_proton_version_description")}
+                </p>
+
+                <ProtonPathPicker
+                  versions={protonVersions}
+                  selectedPath={selectedDefaultProtonPath}
+                  onChange={(value) => {
+                    setSelectedDefaultProtonPath(value);
+                    updateUserPreferences({ defaultProtonPath: value || null });
+                  }}
+                  radioName="default-proton-version"
+                  autoLabel={protonVersionAutoLabel}
+                  autoSourceDescription={protonSourceUmuDefault}
+                  steamSourceDescription={protonSourceSteam}
+                  compatibilityToolsSourceDescription={
+                    protonSourceCompatibilityTools
                   }
                 />
-
-                {!mangohudAvailable && (
-                  <Tooltip id="settings-mangohud-unavailable-tooltip" />
-                )}
               </div>
             </div>
           </div>
-        </div>
+
+          <div className="settings-context-panel__group">
+            <h3>{t("behavior")}</h3>
+
+            <div className="settings-behavior__gamemode-toggle">
+              <CheckboxField
+                label={
+                  <span
+                    className={`settings-behavior__gamemode-label ${
+                      !gamemodeAvailable
+                        ? "settings-behavior__gamemode-label--disabled"
+                        : ""
+                    }`}
+                    data-tooltip-id={
+                      !gamemodeAvailable
+                        ? "settings-gamemode-unavailable-tooltip"
+                        : undefined
+                    }
+                    data-tooltip-content={
+                      !gamemodeAvailable
+                        ? tGameDetails("gamemode_not_available_tooltip", {
+                            defaultValue:
+                              "GameMode is not available in your PATH",
+                          })
+                        : undefined
+                    }
+                  >
+                    <span>{tGameDetails("run_with_gamemode_prefix")}</span>
+                    <Link
+                      to={GAMEMODE_SITE_URL}
+                      className="settings-behavior__gamemode-link"
+                    >
+                      GameMode
+                      <LinkExternalIcon />
+                    </Link>
+                  </span>
+                }
+                checked={autoRunGamemode}
+                disabled={!gamemodeAvailable}
+                onChange={() =>
+                  setAutoRunGamemode((previousValue) => {
+                    const nextValue = !previousValue;
+                    updateUserPreferences({ autoRunGamemode: nextValue });
+                    return nextValue;
+                  })
+                }
+              />
+
+              {!gamemodeAvailable && (
+                <Tooltip id="settings-gamemode-unavailable-tooltip" />
+              )}
+            </div>
+
+            <div className="settings-behavior__mangohud-toggle">
+              <CheckboxField
+                label={
+                  <span
+                    className={`settings-behavior__mangohud-label ${
+                      !mangohudAvailable
+                        ? "settings-behavior__mangohud-label--disabled"
+                        : ""
+                    }`}
+                    data-tooltip-id={
+                      !mangohudAvailable
+                        ? "settings-mangohud-unavailable-tooltip"
+                        : undefined
+                    }
+                    data-tooltip-content={
+                      !mangohudAvailable
+                        ? tGameDetails("mangohud_not_available_tooltip", {
+                            defaultValue:
+                              "MangoHud is not available in your PATH",
+                          })
+                        : undefined
+                    }
+                  >
+                    <span>{tGameDetails("run_with_mangohud_prefix")}</span>
+                    <Link
+                      to={MANGOHUD_SITE_URL}
+                      className="settings-behavior__mangohud-link"
+                    >
+                      MangoHud
+                      <LinkExternalIcon />
+                    </Link>
+                  </span>
+                }
+                checked={autoRunMangohud}
+                disabled={!mangohudAvailable}
+                onChange={() =>
+                  setAutoRunMangohud((previousValue) => {
+                    const nextValue = !previousValue;
+                    updateUserPreferences({ autoRunMangohud: nextValue });
+                    return nextValue;
+                  })
+                }
+              />
+
+              {!mangohudAvailable && (
+                <Tooltip id="settings-mangohud-unavailable-tooltip" />
+              )}
+            </div>
+          </div>
+        </>
       )}
 
       {shouldShowCommonRedist && (

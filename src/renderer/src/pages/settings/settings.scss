@@ -151,11 +151,6 @@
       font-size: 15px;
     }
   }
-
-  // Groups are separate panels now, so the rule between them is redundant.
-  &__divider {
-    display: none;
-  }
 }
 
 // Orion: large title, cards in two flowing columns, switch rows.
@@ -165,12 +160,7 @@
     font-size: 16px;
 
     &--active {
-      background: #2c3f63;
-      color: #e0e0e0;
-
-      &:hover {
-        background: #2c3f63;
-      }
+      color: var(--text);
     }
   }
 
@@ -179,7 +169,7 @@
   }
 
   &__sidebar-button--active &__sidebar-glyph {
-    color: #adc6ff;
+    color: var(--accent-text);
   }
 
   &__panel > h2 {
@@ -214,15 +204,15 @@
     min-width: 52px;
     height: 32px;
     border-radius: 999px;
-    border-color: #6a6b70;
+    border-color: var(--faint);
     justify-content: flex-start;
     padding: 0 4px;
     box-sizing: border-box;
 
     &.checked {
       justify-content: flex-end;
-      background-color: #adc6ff;
-      border-color: #adc6ff;
+      background-color: var(--accent);
+      border-color: var(--accent);
     }
   }
 
@@ -230,7 +220,7 @@
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: #8a8b90;
+    background: var(--faint);
     opacity: 1;
     transform: none;
 
@@ -241,8 +231,8 @@
     &.checked {
       width: 24px;
       height: 24px;
-      background: #121212;
-      color: #adc6ff;
+      background: var(--on-accent);
+      color: var(--accent);
 
       svg {
         display: block;
@@ -258,6 +248,11 @@
   columns: 2 420px;
   column-gap: 20px;
 
+  // Wide content: full-width cards, one under the other.
+  &--single {
+    columns: auto;
+  }
+
   &__group {
     // inline-flex + full width: block margins in CSS columns push the 2nd column down.
     display: inline-flex;
@@ -266,14 +261,11 @@
     break-inside: avoid;
     margin: 0 0 20px;
     padding: 22px 24px;
-    border: 0;
     border-radius: 24px;
-    background: #1b1c1f;
-    box-shadow: none;
     gap: 10px;
 
     h3 {
-      color: #adc6ff;
+      color: var(--accent-text);
       font-family: "Outfit", sans-serif;
       font-size: 20px;
       font-weight: 500;
@@ -287,6 +279,8 @@ html.is-mobile {
   .settings__container {
     padding: 0 12px;
     height: auto;
+    // Shrinking to the screen let the last rows spill under the dock.
+    flex-shrink: 0;
   }
 
   .settings__content {
@@ -350,6 +344,7 @@ html.is-mobile {
   }
 
   .settings__sidebar-button:has(+ .settings__sidebar-group),
+  .settings__sidebar-button:has(+ .settings__version),
   .settings__sidebar-button:last-child {
     border-bottom-left-radius: 18px;
     border-bottom-right-radius: 18px;
@@ -369,6 +364,59 @@ html.is-mobile {
   .settings__sidebar-chevron {
     flex-shrink: 0;
     color: var(--faint);
+  }
+
+  .settings__profile {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    margin-top: 4px;
+    padding: 14px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--glass-2, #1e1e1e);
+    color: var(--text);
+    text-align: left;
+
+    &:active {
+      background: var(--fill-hover);
+    }
+
+    .profile-avatar {
+      flex-shrink: 0;
+      border-radius: 50%;
+    }
+  }
+
+  .settings__profile-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .settings__profile-name {
+    overflow: hidden;
+    font-size: 18px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .settings__profile-hint {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .settings__version {
+    width: 100%;
+    margin: 0;
+    padding: 18px 0 4px;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
   }
 
   .settings__panel {

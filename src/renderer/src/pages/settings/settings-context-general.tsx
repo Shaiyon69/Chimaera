@@ -64,6 +64,7 @@ const buildForm = (
   runAtStartup: preferences?.runAtStartup ?? false,
   startMinimized: preferences?.startMinimized ?? false,
   hideToTrayOnGameStart: preferences?.hideToTrayOnGameStart ?? false,
+  allowRemoteControl: preferences?.allowRemoteControl ?? false,
   launchToLibraryPage: preferences?.launchToLibraryPage ?? false,
   enableAutoInstall: preferences?.enableAutoInstall ?? false,
 });
@@ -287,6 +288,21 @@ export function SettingsContextGeneral() {
           }
         />
       </div>
+
+      {!isMobile && (
+        <div className="settings-context-panel__group">
+          <h3>{t("remote_control")}</h3>
+
+          <CheckboxField
+            label={t("allow_remote_control")}
+            checked={form.allowRemoteControl}
+            onChange={() =>
+              handleChange({ allowRemoteControl: !form.allowRemoteControl })
+            }
+          />
+          <small>{t("allow_remote_control_hint")}</small>
+        </div>
+      )}
 
       {window.electron.platform === "linux" && !isMobile && (
         <div className="settings-context-panel__group">

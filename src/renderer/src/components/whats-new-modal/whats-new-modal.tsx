@@ -8,6 +8,10 @@ import "./whats-new-modal.scss";
 
 export { parseReleaseNotes } from "./release-notes-core";
 
+// Chimaera's page on Skibidevs: version history with each release's notes.
+export const RELEASE_NOTES_URL =
+  "https://shaiyon69.github.io/Skibidevs/apptic/?app=chimaera";
+
 // The release body on Skibidevs; the release workflow writes it from the commits since the last version.
 export const fetchReleaseNotes = async (version: string) => {
   const response = await fetch(

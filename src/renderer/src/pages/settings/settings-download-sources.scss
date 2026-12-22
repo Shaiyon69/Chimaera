@@ -13,20 +13,11 @@
   &__list {
     padding: 0;
     margin: 0;
-    gap: calc(globals.$spacing-unit * 2);
     display: flex;
     flex-direction: column;
   }
 
   &__item {
-    display: flex;
-    flex-direction: column;
-    background-color: var(--bg-2);
-    border-radius: 12px;
-    padding: calc(globals.$spacing-unit * 2);
-    gap: globals.$spacing-unit;
-    border: 0;
-    box-shadow: inset 0 0 0 0.5px var(--line-strong);
     @include globals.transition-paint;
 
     &--syncing {

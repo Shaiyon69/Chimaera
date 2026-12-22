@@ -37,7 +37,7 @@ export function ChatPrivacy() {
 
   if (phase === "recover") {
     return (
-      <section className="settings-profile-data__section chat-security">
+      <section className="settings-context-panel__group chat-security">
         <LinkDevice onRecover={restoreE2ee} />
       </section>
     );
@@ -56,7 +56,7 @@ export function ChatPrivacy() {
 
   return (
     <>
-      <section className="settings-profile-data__section chat-security">
+      <section className="settings-context-panel__group chat-security">
         <Devices devices={devices} onRemove={(id) => void remove(id)} />
         {failed && (
           <p className="chat-security__text" role="alert">
@@ -70,7 +70,7 @@ export function ChatPrivacy() {
         )}
       </section>
 
-      <section className="settings-profile-data__section">
+      <section className="settings-context-panel__group">
         <h3>{t("recovery_code")}</h3>
         <p>{t("new_code_description")}</p>
         <div>

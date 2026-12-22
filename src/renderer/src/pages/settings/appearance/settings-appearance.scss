@@ -169,13 +169,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
-  margin-bottom: 24px;
-
-  &__title {
-    grid-column: 1 / -1;
-    color: var(--text);
-    font-weight: 600;
-  }
 
   &__item {
     display: flex;

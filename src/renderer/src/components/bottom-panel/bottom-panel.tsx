@@ -13,6 +13,7 @@ import {
 import {
   fetchReleaseNotes,
   parseReleaseNotes,
+  RELEASE_NOTES_URL,
   WhatsNewModal,
 } from "../whats-new-modal/whats-new-modal";
 import type { ReleaseNotesSection } from "../whats-new-modal/release-notes-core";
@@ -20,10 +21,6 @@ import { logger } from "@renderer/logger";
 import "./bottom-panel.scss";
 
 import { useNavigate } from "react-router-dom";
-
-// Chimaera's page on Skibidevs: version history with each release's notes.
-const RELEASE_NOTES_URL =
-  "https://shaiyon69.github.io/Skibidevs/apptic/?app=chimaera";
 
 // The last version whose What's new panel was closed; a newer one opens the panel once.
 const WHATS_NEW_SEEN_KEY = "whatsNewSeenVersion";

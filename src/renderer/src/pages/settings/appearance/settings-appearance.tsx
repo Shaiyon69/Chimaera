@@ -86,51 +86,56 @@ export function SettingsAppearance({
   }, [loadThemes]);
 
   return (
-    <div className="settings-appearance">
-      <div className="theme-presets">
-        <span className="theme-presets__title">{t("theme_presets")}</span>
-        {THEME_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="theme-presets__item"
-            aria-pressed={presetId === preset.id}
-            onClick={() => {
-              setPreset(preset.id);
-              setPresetId(preset.id);
-            }}
-          >
-            <span
-              className="theme-presets__swatch"
-              style={{
-                background: `linear-gradient(135deg, ${preset.preview[0]} 0 45%, ${preset.preview[1]} 45% 75%, ${preset.preview[2]} 75%)`,
+    <div className="settings-context-panel settings-context-panel--single">
+      <div className="settings-context-panel__group">
+        <h3>{t("theme_presets")}</h3>
+        <div className="theme-presets">
+          {THEME_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="theme-presets__item"
+              aria-pressed={presetId === preset.id}
+              onClick={() => {
+                setPreset(preset.id);
+                setPresetId(preset.id);
               }}
-            />
-            {preset.name}
-          </button>
-        ))}
+            >
+              <span
+                className="theme-presets__swatch"
+                style={{
+                  background: `linear-gradient(135deg, ${preset.preview[0]} 0 45%, ${preset.preview[1]} 45% 75%, ${preset.preview[2]} 75%)`,
+                }}
+              />
+              {preset.name}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <ThemeActions onListUpdated={loadThemes} themesCount={themes.length} />
+      <div className="settings-context-panel__group">
+        <h3>{t("custom_themes")}</h3>
+        <ThemeActions onListUpdated={loadThemes} themesCount={themes.length} />
 
-      <div className="settings-appearance__themes">
-        {!themes.length ? (
-          <ThemePlaceholder onListUpdated={loadThemes} />
-        ) : (
-          [...themes]
-            .sort(
-              (a, b) =>
-                new Date(b.updatedAt).getTime() -
-                new Date(a.updatedAt).getTime()
-            )
-            .map((theme) => (
-              <ThemeCard
-                key={theme.id}
-                theme={theme}
-                onListUpdated={loadThemes}
-              />
-            ))
-        )}
+        <div className="settings-appearance__themes">
+          {!themes.length ? (
+            <ThemePlaceholder onListUpdated={loadThemes} />
+          ) : (
+            [...themes]
+              .sort(
+                (a, b) =>
+                  new Date(b.updatedAt).getTime() -
+                  new Date(a.updatedAt).getTime()
+              )
+              .map((theme) => (
+                <ThemeCard
+                  key={theme.id}
+                  theme={theme}
+                  onListUpdated={loadThemes}
+                />
+              ))
+          )}
+        </div>
       </div>
 
       {importTheme && (
