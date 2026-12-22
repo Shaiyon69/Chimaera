@@ -76,6 +76,26 @@ strip = true
 [profile.dev.package."*"]
 debug = false
 
+# Unoptimised JPEG and PNG decoding takes seconds per cover on a phone, and the webview gives up.
+[profile.dev.package.image]
+opt-level = 3
+debug = false
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+debug = false
+[profile.dev.package.zune-core]
+opt-level = 3
+debug = false
+[profile.dev.package.png]
+opt-level = 3
+debug = false
+[profile.dev.package.fdeflate]
+opt-level = 3
+debug = false
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+debug = false
+
 # Dev builds fetch the dev server through Tauri's reqwest, which panics without a rustls provider.
 [target.'cfg(target_os = "android")'.dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring"] }

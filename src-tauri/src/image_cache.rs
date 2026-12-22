@@ -141,7 +141,8 @@ fn shrink(bytes: &[u8], size: u32) -> Option<(&'static str, Vec<u8>)> {
     let picture = image::load_from_memory_with_format(bytes, format).ok()?;
     let mut encoded = Vec::new();
     if format == ImageFormat::Jpeg {
-        let small = resize(&picture.into_rgb8(), scale(width), scale(height), FilterType::CatmullRom);
+        // Not the generic `resize`: that compiles into this crate, unoptimised in dev builds.
+        let small = DynamicImage::from(picture.into_rgb8()).resize_exact(scale(width), scale(height), FilterType::CatmullRom);
         small.write_with_encoder(JpegEncoder::new_with_quality(&mut encoded, 90)).ok()?;
         return Some(("jpg", encoded));
     }
