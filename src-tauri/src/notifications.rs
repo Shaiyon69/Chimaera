@@ -101,6 +101,17 @@ pub fn download_complete(app: &AppHandle, game: &Value) {
     }
 }
 
+/// publishDownloadHaltedNotification: the disk ran out of space.
+pub fn download_halted(app: &AppHandle, game: &Value) {
+    let store = app.state::<Store>();
+    if !preference(&store, "downloadNotificationsEnabled") {
+        return;
+    }
+    let title = crate::i18n::t(&store, "notifications", "download_halted", &[]);
+    let name = game["title"].as_str().unwrap_or_default();
+    toast(app, &title, &crate::i18n::t(&store, "notifications", "download_halted_no_disk_space", &[("title", name)]));
+}
+
 /// publishExtractionCompleteNotification: always a toast, plus the in-app entry.
 pub fn extraction_complete(app: &AppHandle, game: &Value) {
     let store = app.state::<Store>();

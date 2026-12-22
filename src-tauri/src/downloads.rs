@@ -39,6 +39,9 @@ const TORRENT_START_TIMEOUT_MS: u64 = 10_000;
 const SELECTIVE_TORRENT_START_TIMEOUT_MS: u64 = 60_000;
 const SELECTIVE_TORRENT_METADATA_TIMEOUT_MS: u64 = 60_000;
 const ENGINE_CALL_TIMEOUT_MS: u64 = 10_000;
+/// Free space a download always needs, and how often it is measured (getDownloadDiskSpace).
+const MIN_FREE_BYTES: i64 = 512 * 1024 * 1024;
+const SPACE_CHECK_INTERVAL_MS: u64 = 10_000;
 const NOT_PORTED: &str = "This download host is not supported in the Tauri build yet.";
 
 #[derive(Default)]
@@ -57,6 +60,12 @@ struct Slot {
     limit: Option<u64>,
     /// Offline, or just back: a failed transfer is restarted instead of parked as an error.
     recovering: bool,
+    /// The download whose free space was measured last, and when.
+    space_checked: Option<(String, u64)>,
+    /// Set while every queued download waits for disk space: when to try them again.
+    space_retry: Option<u64>,
+    /// The queued downloads the user was already told are waiting for disk space.
+    space_waiting: Vec<String>,
 }
 
 #[derive(Default)]
@@ -170,9 +179,12 @@ fn normalize(downloads: &[Value], layout: &Value) -> Value {
     })
 }
 
+fn queued_in_order(downloads: &[Value], layout: &Value) -> Vec<Value> {
+    ids(&layout["queueOrder"]).iter().filter_map(|key| downloads.iter().find(|d| id(d) == *key).cloned()).collect()
+}
+
 fn next_queued(downloads: &[Value], layout: &Value) -> Option<Value> {
-    let first = ids(&layout["queueOrder"]).into_iter().next()?;
-    downloads.iter().find(|d| id(d) == first).cloned()
+    queued_in_order(downloads, layout).into_iter().next()
 }
 
 fn with_inserted(list: &[String], item: &str, index: Option<i64>) -> Vec<String> {
@@ -611,7 +623,50 @@ async fn activate(app: &AppHandle, d: &Value) -> Result<Value, String> {
     Ok(active)
 }
 
-/// `activateNextQueuedDownload`; the caller holds the activation lock.
+/// The free bytes a download of `size` with `bytes` already on disk still needs.
+fn space_needed(size: i64, bytes: i64) -> i64 {
+    (if size > 0 { size - bytes } else { 0 }).max(MIN_FREE_BYTES)
+}
+
+/// Whether the disk is too full for the rest of the download. A disk that cannot be measured never blocks one.
+async fn lacks_space(d: &Value, size: i64, bytes: i64) -> bool {
+    let path = d["downloadPath"].as_str().unwrap_or_default().to_string();
+    let usage = tauri::async_runtime::spawn_blocking(move || crate::file_system::disk_usage(&path)).await.unwrap_or(Value::Null);
+    usage["free"].as_i64().is_some_and(|free| free < space_needed(size, bytes))
+}
+
+/// Parks a running download as an error when its disk is running out, tells the user, and moves on.
+/// Measures at most once per SPACE_CHECK_INTERVAL_MS. True when the download was stopped.
+async fn halt_if_full(app: &AppHandle, d: &Value, game: &Value, size: i64, bytes: i64) -> Result<bool, String> {
+    let key = id(d);
+    {
+        let state = app.state::<Downloads>();
+        let mut slot = state.slot();
+        let now = now_ms();
+        if slot.space_checked.as_ref().is_some_and(|(k, at)| *k == key && now < at + SPACE_CHECK_INTERVAL_MS) {
+            return Ok(false);
+        }
+        slot.space_checked = Some((key.clone(), now));
+    }
+    if !lacks_space(d, size, bytes).await {
+        return Ok(false);
+    }
+    // Paused, cancelled or replaced while the disk was measured.
+    if app.state::<Downloads>().slot().active.as_deref() != Some(key.as_str()) {
+        return Ok(false);
+    }
+    eprintln!("[downloads] {key} halted: not enough disk space");
+    // A manual resume is measured on its first tick.
+    app.state::<Downloads>().slot().space_checked = None;
+    pause(app, d, PauseOptions { error: true, start_next: true, ..Default::default() }).await?;
+    taskbar(app, None);
+    let _ = app.emit("on-download-halted", [json!(game["title"])]);
+    crate::notifications::download_halted(app, game);
+    Ok(true)
+}
+
+/// `activateNextQueuedDownload`; the caller holds the activation lock. A download that does not fit
+/// on its disk keeps its place and lets the ones behind it go first.
 async fn activate_next(app: &AppHandle) -> Result<(), String> {
     let store = app.state::<Store>();
     let downloads = all(&store)?;
@@ -619,7 +674,28 @@ async fn activate_next(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let layout = normalized_layout(&store, &downloads)?;
-    if let Some(next) = next_queued(&downloads, &layout) {
+    let mut fits = None;
+    let mut waiting = Vec::new();
+    for next in queued_in_order(&downloads, &layout) {
+        let size = num(&next["selectedFilesSize"]).or_else(|| num(&next["fileSize"])).unwrap_or(0);
+        if !lacks_space(&next, size, num(&next["bytesDownloaded"]).unwrap_or(0)).await {
+            fits = Some(next);
+            break;
+        }
+        waiting.push(id(&next));
+    }
+    let told = {
+        let state = app.state::<Downloads>();
+        let mut slot = state.slot();
+        slot.space_retry = (fits.is_none() && !waiting.is_empty()).then(|| now_ms() + SPACE_CHECK_INTERVAL_MS);
+        std::mem::replace(&mut slot.space_waiting, waiting.clone())
+    };
+    for key in waiting.iter().filter(|key| !told.contains(key)) {
+        let game = store.get("games", key)?;
+        let _ = app.emit("on-download-halted", [json!(game["title"])]);
+        crate::notifications::download_halted(app, &game);
+    }
+    if let Some(next) = fits {
         activate(app, &next).await?;
     }
     updated(app);
@@ -1133,7 +1209,9 @@ async fn watch(app: &AppHandle) -> Result<(), String> {
     if game.is_null() {
         return Ok(());
     }
-    // shortcut: no low-disk-space halt yet (getDownloadDiskSpace); the engines report the disk error instead.
+    if !metadata && !checking && progress < 1.0 && halt_if_full(app, &download, &game, size, bytes).await? {
+        return Ok(());
+    }
     let speed = engine["downloadSpeed"].as_f64().unwrap_or(0.0);
     let remaining = (size - bytes) as f64;
     let eta = if remaining >= 0.0 && speed > 0.0 { remaining / speed * 1000.0 } else { -1.0 };
@@ -1182,6 +1260,9 @@ async fn watch_http(app: &AppHandle, key: &str, job: &Batch) -> Result<(), Strin
     put(&store, &download)?;
     let game = store.get("games", key)?;
     if game.is_null() {
+        return Ok(());
+    }
+    if !done && !waiting && halt_if_full(app, &download, &game, size, p.bytes as i64).await? {
         return Ok(());
     }
     let remaining = (size - p.bytes as i64) as f64;
@@ -1544,6 +1625,10 @@ pub fn spawn(app: AppHandle) {
                 }
             }
             address = now;
+            let retry = app.state::<Downloads>().slot().space_retry.take_if(|at| now_ms() >= *at);
+            if retry.is_some() {
+                start_next(&app).await;
+            }
             if let Err(e) = seed_status(&app).await {
                 eprintln!("[downloads] seed status: {e}");
             }
@@ -1577,6 +1662,14 @@ mod tests {
         assert!(!connection_changed(true, home, None));
     }
 
+    #[test]
+    fn space_needed_covers_the_rest_and_a_floor() {
+        const GIB: i64 = 1024 * 1024 * 1024;
+        assert_eq!(space_needed(50 * GIB, 10 * GIB), 40 * GIB);
+        assert_eq!(space_needed(50 * GIB, 50 * GIB), MIN_FREE_BYTES);
+        assert_eq!(space_needed(0, 10 * GIB), MIN_FREE_BYTES);
+    }
+
     fn dl(object_id: &str, status: &str, queued: bool, timestamp: u64) -> Value {
         json!({ "shop": "steam", "objectId": object_id, "status": status, "queued": queued, "timestamp": timestamp })
     }
@@ -1596,6 +1689,7 @@ mod tests {
         assert_eq!(ids(&layout["queueOrder"]), ["steam:a", "steam:b", "steam:c"]);
         assert_eq!(ids(&layout["pausedOrder"]), ["steam:e", "steam:d"]);
         assert_eq!(next_queued(&downloads, &layout).map(|d| id(&d)), Some("steam:a".into()));
+        assert_eq!(queued_in_order(&downloads, &layout).iter().map(id).collect::<Vec<_>>(), ids(&layout["queueOrder"]));
     }
 
     #[test]
