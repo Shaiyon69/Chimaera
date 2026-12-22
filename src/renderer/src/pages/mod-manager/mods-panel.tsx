@@ -43,6 +43,7 @@ import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { useToast } from "@renderer/hooks";
 import { useGameActions } from "@renderer/components/game-context-menu/use-game-actions";
 import { logger } from "@renderer/logger";
+import Skeleton from "react-loading-skeleton";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import "./mods-panel.scss";
 
@@ -436,9 +437,25 @@ export function ModsPanel({
   if (!overview) {
     return (
       <div className="mods-panel">
-        <div className="skeleton mods-panel__bar-skeleton" />
-        <div className="mods-panel__card">
-          <SkeletonRows label={t("loading")} />
+        <div className="mods-panel__card mods-panel__bar" aria-hidden="true">
+          <span className="skeleton mods-panel__badge" />
+          <h2 className="mods-panel__game-title">{title}</h2>
+          <div className="mods-panel__bar-actions">
+            <Skeleton width={150} height={36} borderRadius={12} />
+            <Skeleton width={110} height={36} borderRadius={12} />
+          </div>
+        </div>
+        <div className="mods-panel__body">
+          <div className="mods-panel__card mods-panel__main">
+            <div className="mods-panel__tabs" aria-hidden="true">
+              <Skeleton width={260} height={36} borderRadius={999} />
+            </div>
+            <SkeletonRows label={t("loading")} />
+          </div>
+          <div className="mods-panel__card mods-panel__details">
+            <h3 className="mods-panel__title">{t("details_title")}</h3>
+            <p className="mods-panel__hint">{t("details_empty")}</p>
+          </div>
         </div>
       </div>
     );
@@ -698,7 +715,12 @@ export function ModsPanel({
         : null);
     if (!head) {
       return (
-        <SkeletonRows label={t("details_loading")} count={1} iconSize={56} />
+        <SkeletonRows
+          label={t("details_loading")}
+          count={1}
+          iconSize={64}
+          iconRadius={12}
+        />
       );
     }
     const { url } = head;
@@ -811,7 +833,14 @@ export function ModsPanel({
         )}
 
         {!details ? (
-          <SkeletonRows label={t("details_loading")} count={3} />
+          <div
+            className="mods-panel__readme"
+            role="status"
+            aria-label={t("details_loading")}
+          >
+            <Skeleton count={5} />
+            <Skeleton width="60%" />
+          </div>
         ) : details.readme ? (
           <div
             ref={readmeRef}

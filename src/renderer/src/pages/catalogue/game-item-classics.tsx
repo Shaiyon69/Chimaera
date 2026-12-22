@@ -1,3 +1,4 @@
+import Skeleton from "react-loading-skeleton";
 import { QuestionIcon, PlusIcon, CheckIcon } from "@primer/octicons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -157,12 +158,14 @@ export function GameItemClassics({ game }: GameItemClassicsProps) {
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
+                decoding="async"
               />
               <img
                 className="game-item-classics__cover-image"
                 src={game.libraryImageUrl}
                 alt={game.title}
                 loading="lazy"
+                decoding="async"
               />
             </>
           ) : (
@@ -209,5 +212,27 @@ export function GameItemClassics({ game }: GameItemClassicsProps) {
         {added ? <CheckIcon size={16} /> : <PlusIcon size={16} />}
       </button>
     </article>
+  );
+}
+
+/** Same boxes as GameItemClassics: cover, title, genres, source badges. */
+export function GameItemClassicsSkeleton() {
+  return (
+    <div className="game-item-classics" data-entered="seen" aria-hidden="true">
+      <div className="game-item-classics__link">
+        <div className="skeleton game-item-classics__cover" />
+        <div className="game-item-classics__details">
+          <span className="game-item-classics__title">
+            <Skeleton width="70%" />
+          </span>
+          <span className="game-item-classics__genres">
+            <Skeleton width="50%" />
+          </span>
+          <div className="game-item-classics__repackers">
+            <Skeleton width={72} height={22} />
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

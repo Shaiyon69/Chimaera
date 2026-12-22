@@ -13,8 +13,7 @@ const loader = createPriceLoader((ids) =>
 
 let loadedRegion: string | null = null;
 
-/** Steam prices for these Steam app ids, shared and batched across every caller. */
-export function useGamePrices(objectIds: string[]) {
+function useRequestPrices(objectIds: string[]) {
   const key = objectIds.join(",");
   // key stands in for objectIds, which callers rebuild every render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -26,6 +25,12 @@ export function useGamePrices(objectIds: string[]) {
     if (loadedRegion) loader.refresh();
     loadedRegion = region;
   }, [region]);
+  return key;
+}
+
+/** Steam prices for these Steam app ids, shared and batched across every caller. */
+export function useGamePrices(objectIds: string[]) {
+  const key = useRequestPrices(objectIds);
   const version = useSyncExternalStore(loader.subscribe, loader.version);
   // version changes when the loader caches new prices, so the map is rebuilt.
   return useMemo(() => {
@@ -37,5 +42,9 @@ export function useGamePrices(objectIds: string[]) {
 }
 
 export function useGamePrice(objectId: string | null | undefined) {
-  return useGamePrices(objectId ? [objectId] : [])[objectId ?? ""];
+  useRequestPrices(objectId ? [objectId] : []);
+  // The entry itself, not the version: a grid's cards must not all re-render per price batch.
+  return useSyncExternalStore(loader.subscribe, () =>
+    objectId ? loader.get(objectId) : undefined
+  );
 }

@@ -46,7 +46,6 @@
     overflow: hidden;
     background: var(--bg-2);
     display: flex;
-    align-items: flex-end;
   }
 
   &__continue-art {
@@ -79,15 +78,21 @@
   &__continue-body {
     position: relative;
     width: 100%;
-    padding: 64px 24px 24px;
+    padding: 20px 24px 24px;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
-    background: linear-gradient(transparent, rgb(18 18 18 / 0.9));
+    // Dark at both ends: the label sits at the top, the title and button at the bottom.
+    background: linear-gradient(
+      rgb(18 18 18 / 0.7),
+      transparent 40%,
+      rgb(18 18 18 / 0.9)
+    );
   }
 
   &__eyebrow {
+    margin-bottom: auto;
     font-size: 13px;
     font-weight: 600;
     @include globals.art-label;
@@ -233,6 +238,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    container-type: inline-size;
   }
 
   &__recent-row {
@@ -259,6 +265,23 @@
     &:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 4px;
+    }
+  }
+
+  // One full row: as many covers of 140px or more as fit, the rest hidden (and unfocusable).
+  &__recent-game:nth-child(n + 5) {
+    display: none;
+  }
+
+  @for $count from 5 through 12 {
+    @container (min-width: #{$count * 140px + ($count - 1) * 16px}) {
+      &__recent-row {
+        grid-template-columns: repeat($count, minmax(0, 1fr));
+      }
+
+      &__recent-game:nth-child(#{$count}) {
+        display: flex;
+      }
     }
   }
 
@@ -347,6 +370,13 @@
       color: var(--text);
     }
 
+    // Sized by its own hidden label, so the real chip lands in the same place.
+    &--skeleton {
+      display: inline-flex;
+      color: transparent;
+      pointer-events: none;
+    }
+
     &--on,
     &--on:hover {
       background: var(--accent);
@@ -416,10 +446,7 @@
     }
 
     &--skeleton {
-      display: block;
-      aspect-ratio: 460 / 290;
-      padding: 0;
-      line-height: 1;
+      pointer-events: none;
     }
   }
 
@@ -457,14 +484,6 @@
 
     // Three full rows in the narrower grid.
     &__card:nth-child(n + 10) {
-      display: none;
-    }
-
-    &__recent-row {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    &__recent-game:nth-child(n + 4) {
       display: none;
     }
   }

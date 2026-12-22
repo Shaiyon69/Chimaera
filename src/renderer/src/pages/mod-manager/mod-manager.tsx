@@ -99,7 +99,12 @@ export default function ModManager() {
       <nav className="mod-manager__strip" aria-label={t("games")}>
         <h2 className="mod-manager__strip-title">{t("games_with_mods")}</h2>
         {moddable === null && (
-          <SkeletonRows label={t("loading")} iconSize={44} iconRadius="30%" />
+          <SkeletonRows
+            label={t("loading")}
+            iconSize={44}
+            iconRadius="30%"
+            className="mod-manager__strip-skeleton"
+          />
         )}
         {moddable !== null && moddableGames.length === 0 && (
           <p className="mod-manager__hint">{t("no_games")}</p>

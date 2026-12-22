@@ -21,12 +21,6 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: inset 0 0 0 0.5px var(--line);
   }
 
-  &__bar-skeleton {
-    flex-shrink: 0;
-    height: 60px;
-    border-radius: 16px;
-  }
-
   // One compact row, so the three columns below get the height.
   &__bar {
     position: relative;

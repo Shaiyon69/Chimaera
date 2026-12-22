@@ -159,3 +159,9 @@
     min-height: 0;
   }
 }
+
+// Row spacing of the game covers these rows stand in for.
+.mod-manager__strip-skeleton .skeleton-rows__row {
+  gap: 14px;
+  padding: 10px 12px;
+}

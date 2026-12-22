@@ -22,7 +22,7 @@ import { logger } from "@renderer/logger";
 import { useCatalogue } from "@renderer/hooks/use-catalogue";
 import { useLaunchboxFilters } from "@renderer/hooks/use-launchbox-filters";
 import { useTranslation } from "react-i18next";
-import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
+import { SkeletonTheme } from "react-loading-skeleton";
 import cn from "classnames";
 import { BUNDLED_GAMES } from "@shared";
 import { CatalogueModeToggle } from "./catalogue-mode-toggle";
@@ -30,8 +30,11 @@ import { getClassicsPlatformGroup } from "./classics-platform-group";
 import { FilterItem } from "./filter-item";
 import { FilterPopover } from "./filter-popover";
 import { FilterSection } from "./filter-section";
-import { GameItem } from "./game-item";
-import { GameItemClassics } from "./game-item-classics";
+import { GameItem, GameItemSkeleton } from "./game-item";
+import {
+  GameItemClassics,
+  GameItemClassicsSkeleton,
+} from "./game-item-classics";
 import { Pagination } from "./pagination";
 import { STORE_BROWSE_ID } from "../home/store-browse";
 import {
@@ -875,14 +878,13 @@ export default function Catalogue() {
         >
           {showSkeleton ? (
             <SkeletonTheme baseColor="#0c0c0c" highlightColor="#444">
-              {Array.from({ length: PAGE_SIZE }).map((_, i) => (
-                <Skeleton
-                  key={i}
-                  className={cn("catalogue__skeleton", {
-                    "catalogue__skeleton--classics": mode === "classics",
-                  })}
-                />
-              ))}
+              {Array.from({ length: PAGE_SIZE }).map((_, i) =>
+                mode === "classics" ? (
+                  <GameItemClassicsSkeleton key={i} />
+                ) : (
+                  <GameItemSkeleton key={i} />
+                )
+              )}
             </SkeletonTheme>
           ) : mode === "classics" ? (
             results.map((game) => (

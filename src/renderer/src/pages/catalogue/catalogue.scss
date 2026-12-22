@@ -199,18 +199,6 @@
     color: globals.$body-color;
   }
 
-  // Cover plus the title and genre lines, so cards land where their placeholder was.
-  &__skeleton {
-    display: block;
-    aspect-ratio: 283 / 189;
-    border-radius: 18px;
-
-    &--classics {
-      aspect-ratio: auto;
-      height: 220px;
-    }
-  }
-
   @media (max-width: 768px) {
     &__clear-all-button {
       width: 100%;

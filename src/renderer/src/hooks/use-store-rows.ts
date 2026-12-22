@@ -30,8 +30,17 @@ export function useOwnedSteamIds(library: LibraryGame[]) {
   );
 }
 
+const NO_ROWS: FeaturedCategories = {
+  specials: [],
+  topSellers: [],
+  newReleases: [],
+  comingSoon: [],
+};
+
 /** Steam's featured rows plus the user's wishlisted games on sale. */
-export function useStoreRows(): Record<StoreRowKey, GamePriceEntry[]> {
+export function useStoreRows(): Record<StoreRowKey, GamePriceEntry[]> & {
+  loading: boolean;
+} {
   const [featured, setFeatured] = useState<FeaturedCategories | null>(null);
   const { wishlist } = useWishlist();
 
@@ -45,7 +54,11 @@ export function useStoreRows(): Record<StoreRowKey, GamePriceEntry[]> {
       .then((rows) => {
         if (live) setFeatured(rows);
       })
-      .catch((error) => logger.error("Failed to load featured games", error));
+      .catch((error) => {
+        logger.error("Failed to load featured games", error);
+        // Ends the loading state; rows from an earlier region stay.
+        if (live) setFeatured((current) => current ?? NO_ROWS);
+      });
     return () => {
       live = false;
     };
@@ -62,6 +75,7 @@ export function useStoreRows(): Record<StoreRowKey, GamePriceEntry[]> {
 
   return useMemo(
     () => ({
+      loading: featured === null,
       specials: featured?.specials ?? [],
       topSellers: featured?.topSellers ?? [],
       newReleases: featured?.newReleases ?? [],

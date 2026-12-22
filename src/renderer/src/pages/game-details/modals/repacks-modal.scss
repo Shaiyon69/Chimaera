@@ -187,8 +187,8 @@
     background: var(--status);
   }
 
-  &__skeleton {
-    height: 64px;
+  &__row--skeleton {
+    pointer-events: none;
   }
 
   &__empty {

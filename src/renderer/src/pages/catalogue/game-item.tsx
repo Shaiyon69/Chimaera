@@ -6,6 +6,7 @@ import {
   usePrefetchGame,
   useProtonDB,
 } from "@renderer/hooks";
+import Skeleton from "react-loading-skeleton";
 import { memo, useMemo, useState, useEffect } from "react";
 import { Link } from "@renderer/components/link/link";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
@@ -97,6 +98,7 @@ export const GameItem = memo(function GameItem({ game }: GameItemProps) {
           src={game.libraryImageUrl}
           alt=""
           loading="lazy"
+          decoding="async"
           onLoad={tintFromArt}
         />
       );
@@ -132,6 +134,7 @@ export const GameItem = memo(function GameItem({ game }: GameItemProps) {
           src={game.libraryImageUrl}
           alt=""
           loading="lazy"
+          decoding="async"
         />
       )}
       <Link
@@ -183,3 +186,23 @@ export const GameItem = memo(function GameItem({ game }: GameItemProps) {
     </article>
   );
 });
+
+/** Same boxes as GameItem: cover, title, genres, price. */
+export function GameItemSkeleton() {
+  return (
+    <div className="game-item" data-entered="seen" aria-hidden="true">
+      <div className="skeleton game-item__cover-wrapper" />
+      <div className="game-item__details">
+        <span className="game-item__title">
+          <Skeleton width={150} />
+        </span>
+        <span className="game-item__genres">
+          <Skeleton width={110} />
+        </span>
+        <span className="price-tag game-item__price">
+          <Skeleton width={56} />
+        </span>
+      </div>
+    </div>
+  );
+}

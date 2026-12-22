@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import Skeleton from "react-loading-skeleton";
 import { useNavigate } from "react-router-dom";
 import { PlusCircleIcon } from "@primer/octicons-react";
 
@@ -306,7 +307,21 @@ export function RepacksModal({
           aria-label={t("loading_download_options")}
         >
           {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-            <li key={index} className="skeleton repacks-modal__skeleton" />
+            <li key={index}>
+              <div className="repacks-modal__row repacks-modal__row--skeleton">
+                <span className="repacks-modal__row-main">
+                  <span className="repacks-modal__row-title">
+                    <Skeleton width={index % 2 ? "50%" : "70%"} />
+                  </span>
+                  <span className="repacks-modal__row-meta">
+                    <Skeleton width={180} />
+                  </span>
+                </span>
+                <span className="repacks-modal__row-side">
+                  <Skeleton width={96} height={16} />
+                </span>
+              </div>
+            </li>
           ))}
         </ul>
       );

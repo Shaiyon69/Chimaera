@@ -116,13 +116,6 @@
     margin-bottom: calc(globals.$spacing-unit * 2);
   }
 
-  &__loading {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: 100%;
-  }
-
   &__load-more {
     display: flex;
     justify-content: center;
@@ -236,11 +229,14 @@ html.is-mobile .notifications {
 
   &__header {
     flex-direction: column;
+    // A wrapping column grows to its widest row, which pushed the page off screen.
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 8px;
   }
 
   &__filter-tabs {
+    align-self: stretch;
     flex-wrap: nowrap;
     margin: 0 -12px;
     padding: 0 12px;

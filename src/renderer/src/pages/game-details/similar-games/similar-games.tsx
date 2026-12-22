@@ -13,7 +13,8 @@ import { getSimilarGamesSectionState } from "@renderer/hooks/similar-games";
 
 import "./similar-games.scss";
 
-const GAMES_PER_PAGE = 3;
+// The widest window fits six; narrower ones clip the rest, like the carousel.
+const SKELETON_SLIDES = 6;
 
 interface SimilarGamesProps {
   objectId: string;
@@ -29,7 +30,7 @@ function SimilarGamesSkeleton() {
     <div className="similar-games__carousel" aria-busy="true">
       <div className="similar-games__viewport">
         <div className="similar-games__container">
-          {Array.from({ length: GAMES_PER_PAGE }, (_, index) => (
+          {Array.from({ length: SKELETON_SLIDES }, (_, index) => (
             <SimilarGamesSlide key={`similar-game-skeleton-${index}`}>
               <Skeleton className="similar-games__skeleton" />
             </SimilarGamesSlide>

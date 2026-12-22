@@ -4,7 +4,7 @@ import { orderBy } from "lodash-es";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import cn from "classnames";
 
-import { SkeletonTheme } from "react-loading-skeleton";
+import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
 
 import type { Steam250Game } from "@types";
 
@@ -37,7 +37,26 @@ import "./home.scss";
 
 // Two rows of the five-column grid.
 const SHELF_SIZE = 10;
-const RECENT_GAMES = isMobile ? 8 : 4;
+
+/** Rows that nearly always have games; wishlisted games on sale are the exception. */
+const LOADING_ROWS: StoreRowKey[] = STORE_ROW_KEYS.filter(
+  (key) => key !== "wishlistOnSale"
+);
+
+/** Same boxes as a store card: art, title, price. Not a button, so it skips the enter animation. */
+const cardSkeletons = Array.from({ length: SHELF_SIZE }, (_, index) => (
+  <div key={index} className="home__card home__card--skeleton">
+    <div className="skeleton home__card-media" />
+    <span className="home__card-title">
+      <Skeleton width={index % 2 ? "55%" : "75%"} />
+    </span>
+    <span className="price-tag">
+      <Skeleton width={56} />
+    </span>
+  </div>
+));
+// Desktop hides the covers past its one row (home.scss), so this is the widest row.
+const RECENT_GAMES = isMobile ? 8 : 12;
 // Steam's app leads its store with a featured carousel of big capsules.
 const FEATURED_ROW: StoreRowKey = "topSellers";
 const PHONE_ROW_ORDER: StoreRowKey[] = [
@@ -115,7 +134,7 @@ export default function Home() {
   // Steam has no list for the user's own wishlist, so that tab opens the whole catalogue.
   const listOf = (key: StoreRowKey | undefined) =>
     key === "wishlistOnSale" ? undefined : key;
-  const browseList = listOf(tab);
+  const browseList = listOf(storeRows.loading ? selectedTab : tab);
   const browse = (list = browseList) => {
     if (list) {
       dispatch(setMode("modern"));
@@ -179,6 +198,24 @@ export default function Home() {
 
         {isMobile ? (
           <>
+            {storeRows.loading &&
+              PHONE_ROW_ORDER.filter((key) => LOADING_ROWS.includes(key)).map(
+                (key) => (
+                  <section
+                    key={key}
+                    className={cn("home__row", {
+                      "home__row--featured": key === FEATURED_ROW,
+                    })}
+                    aria-hidden="true"
+                  >
+                    <div className="home__row-head">
+                      <h2 className="home__heading">{t(TAB_LABELS[key])}</h2>
+                      <ChevronRight size={22} />
+                    </div>
+                    <div className="home__cards">{cardSkeletons}</div>
+                  </section>
+                )
+              )}
             {PHONE_ROW_ORDER.filter((key) => storeRows[key].length > 0).map(
               (key) => (
                 <section
@@ -238,6 +275,16 @@ export default function Home() {
           <>
             <div className="home__toolbar">
               <div className="home__chips">
+                {storeRows.loading &&
+                  LOADING_ROWS.map((key) => (
+                    <span
+                      key={key}
+                      className="home__chip home__chip--skeleton skeleton"
+                      aria-hidden="true"
+                    >
+                      {t(TAB_LABELS[key])}
+                    </span>
+                  ))}
                 {tabs.map((key) => (
                   <button
                     key={key}
@@ -294,7 +341,9 @@ export default function Home() {
               ref={cardsRef}
               role="group"
               aria-label={tab && t(TAB_LABELS[tab])}
+              aria-busy={storeRows.loading}
             >
+              {storeRows.loading && cardSkeletons}
               {games.map((game) => renderCard(game, tab!))}
             </div>
           </>

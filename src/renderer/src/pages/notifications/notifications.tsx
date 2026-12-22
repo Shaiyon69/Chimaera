@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useAppDispatch, useToast } from "@renderer/hooks";
 import { setHeaderTitle } from "@renderer/features";
 import Skeleton from "react-loading-skeleton";
+import { NotificationItemSkeleton } from "./notification-item-skeleton";
 import { logger } from "@renderer/logger";
 import { ensureArray } from "@renderer/helpers";
 
@@ -421,19 +422,7 @@ export default function Notifications() {
   const shouldDisableActions = isClearing || hasNoNotifications;
 
   const renderContent = () => {
-    if (isInitialLoad && isLoading) {
-      return (
-        <div
-          className="notifications__loading"
-          role="status"
-          aria-label={t("loading")}
-        >
-          {Array.from({ length: 6 }, (_, index) => (
-            <Skeleton key={index} height={80} borderRadius={20} />
-          ))}
-        </div>
-      );
-    }
+    const isFirstLoad = isInitialLoad && isLoading;
 
     return (
       <div className="notifications">
@@ -470,7 +459,22 @@ export default function Notifications() {
             exit={{ opacity: 0, x: 10 }}
             transition={{ duration: 0.2 }}
           >
-            {hasNoNotifications && !isClearing ? (
+            {isFirstLoad ? (
+              <div
+                className="notifications__list"
+                role="status"
+                aria-label={t("loading")}
+              >
+                <section className="notifications__group" aria-hidden="true">
+                  <h2 className="notifications__group-title">
+                    <Skeleton width={64} />
+                  </h2>
+                  {Array.from({ length: 6 }, (_, index) => (
+                    <NotificationItemSkeleton key={index} />
+                  ))}
+                </section>
+              </div>
+            ) : hasNoNotifications && !isClearing ? (
               <div className="notifications__empty">
                 <div className="notifications__icon-container">
                   <BellIcon size={24} />
