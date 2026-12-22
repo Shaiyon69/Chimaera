@@ -1,7 +1,7 @@
 //! Where Steam emulators write achievement unlocks, and how to read each format.
 //! Ported from src/main/services/achievements/ (find-achievement-files.ts,
 //! parse-achievement-formats.ts, game-directory.ts, scan-*-achievement-files.ts).
-// shortcut: Windows paths only; the Linux port adds the Wine prefix in front of every root.
+// Windows paths; on Linux `Roots::in_prefix` maps them into the game's Wine prefix.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;

@@ -102,15 +102,25 @@ pub(crate) fn running_exes(system: &mut sysinfo::System) -> HashSet<String> {
     let kind = sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always);
     let kind = if cfg!(windows) { kind } else { kind.with_cwd(sysinfo::UpdateKind::Always).with_cmd(sysinfo::UpdateKind::Always) };
     system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, kind);
-    let mut running: HashSet<String> = system.processes().values().filter_map(|p| p.exe()).map(|exe| path_key(&exe.to_string_lossy())).collect();
-    if !cfg!(windows) {
-        // Wine/Proton games run as the wine binary, so their working folder and argv[0] show the game.
-        for process in system.processes().values().filter(|p| counts_by_folder(&p.name().to_string_lossy(), p.exe())) {
-            running.extend(process.cwd().map(|cwd| format!("{CWD}{}", path_key(&cwd.to_string_lossy()))));
-            running.extend(process.cmd().first().and_then(|arg| wine_exe_key(&arg.to_string_lossy())));
-        }
+    system.processes().values().flat_map(process_keys).collect()
+}
+
+/// The path keys one process stands for in the running set.
+fn process_keys(process: &sysinfo::Process) -> Vec<String> {
+    let mut keys: Vec<String> = process.exe().map(|exe| path_key(&exe.to_string_lossy())).into_iter().collect();
+    // Wine/Proton games run as the wine binary, so their working folder and argv[0] show the game.
+    if !cfg!(windows) && counts_by_folder(&process.name().to_string_lossy(), process.exe()) {
+        keys.extend(process.cwd().map(|cwd| format!("{CWD}{}", path_key(&cwd.to_string_lossy()))));
+        keys.extend(process.cmd().first().and_then(|arg| wine_exe_key(&arg.to_string_lossy())));
     }
-    running
+    keys
+}
+
+/// The processes that count as `game` running.
+pub fn game_pids(game: &Value) -> HashSet<u32> {
+    let mut system = sysinfo::System::new();
+    running_exes(&mut system);
+    system.processes().iter().filter(|(_, p)| game_matches(game, &process_keys(p).into_iter().collect())).map(|(pid, _)| pid.as_u32()).collect()
 }
 
 /// hasLinuxCompatibilityProcessMatch: only a Windows program under wine stands for the game by its

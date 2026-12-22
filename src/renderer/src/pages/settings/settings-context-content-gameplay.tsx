@@ -9,7 +9,7 @@ import {
   TextField,
 } from "@renderer/components";
 import { settingsContext } from "@renderer/context";
-import { useAppSelector, useUserDetails } from "@renderer/hooks";
+import { useAppSelector } from "@renderer/hooks";
 import { FileDirectoryIcon, HistoryIcon } from "@primer/octicons-react";
 import { useLocation } from "react-router-dom";
 import { isAchievementSouvenirsEnabled } from "@shared";
@@ -41,13 +41,12 @@ const buildForm = (preferences: UserPreferences | null) => ({
   persistFiltersAndSorting: preferences?.persistFiltersAndSorting ?? false,
 });
 
-// Souvenirs are hidden for now; flip to bring the setting back.
-const SHOW_SOUVENIR_SETTING = false;
+// Off by default on Linux, so the switch is needed there; other systems keep it hidden for now.
+const SHOW_SOUVENIR_SETTING = window.electron.platform === "linux";
 
 export function SettingsContextContentGameplay() {
   const { t } = useTranslation("settings");
   const { updateUserPreferences } = useContext(settingsContext);
-  const { hasActiveSubscription } = useUserDetails();
   const { hash } = useLocation();
 
   const userPreferences = useAppSelector(
@@ -58,8 +57,8 @@ export function SettingsContextContentGameplay() {
   const [showWaylandSouvenirsWarning, setShowWaylandSouvenirsWarning] =
     useState(false);
   const [screenshotsPath, setScreenshotsPath] = useState("");
-  const canManageScreenshots =
-    hasActiveSubscription && form.enableAchievementSouvenirs;
+  // Captures stay on this disk, so no subscription is involved.
+  const canManageScreenshots = form.enableAchievementSouvenirs;
 
   useEffect(() => {
     void window.electron.getScreenshotsPath().then(setScreenshotsPath);
@@ -81,7 +80,7 @@ export function SettingsContextContentGameplay() {
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [hash, hasActiveSubscription]);
+  }, [hash]);
 
   const handleChange = (values: Partial<typeof form>) => {
     setForm((prev) => ({ ...prev, ...values }));
@@ -214,23 +213,14 @@ export function SettingsContextContentGameplay() {
             }
           />
 
-          {SHOW_SOUVENIR_SETTING &&
-            (hasActiveSubscription ? (
-              <CheckboxField
-                id="achievement-souvenirs"
-                label={t("enable_achievement_souvenirs")}
-                checked={form.enableAchievementSouvenirs}
-                onChange={handleAchievementSouvenirsChange}
-              />
-            ) : (
-              <CheckboxField
-                id="achievement-souvenirs"
-                label={t("enable_achievement_souvenirs")}
-                checked={false}
-                disabled
-                readOnly
-              />
-            ))}
+          {SHOW_SOUVENIR_SETTING && (
+            <CheckboxField
+              id="achievement-souvenirs"
+              label={t("enable_achievement_souvenirs")}
+              checked={form.enableAchievementSouvenirs}
+              onChange={handleAchievementSouvenirsChange}
+            />
+          )}
 
           <div className="settings-behavior__screenshots-directory">
             <TextField

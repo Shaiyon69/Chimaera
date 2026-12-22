@@ -95,15 +95,7 @@ fn save_jpeg(image: &RgbaImage, path: &Path) -> Result<(), String> {
 /// The focused one wins, then the largest.
 #[cfg(windows)]
 fn grab_game_window(game: &Value) -> Result<RgbaImage, String> {
-    use std::collections::HashSet;
-    let mut system = sysinfo::System::new();
-    system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always));
-    let pids: HashSet<u32> = system
-        .processes()
-        .iter()
-        .filter(|(_, p)| p.exe().is_some_and(|exe| crate::watcher::game_matches(game, &HashSet::from([crate::watcher::path_key(&exe.to_string_lossy())]))))
-        .map(|(pid, _)| pid.as_u32())
-        .collect();
+    let pids = crate::watcher::game_pids(game);
     if pids.is_empty() {
         return Err("the game is not running".into());
     }
@@ -117,10 +109,129 @@ fn grab_game_window(game: &Value) -> Result<RgbaImage, String> {
     window.capture_image().map_err(|e| e.to_string())
 }
 
-// shortcut: Linux (X11/Wayland) and macOS capture are not ported; souvenirs are off there.
-#[cfg(not(windows))]
+/// The app ids the game's window can have: Proton names windows `steam_app_<id>`, wine after the exe.
+#[cfg(any(target_os = "linux", test))]
+fn window_app_ids(game: &Value) -> Vec<String> {
+    let steam_id = game["steamAppId"].as_str().or(game["objectId"].as_str().filter(|_| game["shop"] == "steam"));
+    let exe = game["executablePath"].as_str().and_then(|exe| exe.rsplit(['/', '\\']).next()).filter(|name| !name.is_empty());
+    steam_id.map(|id| format!("steam_app_{id}")).into_iter().chain(exe.map(str::to_lowercase)).collect()
+}
+
+/// The game's window in `niri msg -j windows`. X11 windows can all report one pid (xwayland-satellite
+/// or Steam), so the app id counts too. The focused one wins, then the largest.
+#[cfg(any(target_os = "linux", test))]
+fn pick_window(windows: &Value, pids: &std::collections::HashSet<u32>, app_ids: &[String]) -> Option<u64> {
+    let area = |w: &Value| w["layout"]["window_size"].as_array().map_or(0, |s| s.iter().filter_map(Value::as_u64).product::<u64>());
+    windows
+        .as_array()?
+        .iter()
+        .filter(|w| {
+            w["pid"].as_u64().is_some_and(|pid| pids.contains(&(pid as u32)))
+                || w["app_id"].as_str().is_some_and(|id| app_ids.contains(&id.to_lowercase()))
+        })
+        .max_by_key(|w| (w["is_focused"].as_bool().unwrap_or(false), area(w)))?["id"]
+        .as_u64()
+}
+
+/// The kind of clipboard content to put back after a capture: plain text, else the first real type.
+#[cfg(any(target_os = "linux", test))]
+fn clipboard_type(types: &str) -> Option<&str> {
+    let real = || types.lines().filter(|t| t.contains('/'));
+    real().find(|t| t.starts_with("text/plain")).or_else(|| real().next())
+}
+
+/// What the user had copied. niri puts every screenshot on the clipboard, so a capture restores it.
+// shortcut: one content type, through wl-clipboard; without that tool the picture stays on the
+// clipboard. Use a data-control crate when rich copies must survive a capture.
+#[cfg(target_os = "linux")]
+struct Clipboard {
+    mime: String,
+    data: Vec<u8>,
+    sensitive: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl Clipboard {
+    fn paste(args: &[&str]) -> Option<Vec<u8>> {
+        let mut command = std::process::Command::new("wl-paste");
+        let output = crate::proton::use_host_env(&mut command).args(args).stdin(std::process::Stdio::null()).output().ok()?;
+        output.status.success().then_some(output.stdout)
+    }
+
+    fn types() -> Option<String> {
+        String::from_utf8(Self::paste(&["--list-types"])?).ok()
+    }
+
+    fn save() -> Option<Self> {
+        let types = Self::types()?;
+        let mime = clipboard_type(&types)?.to_string();
+        let data = Self::paste(&["--no-newline", "--type", &mime])?;
+        // Password managers mark their copies so that clipboard histories skip them.
+        Some(Self { mime, data, sensitive: types.contains("x-kde-passwordManagerHint") })
+    }
+
+    fn restore(self) {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        // niri sets the clipboard on its own time. Anything but its picture is a newer copy: keep that.
+        let replaced = (0..10).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            Self::types().is_some_and(|types| types.trim() == "image/png")
+        });
+        if !replaced {
+            return;
+        }
+        let mut command = Command::new("wl-copy");
+        crate::proton::use_host_env(&mut command).args(["--type", &self.mime]);
+        if self.sensitive {
+            command.arg("--sensitive");
+        }
+        // wl-copy stays in the background to serve pastes, so it must not hold our pipes.
+        let Ok(mut child) = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&self.data);
+        }
+        let _ = child.wait();
+    }
+}
+
+/// Asks the niri compositor for the game's window.
+// shortcut: niri only. Other desktops need a PipeWire portal capture; add it when someone runs one.
+#[cfg(target_os = "linux")]
+fn grab_game_window(game: &Value) -> Result<RgbaImage, String> {
+    use std::process::{Command, Stdio};
+    if std::env::var_os("NIRI_SOCKET").is_none() {
+        return Err("souvenir capture on Linux needs the niri compositor".into());
+    }
+    let niri = |args: &[&str]| -> Result<Vec<u8>, String> {
+        let mut command = Command::new("niri");
+        let output = crate::proton::use_host_env(&mut command).arg("msg").args(args).stdin(Stdio::null()).output().map_err(|e| format!("niri: {e}"))?;
+        if output.status.success() { Ok(output.stdout) } else { Err(format!("niri: {}", String::from_utf8_lossy(&output.stderr).trim())) }
+    };
+    let windows: Value = serde_json::from_slice(&niri(&["-j", "windows"])?).map_err(|e| e.to_string())?;
+    let window = pick_window(&windows, &crate::watcher::game_pids(game), &window_app_ids(game)).ok_or("the game has no visible window")?;
+    let file = std::env::temp_dir().join(format!("chimaera-souvenir-{}.png", uuid::Uuid::new_v4()));
+    let copied = Clipboard::save();
+    niri(&["action", "screenshot-window", "--id", &window.to_string(), "--path", &file.to_string_lossy()])?;
+    // niri writes the file after it answers, so try until the picture is whole.
+    let mut image = Err("niri did not write the screenshot".to_string());
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        image = image::open(&file).map(|i| i.to_rgba8()).map_err(|e| e.to_string());
+        if image.is_ok() {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&file);
+    if let Some(copied) = copied {
+        copied.restore();
+    }
+    image
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn grab_game_window(_game: &Value) -> Result<RgbaImage, String> {
-    Err("souvenir capture is only ported on Windows".into())
+    Err("souvenir capture is not ported to this system".into())
 }
 
 /// captureGameScreenshot for the first new unlock of `game`, then keeps the newest 50 captures.
@@ -181,6 +292,28 @@ mod tests {
             }
         }
         assert!(!is_blank(&frame));
+    }
+
+    #[test]
+    fn picks_the_clipboard_type_to_restore() {
+        assert_eq!(clipboard_type("TEXT\ntext/html\ntext/plain;charset=utf-8\n"), Some("text/plain;charset=utf-8"));
+        assert_eq!(clipboard_type("SAVE_TARGETS\nimage/png\n"), Some("image/png"));
+        assert_eq!(clipboard_type("STRING\n"), None);
+    }
+
+    #[test]
+    fn picks_the_game_window() {
+        let windows = json!([
+            { "id": 1, "pid": 10, "app_id": "steam", "is_focused": true, "layout": { "window_size": [900, 900] } },
+            { "id": 2, "pid": 10, "app_id": "steam_app_42", "is_focused": false, "layout": { "window_size": [100, 100] } },
+            { "id": 3, "pid": 77, "app_id": "native", "is_focused": false, "layout": { "window_size": [800, 600] } },
+            { "id": 4, "pid": 77, "app_id": "native", "is_focused": false, "layout": { "window_size": [80, 60] } },
+        ]);
+        let ids = window_app_ids(&json!({ "shop": "steam", "objectId": "42", "executablePath": "/g/Game.EXE" }));
+        assert_eq!(ids, ["steam_app_42", "game.exe"]);
+        assert_eq!(pick_window(&windows, &Default::default(), &ids), Some(2));
+        assert_eq!(pick_window(&windows, &[77].into(), &[]), Some(3));
+        assert_eq!(pick_window(&windows, &Default::default(), &[]), None);
     }
 
     /// Grabs a live Explorer window: `cargo test captures_a_live_window -- --ignored`.
