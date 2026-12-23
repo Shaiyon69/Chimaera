@@ -3531,6 +3531,7 @@
   },
   "store_prices": {
     "buy_on_steam": "Buy on Steam",
+    "open_on_steam": "Open on Steam",
     "free": "Free",
     "owned": "Owned",
     "not_for_sale": "Not for sale",

@@ -10,7 +10,7 @@ import {
   useWishlist,
 } from "@renderer/hooks";
 import { BookmarkFillIcon, BookmarkIcon } from "@primer/octicons-react";
-import { ShoppingCart } from "lucide-react";
+import { ExternalLink, ShoppingCart } from "lucide-react";
 import { PriceTag } from "@renderer/components/price-tag/price-tag";
 import { logger } from "@renderer/logger";
 import { Link } from "@renderer/components/link/link";
@@ -36,6 +36,7 @@ export function HeroPanel() {
   const isSteam = shop === "steam" && Boolean(objectId);
   const price = useGamePrice(isSteam ? objectId : null);
   const owned = game?.hasActiveSteamImport === true;
+  const canBuy = !owned && Boolean(price?.price);
   const wishlist = useWishlist();
   const wishlisted = isSteam && wishlist.has(shop, objectId!);
   const protonTier = toProtonTier(
@@ -93,18 +94,22 @@ export function HeroPanel() {
         )}
         <div className="hero-panel__price">
           <PriceTag entry={price} owned={owned} showSaleEnd />
-          {isSteam && !owned && price?.price && (
+          {isSteam && (
             <button
               type="button"
-              className="hero-panel__buy"
+              className={`hero-panel__buy ${canBuy ? "" : "hero-panel__buy--open"}`}
               onClick={() =>
                 window.electron.openExternal(
                   `https://store.steampowered.com/app/${objectId}/`
                 )
               }
             >
-              <ShoppingCart size={16} aria-hidden="true" />
-              {tPrices("buy_on_steam")}
+              {canBuy ? (
+                <ShoppingCart size={16} aria-hidden="true" />
+              ) : (
+                <ExternalLink size={16} aria-hidden="true" />
+              )}
+              {tPrices(canBuy ? "buy_on_steam" : "open_on_steam")}
             </button>
           )}
           {isSteam && !owned && (

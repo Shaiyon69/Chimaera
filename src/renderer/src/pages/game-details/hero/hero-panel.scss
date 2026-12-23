@@ -85,6 +85,17 @@
       background: color-mix(in srgb, #e8c77d 85%, #fff);
     }
 
+    // Nothing to buy: a plain link, so gold stays for the purchase.
+    &--open {
+      border: 1px solid globals.$border-color;
+      background: transparent;
+      color: var(--text);
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+    }
+
     &:focus-visible {
       outline: 2px solid #adc6ff;
       outline-offset: 2px;
