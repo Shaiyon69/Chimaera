@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 import "./theme-card.scss";
 import { useState } from "react";
 import { DeleteThemeModal } from "../modals/delete-theme-modal";
-import { injectCustomCss, removeCustomCss } from "@renderer/helpers";
+import { injectCustomCss, isMobile, removeCustomCss } from "@renderer/helpers";
 import { THEME_WEB_STORE_URL } from "@renderer/constants";
 import { levelDBService } from "@renderer/services/leveldb.service";
 
@@ -110,18 +110,21 @@ export const ThemeCard = ({ theme, onListUpdated }: ThemeCardProps) => {
           </div>
 
           <div className="theme-card__actions__right">
-            <Button
-              className={
-                theme.code.startsWith(THEME_WEB_STORE_URL)
-                  ? "theme-card__actions__right--external"
-                  : ""
-              }
-              onClick={() => window.electron.openEditorWindow(theme.id)}
-              title={t("edit_theme")}
-              theme="outline"
-            >
-              <PencilIcon />
-            </Button>
+            {/* The editor is a second window, which on a phone replaces the app. */}
+            {!isMobile && (
+              <Button
+                className={
+                  theme.code.startsWith(THEME_WEB_STORE_URL)
+                    ? "theme-card__actions__right--external"
+                    : ""
+                }
+                onClick={() => window.electron.openEditorWindow(theme.id)}
+                title={t("edit_theme")}
+                theme="outline"
+              >
+                <PencilIcon />
+              </Button>
+            )}
 
             <Button
               onClick={() => setDeleteThemeModalVisible(true)}

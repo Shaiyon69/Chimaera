@@ -106,3 +106,19 @@ dependencies {
 }
 
 apply(from = file("tauri.build.gradle.kts"))
+
+// Firebase config for chat push, read from the MessApp checkout like the release key above.
+// Without it the app builds, but push cannot register.
+val googleServices = keystoreDir.resolve("app/google-services.json")
+if (googleServices.exists()) {
+    val config = googleServices.readText()
+    file("google-services.json").writeText(config)
+    // Firebase knows only the release ID; the debug app borrows its entry.
+    file("src/debug").mkdirs()
+    file("src/debug/google-services.json").writeText(
+        config.replace("\"com.shaiyon.messapp\"", "\"com.shaiyon.messapp.debug\"")
+    )
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.warn("MessApp/android/app/google-services.json not found: chat push will not work")
+}

@@ -204,7 +204,17 @@ async fn session_from_cookies(cookies: String) -> Result<Session, Error> {
     Ok(session)
 }
 
+/// The phone version of `open_session` below: the same page, never on screen.
+#[cfg(target_os = "android")]
+async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, Error> {
+    crate::phone_web::HiddenPage::new(app, SESSION_LABEL, USER_AGENT).load(HOME_URL, cancel, is_gog_url).await.map_err(Error::Transport)?;
+    check(cancel)?;
+    let cookies = crate::phone_web::cookies(app, HOME_URL).await.map_err(Error::Transport)?;
+    session_from_cookies(cookie_header(&cookies)).await
+}
+
 /// Opens the GOG profile in a hidden webview, reads its cookies, and resolves the account.
+#[cfg(not(target_os = "android"))]
 async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, Error> {
     if let Some(old) = app.get_webview_window(SESSION_LABEL) {
         let _ = old.destroy();
@@ -312,6 +322,9 @@ pub fn start_login(app: &AppHandle) -> Result<(), String> {
                 session.cookies = cookies;
                 eprintln!("[gog] login completed");
                 let avatar = payload["avatars"]["menu_user_av_big2"].as_str().or(payload["avatars"]["menu_user_av_big"].as_str()).map(str::to_string);
+                #[cfg(target_os = "android")]
+                crate::phone_web::close_sign_in(&window);
+                #[cfg(not(target_os = "android"))]
                 let _ = window.destroy();
                 match save_account(&app, &session, avatar) {
                     Ok(()) => {
@@ -880,6 +893,7 @@ pub async fn disconnect(app: &AppHandle, delete_imported: bool) -> Result<(), St
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 async fn clear_webview_data(app: &AppHandle) {
     let Ok(dir) = webview_dir(app) else { return };
     if !dir.exists() {
@@ -899,6 +913,11 @@ async fn clear_webview_data(app: &AppHandle) {
         }
         Err(e) => eprintln!("[gog] failed to open the GOG webview to clear it: {e}"),
     }
+}
+
+#[cfg(target_os = "android")]
+async fn clear_webview_data(app: &AppHandle) {
+    crate::phone_web::clear_cookies(app, &[HOME_URL, "https://login.gog.com/", "https://auth.gog.com/"]).await;
 }
 
 #[cfg(test)]

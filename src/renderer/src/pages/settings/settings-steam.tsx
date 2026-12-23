@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, Modal } from "@renderer/components";
-import { useDate, useToast } from "@renderer/hooks";
+import { showToast } from "@renderer/features";
+import { isMobile } from "@renderer/helpers";
+import { useAppDispatch, useDate, useToast } from "@renderer/hooks";
 import { LinkExternalIcon, PersonIcon, SyncIcon } from "@primer/octicons-react";
 import { isSteamReconnectRequired } from "@shared";
 import { logger } from "@renderer/logger";
@@ -31,6 +33,7 @@ const STATUS_ICON_SIZE = 14;
 const AVATAR_FALLBACK_ICON_SIZE = 28;
 
 export function SettingsSteam() {
+  const dispatch = useAppDispatch();
   const { showSuccessToast, showErrorToast } = useToast();
   const { formatDateTime } = useDate();
   const { t } = useTranslation("settings");
@@ -164,7 +167,12 @@ export function SettingsSteam() {
         if (payload.ok) {
           setIntegration(payload.status);
           if (payload.origin === "manual") {
-            showSuccessToast(t("steam_sync_success"));
+            dispatch(
+              showToast({
+                title: t("steam_sync_success"),
+                type: isMobile ? "hint" : "success",
+              })
+            );
           }
           return;
         }
@@ -182,7 +190,7 @@ export function SettingsSteam() {
       unsubscribeProgress();
       unsubscribeFinished();
     };
-  }, [getSteamSyncErrorMessage, showErrorToast, showSuccessToast, t]);
+  }, [dispatch, getSteamSyncErrorMessage, showErrorToast, t]);
 
   const handleConnect = async () => {
     try {

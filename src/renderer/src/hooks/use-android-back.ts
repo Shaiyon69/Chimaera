@@ -10,7 +10,14 @@ import { backAction, EXIT_WINDOW_MS } from "./android-back-core";
 import { useAppDispatch } from "./redux";
 
 // Each of these closes on Escape.
-const OVERLAYS = "dialog[open], [role=dialog], [role=menu], .context-menu";
+const OVERLAYS =
+  "dialog[open], [role=dialog], [role=menu], .context-menu, .filter-dropdown__menu, .friends__attach";
+
+/** A native popover closes on a real Escape only. An old WebView has none, and throws on the selector. */
+const openPopover = () =>
+  "popover" in HTMLElement.prototype
+    ? document.querySelector<HTMLElement>(":popover-open")
+    : null;
 
 /** Android's Back: closes overlays, steps back to a dock page, then asks before exiting. */
 export function useAndroidBack() {
@@ -26,6 +33,11 @@ export function useAndroidBack() {
   }, [pathname]);
 
   const onBack = () => {
+    const popover = openPopover();
+    if (popover) {
+      popover.hidePopover();
+      return;
+    }
     const now = performance.now();
     const action = backAction({
       overlayOpen: document.querySelector(OVERLAYS) !== null,

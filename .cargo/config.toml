@@ -1,0 +1,8 @@
+# Here and not in src-tauri/.cargo: an Android build runs cargo from both folders.
+[env]
+# wry pastes this into the WebView class it generates for Android: GIFs and stickers from the
+# keyboard go to KeyboardImages.kt.
+WRY_RUSTWEBVIEW_CLASS_EXTENSION = """
+    override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? =
+        com.shaiyon.messapp.KeyboardImages.connect(this, super.onCreateInputConnection(outAttrs), outAttrs)
+"""

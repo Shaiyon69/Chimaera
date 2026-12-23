@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import cn from "classnames";
+import { isMobile } from "@renderer/helpers";
 import "./context-menu.scss";
 
 export interface ContextMenuItemData {
@@ -96,10 +97,13 @@ export function ContextMenu({
 
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEscape);
-    window.addEventListener("scroll", handleScroll, {
-      capture: true,
-      passive: true,
-    });
+    // On the phone this is a sheet, not tied to a place on the page that can scroll away.
+    if (!isMobile) {
+      window.addEventListener("scroll", handleScroll, {
+        capture: true,
+        passive: true,
+      });
+    }
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
@@ -158,13 +162,14 @@ export function ContextMenu({
       submenuCloseTimeout.current = null;
     }
 
-    if (forceOpenSubmenuId) return;
+    // A tap also sends mouseenter; opening here would make its click close the submenu.
+    if (isMobile || forceOpenSubmenuId) return;
 
     setActiveSubmenu(itemId);
   };
 
   const handleSubmenuMouseLeave = () => {
-    if (forceOpenSubmenuId) return;
+    if (isMobile || forceOpenSubmenuId) return;
 
     if (submenuCloseTimeout.current) {
       window.clearTimeout(submenuCloseTimeout.current);
@@ -318,5 +323,11 @@ export function ContextMenu({
     </div>
   );
 
-  return createPortal(menuContent, document.body);
+  return createPortal(
+    <>
+      {isMobile && <div className="context-menu__scrim" />}
+      {menuContent}
+    </>,
+    document.body
+  );
 }

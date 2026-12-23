@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Rust exports the matching JNI symbol (src-tauri/src/chat/peek.rs), so the name must stay.
+-keep class com.shaiyon.chimaera.push.MessageReader { native <methods>; }
+
+# Rust calls these by name (src-tauri/src/phone_web.rs).
+-keep class com.shaiyon.messapp.HiddenPages { public static <methods>; }

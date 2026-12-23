@@ -168,7 +168,8 @@ fn prepare_next(app: &AppHandle, state: &mut State) {
 }
 
 fn enqueue(app: &AppHandle, requests: Vec<Value>) {
-    if requests.is_empty() {
+    // Android has no window over the app: this one would replace the main page. The OS toast still shows.
+    if requests.is_empty() || cfg!(target_os = "android") {
         return;
     }
     let popup = app.state::<Popup>();

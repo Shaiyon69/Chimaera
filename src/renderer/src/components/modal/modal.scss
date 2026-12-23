@@ -95,3 +95,66 @@
     animation-duration: 0.01s;
   }
 }
+
+// Phone: every dialog is a bottom sheet, full width and in reach of the thumb.
+html.is-mobile {
+  .backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal {
+    width: 100%;
+    min-width: 0;
+    max-width: 640px;
+    max-height: calc(100% - var(--safe-top) - 24px);
+    border-radius: 28px 28px 0 0;
+    background: var(--bar, #1e1e1e);
+    // Android's WebView draws the lift shadow as a hard slab.
+    box-shadow: 0 0 0 1px var(--line);
+    animation: sheet-in 0.3s var(--ease);
+
+    @media (prefers-reduced-motion: reduce) {
+      animation-duration: 0.01s;
+    }
+  }
+
+  .modal--closing {
+    animation: sheet-out 0.2s var(--ease) forwards;
+  }
+
+  .modal__close-button {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin: -12px -8px -12px 0;
+    flex-shrink: 0;
+  }
+
+  .modal__content {
+    padding-bottom: calc(24px + var(--safe-bottom));
+    overscroll-behavior: contain;
+
+    // Dialog bodies set desktop minimums up to 500px.
+    > * {
+      min-width: 0;
+    }
+  }
+
+  .modal__content--no-padding {
+    padding-bottom: var(--safe-bottom);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}

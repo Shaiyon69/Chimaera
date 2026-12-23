@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "chimaera"
-version = "2.9.0"
+version = "2.9.0\"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -824,6 +824,7 @@ dependencies = [
  "flate2",
  "gtk",
  "image",
+ "jni 0.21.1",
  "keyring",
  "libloading 0.8.9",
  "lnk",
@@ -847,12 +848,15 @@ dependencies = [
  "tar",
  "tauri",
  "tauri-build",
+ "tauri-plugin-chat-push",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tauri-winrt-notification",
  "tokio",
  "unicode-normalization",
  "url",
@@ -6216,6 +6220,14 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-chat-push"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

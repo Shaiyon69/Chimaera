@@ -326,6 +326,9 @@ pub fn start_login(app: &AppHandle) -> Result<(), String> {
                     token(&[("grant_type", "authorization_code"), ("code", &code)]).await
                 }
                 .await;
+                #[cfg(target_os = "android")]
+                crate::phone_web::close_sign_in(&window);
+                #[cfg(not(target_os = "android"))]
                 let _ = window.destroy();
                 match result.map_err(|e| e.message()).and_then(|session| save_account(&app, &session)) {
                     Ok(()) => {
@@ -877,6 +880,7 @@ pub async fn disconnect(app: &AppHandle, delete_imported: bool) -> Result<(), St
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 async fn clear_webview_data(app: &AppHandle) {
     let Ok(dir) = webview_dir(app) else { return };
     if !dir.exists() {
@@ -897,6 +901,11 @@ async fn clear_webview_data(app: &AppHandle) {
         }
         Err(e) => eprintln!("[epic] failed to open the Epic webview to clear it: {e}"),
     }
+}
+
+#[cfg(target_os = "android")]
+async fn clear_webview_data(app: &AppHandle) {
+    crate::phone_web::clear_cookies(app, &[EPIC_HOME]).await;
 }
 
 #[cfg(test)]

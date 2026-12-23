@@ -25,8 +25,9 @@ class MainActivity : TauriActivity() {
   // edge-to-edge stops adjustResize from shrinking the page under it.
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    val density = resources.displayMetrics.density
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      // Read each time: the display size setting can change while the app runs.
+      val density = view.resources.displayMetrics.density
       val bars = insets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )

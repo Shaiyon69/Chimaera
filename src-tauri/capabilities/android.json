@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "android",
-  "description": "Android: a second Back press on a dock page closes the app",
+  "description": "Android: a second Back press on a dock page closes the app, and chat messages arrive as push",
   "platforms": ["android"],
   "windows": ["main"],
-  "permissions": ["core:app:allow-exit"]
+  "permissions": ["core:app:allow-exit", "chat-push:default"]
 }

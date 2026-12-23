@@ -182,3 +182,68 @@
     transform: none;
   }
 }
+
+// Phone: a bottom sheet over a scrim. !important beats the inline cursor position.
+html.is-mobile {
+  // Under dialogs (40, app.scss), over an open chat (30, friends.scss).
+  .context-menu__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 38;
+    background: rgb(var(--shade) / 0.7);
+  }
+
+  .context-menu {
+    z-index: 39;
+    inset: auto 0 0 !important;
+    max-width: 640px;
+    max-height: calc(100% - var(--safe-top) - 24px);
+    margin: 0 auto;
+    padding: 12px 8px calc(12px + var(--safe-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 28px 28px 0 0;
+    background: var(--bar, #1e1e1e);
+    box-shadow: 0 0 0 1px var(--line);
+    animation: context-sheet-in 0.3s var(--ease);
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
+
+  .context-menu__item {
+    min-height: 48px;
+    padding: 0 16px;
+    gap: 16px;
+    border-radius: 14px;
+    font-size: 16px;
+    user-select: none;
+  }
+
+  // The divider would curl along the rounded corners; the red label is enough.
+  .context-menu__item--danger:first-of-type {
+    border-top: 0;
+  }
+
+  .context-menu__item--active .context-menu__item-arrow {
+    rotate: 90deg;
+  }
+
+  // No room beside the sheet: a submenu opens inside it, under its item.
+  .context-menu__submenu {
+    position: static;
+    max-height: none;
+    margin: 0;
+    padding: 0 0 0 24px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+@keyframes context-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}

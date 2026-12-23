@@ -263,14 +263,17 @@ export const LibraryGameRow = memo(function LibraryGameRow({
         <LibraryRowAction game={game} />
       )}
 
-      <button
-        type="button"
-        className="library-row__more"
-        aria-label={t("context_menu_accessible_label")}
-        onClick={handleMenuButtonClick}
-      >
-        <EllipsisVertical size={20} aria-hidden="true" />
-      </button>
+      {/* Phones open the same menu with a long press on the row. */}
+      {!isMobile && (
+        <button
+          type="button"
+          className="library-row__more"
+          aria-label={t("context_menu_accessible_label")}
+          onClick={handleMenuButtonClick}
+        >
+          <EllipsisVertical size={20} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 });

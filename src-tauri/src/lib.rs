@@ -90,6 +90,8 @@ mod trackers;
 mod transfer;
 #[cfg(mobile)]
 mod mobile_shim;
+#[cfg(target_os = "android")]
+mod phone_web;
 #[cfg(desktop)]
 mod tray;
 mod updater;
@@ -141,6 +143,8 @@ pub fn run() {
     // arguments (a chimaera:// link from a shortcut) go to the running app.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| shortcuts::handle_second_instance(app, &args)));
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_chat_push::init()).plugin(tauri_plugin_fs::init());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -276,6 +280,11 @@ pub fn run() {
                 .initialization_script(&process_script())
                 // Tauri's file-drop handler swallows HTML5 drag events on Windows (Mods list reordering).
                 .disable_drag_drop_handler()
+                // Voice messages. Android still asks the user; WebKitGTK would refuse without this.
+                .on_permission_request(|_, kind| match kind {
+                    tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+                    _ => tauri::webview::PermissionResponse::Default,
+                })
                 .build()?
                 .on_window_event({
                     let app = app.handle().clone();

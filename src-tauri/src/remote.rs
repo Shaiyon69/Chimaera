@@ -12,6 +12,8 @@ use tauri::{AppHandle, Manager};
 
 /// The watcher needs a while to see a started game; a second tap in that time must not start another.
 const LAUNCH_COOLDOWN: Duration = Duration::from_secs(20);
+/// How long a launch may take to fail before the phone hears it started; the phone waits 15 s.
+const LAUNCH_ANSWER: Duration = Duration::from_secs(5);
 static LAST_LAUNCH: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[derive(Debug, PartialEq)]
@@ -51,6 +53,11 @@ fn claim_launch(last: &mut Option<Instant>, now: Instant) -> bool {
     true
 }
 
+/// Gives the slot back after a failed launch, so the next tap may try again.
+fn free_launch() {
+    *LAST_LAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// runRemoteCommand: null once the command has started, else an error code.
 pub async fn run(app: &AppHandle, action: &str, shop: &str, object_id: &str) -> Result<Value, String> {
     let store = app.state::<Store>();
@@ -70,22 +77,28 @@ pub async fn run(app: &AppHandle, action: &str, shop: &str, object_id: &str) -> 
         Plan::Bundled => bundled_games::play(app, object_id).map(|_| ()),
         Plan::Classics => classics_launch::open(app, shop, object_id, None, false).await,
         Plan::Launch => {
-            // Not awaited: a first Proton launch may download its runner for minutes, and the phone waits.
+            // Awaited only briefly: a first Proton launch may download its runner for minutes.
             let (app, shop, object_id) = (app.clone(), shop.to_string(), object_id.to_string());
-            tauri::async_runtime::spawn(async move {
+            let launch = tauri::async_runtime::spawn(async move {
                 let exe = game["executablePath"].as_str().unwrap_or_default();
-                if let Err(error) = launch::open_game(&app, &shop, &object_id, exe, game["launchOptions"].as_str()).await {
+                let started = launch::open_game(&app, &shop, &object_id, exe, game["launchOptions"].as_str()).await.map(|_| ());
+                if let Err(error) = &started {
                     eprintln!("[remote] launch failed: {error}");
+                    free_launch();
                 }
+                started
             });
-            Ok(())
+            match tokio::time::timeout(LAUNCH_ANSWER, launch).await {
+                Ok(done) => done.map_err(|e| e.to_string()).and_then(|started| started),
+                Err(_) => Ok(()),
+            }
         }
     };
     Ok(match started {
         Ok(()) => Value::Null,
         Err(error) => {
             eprintln!("[remote] {action} failed: {error}");
-            *LAST_LAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            free_launch();
             "failed".into()
         }
     })
