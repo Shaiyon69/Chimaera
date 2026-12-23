@@ -1429,7 +1429,7 @@
     "profile_data_playtime": "Playtime",
     "profile_data_total": "{{hours}} hours played across {{played}} of {{games}} games.",
     "profile_data_data": "Your data",
-    "profile_data_data_hint": "Your library, playtime, sessions and achievements are stored on this PC (chimaera.sqlite in the app data folder). Chimaera has no account: Hydra is only used, anonymously, for the catalogue and downloads.",
+    "profile_data_data_hint": "Your library, playtime, sessions and achievements are stored on this PC (chimaera.db in the app data folder). Your chat account is separate. Hydra is only used, anonymously, for the catalogue and downloads.",
     "profile_data_import": "Import a Hydra backup…",
     "profile_data_importing": "Importing…",
     "profile_data_imported": "Imported {{games}} games and {{unlocks}} achievements.",
