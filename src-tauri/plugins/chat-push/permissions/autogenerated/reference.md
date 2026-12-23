@@ -9,6 +9,7 @@ Register this device for FCM push, create the messages channel, show chat messag
 - `allow-take-launch-action`
 - `allow-show-message`
 - `allow-forget-chats`
+- `allow-set-muted`
 - `allow-permission-state`
 - `allow-request-permission`
 - `allow-register-listener`
@@ -200,6 +201,32 @@ Enables the request_permission command without any pre-configured scope.
 <td>
 
 Denies the request_permission command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`chat-push:allow-set-muted`
+
+</td>
+<td>
+
+Enables the set_muted command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`chat-push:deny-set-muted`
+
+</td>
+<td>
+
+Denies the set_muted command without any pre-configured scope.
 
 </td>
 </tr>

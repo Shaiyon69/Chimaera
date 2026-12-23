@@ -340,6 +340,18 @@
           "markdownDescription": "Denies the request_permission command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_muted command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-muted",
+          "markdownDescription": "Enables the set_muted command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_muted command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-muted",
+          "markdownDescription": "Denies the set_muted command without any pre-configured scope."
+        },
+        {
           "description": "Enables the show_message command without any pre-configured scope.",
           "type": "string",
           "const": "allow-show-message",
@@ -364,10 +376,10 @@
           "markdownDescription": "Denies the take_launch_action command without any pre-configured scope."
         },
         {
-          "description": "Register this device for FCM push, create the messages channel, show chat messages and read a tapped notification.\n#### This default permission set includes:\n\n- `allow-register`\n- `allow-create-channel`\n- `allow-take-launch-action`\n- `allow-show-message`\n- `allow-forget-chats`\n- `allow-permission-state`\n- `allow-request-permission`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Register this device for FCM push, create the messages channel, show chat messages and read a tapped notification.\n#### This default permission set includes:\n\n- `allow-register`\n- `allow-create-channel`\n- `allow-take-launch-action`\n- `allow-show-message`\n- `allow-forget-chats`\n- `allow-set-muted`\n- `allow-permission-state`\n- `allow-request-permission`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Register this device for FCM push, create the messages channel, show chat messages and read a tapped notification.\n#### This default permission set includes:\n\n- `allow-register`\n- `allow-create-channel`\n- `allow-take-launch-action`\n- `allow-show-message`\n- `allow-forget-chats`\n- `allow-permission-state`\n- `allow-request-permission`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Register this device for FCM push, create the messages channel, show chat messages and read a tapped notification.\n#### This default permission set includes:\n\n- `allow-register`\n- `allow-create-channel`\n- `allow-take-launch-action`\n- `allow-show-message`\n- `allow-forget-chats`\n- `allow-set-muted`\n- `allow-permission-state`\n- `allow-request-permission`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

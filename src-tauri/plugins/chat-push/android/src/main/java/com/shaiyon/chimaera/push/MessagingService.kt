@@ -16,6 +16,8 @@ class MessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     val data = message.data
     if (message.notification != null || data["type"] != "dm_message" || PushPlugin.visible) return
+    // shortcut: a mention in a muted group is silent here, until the reader reports mentions.
+    if (ChatNotification.isMuted(this, data)) return
     val opened = MessageReader.open(this, data)
     val text = getString(
       when (opened?.kind) {

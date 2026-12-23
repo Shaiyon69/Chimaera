@@ -24,6 +24,9 @@ import javax.net.ssl.HttpsURLConnection
 /** One id for every chat notification; the room is the tag. */
 const val CHAT_NOTIFICATION = 1
 private const val EXPIRES_AT = "expires_at"
+private const val MUTED = "muted"
+/** Stands for all chats: Do Not Disturb (messapp/push.ts). */
+private const val EVERY_CHAT = "*"
 private const val PICTURE_SIZE = 192
 private const val PICTURE_MAX_BYTES = 6 * 1024 * 1024
 
@@ -87,6 +90,20 @@ internal object ChatNotification {
   fun forgetAll(context: Context) {
     clear(context)
     ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+    setMuted(context, emptySet())
+  }
+
+  private fun settings(context: Context) = context.getSharedPreferences("chat_push", Context.MODE_PRIVATE)
+
+  fun setMuted(context: Context, chats: Set<String>) {
+    settings(context).edit().putStringSet(MUTED, chats).apply()
+  }
+
+  /** A group is muted by its room, a DM by its sender: the ids of messapp/muted-chats.ts. */
+  fun isMuted(context: Context, data: Map<String, String>): Boolean {
+    val chat = if (data["is_group"] == "true") data["dm_room_id"] else data["sender_id"]
+    val muted = settings(context).getStringSet(MUTED, null).orEmpty()
+    return EVERY_CHAT in muted || chat in muted
   }
 
   fun clear(context: Context) {

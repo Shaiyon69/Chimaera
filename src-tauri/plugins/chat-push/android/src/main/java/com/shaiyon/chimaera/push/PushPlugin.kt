@@ -40,6 +40,11 @@ class MessageArgs {
   lateinit var data: Map<String, String>
 }
 
+@InvokeArg
+class MutedArgs {
+  lateinit var chats: List<String>
+}
+
 /**
  * FCM for the Friends chat: hands JS the device token, creates the "messages" channel and
  * passes on the data of a tapped notification (messapp/push.ts routes it).
@@ -177,6 +182,13 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject("Notification failed: ${e.javaClass.simpleName}")
       }
     }
+  }
+
+  /** The chats that stay quiet while the app is closed; the inbox handles the open app. */
+  @Command
+  fun setMuted(invoke: Invoke) {
+    ChatNotification.setMuted(activity.applicationContext, invoke.parseArgs(MutedArgs::class.java).chats.toSet())
+    invoke.resolve()
   }
 
   @Command
