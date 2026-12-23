@@ -597,7 +597,8 @@ export function ModsPanel({
           </span>
           <span className="mods-panel__meta">
             {mod.owner && <span>{t("by", { owner: mod.owner })}</span>}
-            <span>v{mod.version}</span>
+            {/* Mods found in the game folder have no known version. */}
+            {!mod.id.startsWith("local-") && <span>v{mod.version}</span>}
             {mod.hasUpdate && (
               <span className="mods-panel__update">
                 {" "}
@@ -741,9 +742,11 @@ export function ModsPanel({
             </h3>
             <span className="mods-panel__meta">
               {head.owner && <span>{t("by", { owner: head.owner })}</span>}
-              <span>
-                v{details?.installedVersion ?? own?.version ?? head.version}
-              </span>
+              {!head.fullName.startsWith("local-") && (
+                <span>
+                  v{details?.installedVersion ?? own?.version ?? head.version}
+                </span>
+              )}
             </span>
           </div>
           <button

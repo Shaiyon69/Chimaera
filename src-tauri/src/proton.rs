@@ -193,6 +193,22 @@ pub fn use_host_env(command: &mut std::process::Command) -> &mut std::process::C
     command
 }
 
+/// Opens a URL in the user's app for it. An app this starts keeps the environment it gets, so on
+/// Linux it must not be the AppImage's: Steam would run itself and its games on our libraries.
+pub fn open_url(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if cfg!(target_os = "linux") {
+        let mut command = std::process::Command::new("xdg-open");
+        use_host_env(&mut command).arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        if let Ok(mut child) = command.spawn() {
+            // Reaped on its own thread, so it never stays defunct.
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// getWinePrefixWindowsUserProfilePath: `USERPROFILE` from user.reg's Volatile Environment, as `C:/users/<name>`.
 pub fn windows_user_profile(user_reg: &str) -> Option<String> {
     let mut in_section = false;

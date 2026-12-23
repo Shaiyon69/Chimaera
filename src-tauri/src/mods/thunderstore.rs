@@ -30,7 +30,7 @@ pub struct Rule {
     pub default: bool,
 }
 
-/// A game Thunderstore can mod, matched by Steam app ID.
+/// A game Thunderstore can mod, matched by Steam app ID or, for other shops, by title.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Game {
     pub community: String,
@@ -47,42 +47,59 @@ impl Game {
     }
 }
 
-/// The schema game for this Steam app. Phase 1 only handles BepInEx games.
+/// One playable r2modman entry of the schema, with the community it belongs to.
+type SchemaGame<'a> = (&'a str, &'a Value);
+
+/// Phase 1 only handles BepInEx games, and dedicated servers are not games.
+fn playable(schema: &Value) -> impl Iterator<Item = SchemaGame<'_>> {
+    let games = schema["games"].as_object().into_iter().flatten();
+    games
+        .flat_map(|(label, game)| game["r2modman"].as_array().into_iter().flatten().map(move |r2| (label.as_str(), r2)))
+        .filter(|(_, r2)| r2["packageLoader"] == "bepinex" && r2["gameInstanceType"] != "server")
+}
+
+/// The schema game for this Steam app.
 pub fn find_game(schema: &Value, steam_id: &str) -> Option<Game> {
-    let games = schema["games"].as_object()?;
-    let loaders: Vec<(String, String)> = schema["modloaderPackages"]
+    let found = playable(schema).find(|(_, r2)| r2["distributions"].as_array().into_iter().flatten().any(|d| d["platform"] == "steam" && d["identifier"] == steam_id))?;
+    to_game(schema, found)
+}
+
+/// Normalized game name to schema game, for copies from other shops, which have no Steam app ID.
+pub fn title_index(schema: &Value) -> HashMap<String, SchemaGame<'_>> {
+    playable(schema).filter_map(|g| Some((super::nexus::normalize(g.1["meta"]["displayName"].as_str()?), g))).collect()
+}
+
+/// `find_game` for a copy without a Steam app ID, by title.
+pub fn find_by_title(schema: &Value, index: &HashMap<String, SchemaGame<'_>>, title: &str) -> Option<Game> {
+    to_game(schema, super::nexus::match_indexed(index, title)?)
+}
+
+fn to_game(schema: &Value, (label, r2): SchemaGame<'_>) -> Option<Game> {
+    let loaders = schema["modloaderPackages"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|l| l["loader"] == "bepinex")
         .filter_map(|l| Some((l["packageId"].as_str()?.to_string(), l["rootFolder"].as_str()?.to_string())))
         .collect();
-    games.iter().find_map(|(label, game)| {
-        let r2 = game["r2modman"].as_array()?.iter().find(|r| {
-            r["distributions"].as_array().into_iter().flatten().any(|d| d["platform"] == "steam" && d["identifier"] == steam_id)
-        })?;
-        if r2["packageLoader"] != "bepinex" || r2["gameInstanceType"] == "server" {
-            return None;
-        }
-        let rules = r2["installRules"]
-            .as_array()?
-            .iter()
-            .filter_map(|r| {
-                Some(Rule {
-                    route: r["route"].as_str()?.to_string(),
-                    extensions: r["defaultFileExtensions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect(),
-                    subdir: r["trackingMethod"] == "subdir",
-                    default: r["isDefaultLocation"].as_bool().unwrap_or(false),
-                })
+    let rules = r2["installRules"]
+        .as_array()?
+        .iter()
+        .filter_map(|r| {
+            Some(Rule {
+                route: r["route"].as_str()?.to_string(),
+                extensions: r["defaultFileExtensions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect(),
+                subdir: r["trackingMethod"] == "subdir",
+                default: r["isDefaultLocation"].as_bool().unwrap_or(false),
             })
-            .collect();
-        Some(Game {
-            community: label.clone(),
-            name: r2["meta"]["displayName"].as_str().or(game["meta"]["displayName"].as_str()).unwrap_or(label).to_string(),
-            package_index: r2["packageIndex"].as_str()?.to_string(),
-            rules,
-            loaders: loaders.clone(),
         })
+        .collect();
+    Some(Game {
+        community: label.to_string(),
+        name: r2["meta"]["displayName"].as_str().or(schema["games"][label]["meta"]["displayName"].as_str()).unwrap_or(label).to_string(),
+        package_index: r2["packageIndex"].as_str()?.to_string(),
+        rules,
+        loaders,
     })
 }
 
@@ -483,8 +500,8 @@ mod tests {
                         {"route": "BepInEx/config", "defaultFileExtensions": [], "trackingMethod": "none", "isDefaultLocation": false}
                     ]
                 }]},
-                "valheim-server": {"r2modman": [{"distributions": [{"platform": "steam", "identifier": "896660"}], "packageLoader": "bepinex", "gameInstanceType": "server", "packageIndex": "x", "installRules": []}]},
-                "melon": {"r2modman": [{"distributions": [{"platform": "steam", "identifier": "1"}], "packageLoader": "melonloader", "packageIndex": "x", "installRules": []}]}
+                "valheim-server": {"r2modman": [{"meta": {"displayName": "Valheim Dedicated Server"}, "distributions": [{"platform": "steam", "identifier": "896660"}], "packageLoader": "bepinex", "gameInstanceType": "server", "packageIndex": "x", "installRules": []}]},
+                "melon": {"r2modman": [{"meta": {"displayName": "Melon"}, "distributions": [{"platform": "steam", "identifier": "1"}], "packageLoader": "melonloader", "packageIndex": "x", "installRules": []}]}
             },
             "modloaderPackages": [{"packageId": "denikson-BepInExPack_Valheim", "rootFolder": "BepInExPack_Valheim", "loader": "bepinex"}, {"packageId": "LavaGang-MelonLoader", "rootFolder": "", "loader": "melonloader"}]
         })
@@ -501,6 +518,18 @@ mod tests {
         assert!(find_game(&schema(), "896660").is_none(), "dedicated servers are not games");
         assert!(find_game(&schema(), "1").is_none(), "other loaders wait for a later phase");
         assert!(find_game(&schema(), "2").is_none());
+    }
+
+    #[test]
+    fn finds_copies_from_other_shops_by_title() {
+        let schema = schema();
+        let index = title_index(&schema);
+        let find = |title: &str| find_by_title(&schema, &index, title);
+        assert_eq!(find("VALHEIM™"), find_game(&schema, "892970"));
+        assert!(find("Valheim: Deluxe Edition").is_some());
+        for other in ["Valheim Dedicated Server", "Melon", "Valheim 2", ""] {
+            assert!(find(other).is_none(), "{other}");
+        }
     }
 
     fn pkg(id: &str, version: &str, deps: &[&str], downloads: u64, description: &str) -> Value {

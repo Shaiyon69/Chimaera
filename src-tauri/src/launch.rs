@@ -155,6 +155,59 @@ fn steam_run_url(shop: &str, object_id: &str) -> Option<String> {
     (shop == "steam" && !object_id.is_empty() && object_id.bytes().all(|b| b.is_ascii_digit())).then(|| format!("steam://rungameid/{object_id}"))
 }
 
+const STEAM_START_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+// Not both names everywhere: under Proton every game has a `steam.exe` helper.
+const STEAM_EXE: &str = if cfg!(windows) { "steam.exe" } else if cfg!(target_os = "macos") { "steam_osx" } else { "steam" };
+
+fn steam_running() -> bool {
+    let mut system = sysinfo::System::new();
+    crate::watcher::running_exes(&mut system).iter().any(|exe| matches!(exe.rsplit(['/', '\\']).next(), Some(STEAM_EXE)))
+}
+
+/// True once Steam logged its first painted window after `from`, the log's length before the start.
+/// Steam rotates the log now and then, so a shorter file is read whole.
+fn steam_window_painted(log: &[u8], from: usize) -> bool {
+    const PAINTED: &[u8] = b"STARTUP main window painted";
+    log.get(from..).unwrap_or(log).windows(PAINTED.len()).any(|w| w == PAINTED)
+}
+
+/// Steam asks some games' "which version?" question in its window. Asked while Steam still starts,
+/// the question can get lost: the launch then hangs and later ones are ignored. So a closed Steam is
+/// started first, and gets the game once its window is up.
+pub(crate) fn start_steam_first(open: impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+    // A second Play during the wait must not reach Steam early.
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if steam_running() {
+        return Ok(());
+    }
+    let Some(log) = crate::steam_shortcuts::steam_path().map(|s| s.join("logs/console_log.txt")) else { return Ok(()) };
+    let from = std::fs::metadata(&log).map_or(0, |m| m.len() as usize);
+    open("steam://open/main")?;
+    let started = std::time::Instant::now();
+    // shortcut: a Steam that needs longer (a big client update) gets the game anyway, as before.
+    while started.elapsed() < STEAM_START_WAIT {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if std::fs::read(&log).is_ok_and(|text| steam_window_painted(&text, from)) {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            break;
+        }
+    }
+    Ok(())
+}
+
+async fn open_in_steam(app: &AppHandle, url: String) -> Result<(), String> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let open = |url: &str| crate::proton::open_url(&app, url);
+        start_steam_first(open)?;
+        open(&url)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Runs the resolved command under Wine, keeping its env and arguments.
 fn wine_command(launch: LaunchCommand) -> LaunchCommand {
     LaunchCommand { command: "wine".into(), args: std::iter::once(launch.command).chain(launch.args).collect(), env: launch.env }
@@ -200,9 +253,10 @@ pub(crate) fn spawn_detached(launch: &LaunchCommand, cwd: &Path) -> std::io::Res
 }
 
 /// `launchExternal`: a launcher URI, or a launcher client exe with its arguments.
-fn launch_external(app: &AppHandle, launch: &Value) -> Result<(), String> {
+async fn launch_external(app: &AppHandle, launch: &Value) -> Result<(), String> {
     match launch["kind"].as_str() {
-        Some("uri") => app.opener().open_url(launch["uri"].as_str().unwrap_or_default(), None::<&str>).map_err(|e| e.to_string()),
+        Some("uri") if launch["uri"].as_str().is_some_and(|u| u.starts_with("steam://")) => open_in_steam(app, launch["uri"].as_str().unwrap_or_default().to_string()).await,
+        Some("uri") => crate::proton::open_url(app, launch["uri"].as_str().unwrap_or_default()),
         Some("exe") => {
             let command = launch["path"].as_str().unwrap_or_default().to_string();
             let args = launch["args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
@@ -234,7 +288,7 @@ pub async fn open_game(app: &AppHandle, shop: &str, object_id: &str, executable_
     let parsed = parse_executable_path(executable_path);
     // Imported launcher games start through their own launcher; the watcher still tracks playtime.
     if let Some(launch) = store.get("games", &key)?.get("externalLaunch").filter(|l| l.is_object()) {
-        match launch_external(app, launch) {
+        match launch_external(app, launch).await {
             Ok(()) => return Ok(Value::Null),
             Err(error) => eprintln!("[launch] external launch failed for {key}, falling back to the executable: {error}"),
         }
@@ -257,11 +311,12 @@ pub async fn open_game(app: &AppHandle, shop: &str, object_id: &str, executable_
     let mut launch = resolve_launch_command(&parsed, launch_options);
     // On Windows `-modded` turns the shell open below into a direct spawn; Cyberpunk needs no elevation.
     crate::mods::cyberpunk::add_launch_needs(&mut launch, Path::new(&parsed));
+    crate::mods::deploy::add_launch_needs(&mut launch, Path::new(&parsed));
     let cwd = Path::new(&parsed).parent().unwrap_or(Path::new("."));
     // Native Steam builds need Steam's runtime too. A mod loader's .sh or the user's own launch options still run directly.
     if !cfg!(windows) && !is_windows_binary(&parsed) && !parsed.to_lowercase().ends_with(".sh") && launch.args.is_empty() && launch.env.is_empty() && crate::proton::is_steam_install(&parsed) {
         if let Some(url) = steam_run_url(shop, object_id) {
-            return app.opener().open_url(url, None::<&str>).map(|_| Value::Null).map_err(|e| e.to_string());
+            return open_in_steam(app, url).await.map(|_| Value::Null);
         }
     }
     if !cfg!(windows) && is_windows_binary(&parsed) {
@@ -279,7 +334,7 @@ pub async fn open_game(app: &AppHandle, shop: &str, object_id: &str, executable_
             tauri::async_runtime::spawn(crate::umu_updater::check_for_updates(data_dir));
         }
         let result = match steam_url {
-            Some(url) => app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
+            Some(url) => open_in_steam(app, url).await,
             None if umu.is_some() => match proton_launch(app, &store, &key, umu.as_deref().unwrap_or_default(), steam_run_url(shop, object_id).map(|_| object_id), &parsed, launch.clone(), cwd).await {
                 Ok(()) => Ok(()),
                 Err(umu_error) => wine_fallback(app, &store, &key, launch, cwd, umu_error),
@@ -479,6 +534,16 @@ mod tests {
         assert_eq!(steam_run_url("custom", "105600"), None);
         let wine = wine_command(LaunchCommand { command: "/g/a.exe".into(), args: vec!["-x".into()], env: vec![("A".into(), "1".into())] });
         assert_eq!((wine.command.as_str(), wine.args), ("wine", vec!["/g/a.exe".to_string(), "-x".to_string()]));
+    }
+
+    #[test]
+    fn waits_for_the_window_of_this_steam_start() {
+        let old = b"[..] STARTUP main window painted at +5277ms after launch\n";
+        assert!(!steam_window_painted(old, old.len()));
+        assert!(steam_window_painted(&[&old[..], b"Console Log Start\n", &old[..]].concat(), old.len()));
+        // Rotated: the new file is shorter than the old one was.
+        assert!(steam_window_painted(old, 9000));
+        assert!(!steam_window_painted(b"Console Log Start\n", 9000));
     }
 
     #[test]

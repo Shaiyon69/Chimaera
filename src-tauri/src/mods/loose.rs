@@ -65,9 +65,28 @@ fn find_root(top: &Path, is_root: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     None
 }
 
+fn has_bepinex_folder(dir: &Path) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.file_name().eq_ignore_ascii_case("BepInEx") && e.file_type().is_ok_and(|t| t.is_dir()))
+}
+
+/// BepInEx's own folder names in their real letter case: on Linux `bepinex/Plugins` would become a
+/// second folder beside the loader's `BepInEx/plugins`.
+fn bepinex_case(rel: &Path) -> PathBuf {
+    let mut parts: Vec<_> = rel.iter().map(|p| p.to_owned()).collect();
+    if parts.len() > 1 && parts[0].eq_ignore_ascii_case("BepInEx") {
+        parts[0] = "BepInEx".into();
+        if parts.len() > 2 {
+            if let Some(name) = ["plugins", "patchers", "config", "core"].iter().find(|n| parts[1].eq_ignore_ascii_case(n)) {
+                parts[1] = name.into();
+            }
+        }
+    }
+    parts.iter().collect()
+}
+
 /// Where each extracted file goes in the game folder: `(file in extracted, game-relative path)`.
-/// Errors name what the user must do when no rule fits.
-pub fn plan(domain: &str, extracted: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+/// `bepinex`: the game folder has the BepInEx loader. Errors name what the user must do when no rule fits.
+pub fn plan(domain: &str, extracted: &Path, bepinex: bool) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let all = files(extracted);
     if all.is_empty() {
         return Err("The download has no files".into());
@@ -101,7 +120,17 @@ pub fn plan(domain: &str, extracted: &Path) -> Result<Vec<(PathBuf, PathBuf)>, S
                     .collect());
             }
         }
-        _ => {}
+        _ => {
+            if let Some(root) = find_root(extracted, has_bepinex_folder).filter(|_| !fomod) {
+                return Ok(under(&root, Path::new("")).into_iter().map(|(from, rel)| (from, bepinex_case(&rel))).collect());
+            }
+            // Plugins packed without the BepInEx folder. The loader's own files belong next to the game exe.
+            let named = |name: &str| all.iter().any(|f| f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)));
+            let loader = named("winhttp.dll") || named("doorstop_config.ini");
+            if bepinex && !fomod && !loader && all.iter().any(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll"))) {
+                return Ok(under(extracted, Path::new("BepInEx/plugins")));
+            }
+        }
     }
     if fomod {
         return Err("This mod uses a FOMOD installer, which Chimaera does not support yet".into());
@@ -149,8 +178,51 @@ pub fn has_foreign_mods(domain: &str, game_dir: &Path) -> bool {
             .any(|d| !files(&game_dir.join(d)).is_empty()),
         // SMAPI ships ConsoleCommands and SaveBackup itself.
         "stardewvalley" => child_names(&game_dir.join("Mods")).iter().any(|n| n != "consolecommands" && n != "savebackup"),
-        _ => false,
+        _ => BEPINEX_MOD_DIRS.iter().any(|d| !files(&game_dir.join(d)).is_empty()),
     }
+}
+
+const BEPINEX_MOD_DIRS: [&str; 2] = ["BepInEx/plugins", "BepInEx/patchers"];
+
+/// BepInEx mods in the game folder that this profile does not own: name -> game-relative files.
+/// A mod is a folder, or a loose dll with its same-named files. Empty while Vortex manages the
+/// folder (it would put back or remove the same files), and when the profile's own mods are off.
+pub fn unlisted_bepinex_mods(profile: &Path, game_dir: &Path, mods: &[Entry]) -> BTreeMap<String, Vec<String>> {
+    let manifest = read_manifest(profile);
+    let owned: Vec<&String> = manifest["files"].as_object().into_iter().flat_map(|f| f.keys()).collect();
+    if owned.is_empty() && !mods.is_empty() {
+        return BTreeMap::new();
+    }
+    // `BepInEx/plugins/<folder or file>`; lowercase, as Windows ignores case.
+    let top = |rel: &str| rel.split('/').take(3).collect::<Vec<_>>().join("/").to_lowercase();
+    let owned: std::collections::HashSet<String> = owned.into_iter().map(|rel| top(rel)).collect();
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for dir in BEPINEX_MOD_DIRS {
+        for file in files(&game_dir.join(dir)) {
+            let Some(first) = file.iter().next().and_then(|n| n.to_str()) else { continue };
+            if first.to_lowercase().starts_with("vortex.deployment") {
+                return BTreeMap::new();
+            }
+            let Some(rel) = file.to_str().map(|f| format!("{dir}/{}", f.replace('\\', "/"))) else { continue };
+            if owned.contains(&top(&rel)) {
+                continue;
+            }
+            let loose = file.components().count() == 1;
+            let name = if loose { file.file_stem().and_then(|n| n.to_str()).unwrap_or(first) } else { first };
+            found.entry(name.to_string()).or_default().push(rel);
+        }
+    }
+    found.retain(|_, files| files.iter().any(|f| f.to_lowercase().ends_with(".dll")));
+    found
+}
+
+/// Adds files already in the game folder to what this profile owns. The game folder is not touched.
+pub fn adopt_more(profile: &Path, placed: &[(String, String)]) -> Result<(), String> {
+    let mut manifest = read_manifest(profile);
+    for (rel, id) in placed {
+        manifest["files"][rel] = Value::String(id.clone());
+    }
+    fs::write(profile.join(MANIFEST), manifest.to_string()).map_err(|e| e.to_string())
 }
 
 pub fn read_conflicts(profile: &Path) -> Conflicts {
@@ -354,12 +426,12 @@ mod tests {
         let wrapped = tmp("cp-wrapped");
         put(&wrapped, "TweakXL-1.12/red4ext/plugins/TweakXL/TweakXL.dll", "x");
         put(&wrapped, "TweakXL-1.12/r6/scripts/TweakXL/a.reds", "x");
-        assert_eq!(rels(&plan("cyberpunk2077", &wrapped).unwrap()), ["r6/scripts/TweakXL/a.reds", "red4ext/plugins/TweakXL/TweakXL.dll"]);
+        assert_eq!(rels(&plan("cyberpunk2077", &wrapped, false).unwrap()), ["r6/scripts/TweakXL/a.reds", "red4ext/plugins/TweakXL/TweakXL.dll"]);
 
         let loose = tmp("cp-loose");
         put(&loose, "MyMod.archive", "x");
         put(&loose, "readme.txt", "x");
-        assert_eq!(rels(&plan("cyberpunk2077", &loose).unwrap()), ["archive/pc/mod/MyMod.archive"]);
+        assert_eq!(rels(&plan("cyberpunk2077", &loose, false).unwrap()), ["archive/pc/mod/MyMod.archive"]);
 
         let sdv = tmp("sdv");
         put(&sdv, "Pack/[CP] Thing/manifest.json", "{}");
@@ -367,22 +439,84 @@ mod tests {
         put(&sdv, "Pack/LookupAnything/manifest.json", "{}");
         put(&sdv, "Pack/LookupAnything/i18n/default.json", "{}");
         assert_eq!(
-            rels(&plan("stardewvalley", &sdv).unwrap()),
+            rels(&plan("stardewvalley", &sdv, false).unwrap()),
             ["Mods/LookupAnything/i18n/default.json", "Mods/LookupAnything/manifest.json", "Mods/[CP] Thing/content.json", "Mods/[CP] Thing/manifest.json"]
         );
 
         let generic = tmp("generic");
         put(&generic, "Wrapper/data/a.pak", "x");
-        assert_eq!(rels(&plan("somegame", &generic).unwrap()), ["data/a.pak"]);
+        assert_eq!(rels(&plan("somegame", &generic, false).unwrap()), ["data/a.pak"]);
 
         let fomod = tmp("fomod");
         put(&fomod, "fomod/ModuleConfig.xml", "x");
         put(&fomod, "Options/a.esp", "x");
-        assert!(plan("somegame", &fomod).unwrap_err().contains("FOMOD"));
+        assert!(plan("somegame", &fomod, false).unwrap_err().contains("FOMOD"));
+
+        // A bare dll is a plugin only where BepInEx loads it.
+        let dll = tmp("bare");
+        put(&dll, "Mod.dll", "x");
+        assert_eq!(rels(&plan("somegame", &dll, false).unwrap()), ["Mod.dll"]);
+        assert_eq!(rels(&plan("somegame", &dll, true).unwrap()), ["BepInEx/plugins/Mod.dll"]);
 
         for d in [wrapped, loose, sdv, generic, fomod] {
             let _ = fs::remove_dir_all(d);
         }
+    }
+
+    #[test]
+    fn plans_moon_sweepers_bepinex_layouts() {
+        let cases: [(&str, &[&str], &[&str]); 7] = [
+            ("bepinex-only", &["BepInEx/plugins/Mod.dll"], &["BepInEx/plugins/Mod.dll"]),
+            ("bepinex-readme", &["BepInEx/plugins/Mod.dll", "README.md"], &["BepInEx/plugins/Mod.dll", "README.md"]),
+            ("bare-dll", &["Mod.dll"], &["BepInEx/plugins/Mod.dll"]),
+            ("folder-dll", &["LandmarkRadar/LandmarkRadar.dll", "LandmarkRadar/icons/a.png"], &["BepInEx/plugins/LandmarkRadar/LandmarkRadar.dll", "BepInEx/plugins/LandmarkRadar/icons/a.png"]),
+            (
+                "loader",
+                &["BepInEx/core/BepInEx.Core.dll", "doorstop_config.ini", "dotnet/coreclr.dll", "winhttp.dll"],
+                &["BepInEx/core/BepInEx.Core.dll", "doorstop_config.ini", "dotnet/coreclr.dll", "winhttp.dll"],
+            ),
+            ("loader-without-folder", &["doorstop_config.ini", "winhttp.dll"], &["doorstop_config.ini", "winhttp.dll"]),
+            ("wrapped-other-case", &["Mod-1.0/bepinex/Plugins/Mod.dll"], &["BepInEx/plugins/Mod.dll"]),
+        ];
+        for (name, archive, expected) in cases {
+            let dir = tmp(name);
+            for file in archive {
+                put(&dir, file, "x");
+            }
+            assert_eq!(rels(&plan("moonsweepers", &dir, true).unwrap()), expected, "{name}");
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn lists_hand_placed_bepinex_mods_once() {
+        let root = tmp("unlisted");
+        let (profile, game) = (root.join("profile"), root.join("game"));
+        fs::create_dir_all(&profile).unwrap();
+        for file in ["plugins/Foo.dll", "plugins/Foo.xml", "plugins/notes.txt", "plugins/Radar/Radar.dll", "plugins/Radar/a.png", "patchers/Radar/Pre.dll"] {
+            put(&game, &format!("BepInEx/{file}"), "x");
+        }
+        let found = unlisted_bepinex_mods(&profile, &game, &[]);
+        assert_eq!(found.keys().collect::<Vec<_>>(), ["Foo", "Radar"]);
+        assert_eq!(found["Foo"], ["BepInEx/plugins/Foo.dll", "BepInEx/plugins/Foo.xml"]);
+        assert_eq!(found["Radar"].len(), 3);
+
+        let mods = [Entry { id: "local-foo".into(), version: "0".into(), enabled: true }];
+        // Listed but turned off as a whole: nothing is taken over.
+        assert!(unlisted_bepinex_mods(&profile, &game, &mods).is_empty());
+        adopt_more(&profile, &found["Foo"].iter().map(|f| (f.clone(), "local-foo".to_string())).collect::<Vec<_>>()).unwrap();
+        assert_eq!(unlisted_bepinex_mods(&profile, &game, &mods).keys().collect::<Vec<_>>(), ["Radar"]);
+        adopt_more(&profile, &found["Radar"].iter().map(|f| (f.clone(), "local-radar".to_string())).collect::<Vec<_>>()).unwrap();
+        assert!(is_deployed(&profile) && missing_files(&profile, &game).is_empty());
+        // A file a listed mod writes into its own folder is not a new mod.
+        put(&game, "BepInEx/plugins/Radar/extra.dll", "x");
+        assert!(unlisted_bepinex_mods(&profile, &game, &mods).is_empty());
+
+        put(&game, "BepInEx/plugins/New.dll", "x");
+        assert_eq!(unlisted_bepinex_mods(&profile, &game, &mods).len(), 1);
+        put(&game, "BepInEx/plugins/vortex.deployment.json", "{}");
+        assert!(unlisted_bepinex_mods(&profile, &game, &mods).is_empty());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -397,6 +531,10 @@ mod tests {
         assert!(!has_foreign_mods("stardewvalley", &game));
         put(&game, "Mods/LookupAnything/manifest.json", "{}");
         assert!(has_foreign_mods("stardewvalley", &game));
+        put(&game, "BepInEx/core/BepInEx.Core.dll", "x");
+        assert!(!has_foreign_mods("moonsweepers", &game));
+        put(&game, "BepInEx/plugins/Mod.dll", "x");
+        assert!(has_foreign_mods("moonsweepers", &game));
         let _ = fs::remove_dir_all(game);
     }
 

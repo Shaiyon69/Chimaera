@@ -357,7 +357,7 @@ pub fn name_index(games: &[Value]) -> HashMap<String, &Value> {
 }
 
 /// `match_game` against a prebuilt `name_index`.
-pub fn match_indexed<'a>(index: &HashMap<String, &'a Value>, title: &str) -> Option<&'a Value> {
+pub fn match_indexed<T: Copy>(index: &HashMap<String, T>, title: &str) -> Option<T> {
     let by_name = |n: &str| index.get(n).copied();
     let candidates = [Some(title), without_edition(title), title.split_once(':').map(|(_, sub)| sub)];
     candidates.into_iter().flatten().map(normalize).filter(|n| !n.is_empty()).find_map(|n| {
@@ -544,6 +544,11 @@ fn paragraphs(html: &str) -> String {
         .collect()
 }
 
+/// The id after `mods` in a Nexus page or `nxm://` link.
+fn page_mod_id(url: &tauri::Url) -> Option<u64> {
+    url.path().split('/').skip_while(|part| *part != "mods").nth(1)?.parse().ok()
+}
+
 const BROWSER_LABEL: &str = "nexus-browser";
 
 /// `openNexusPage`: nexusmods.com in Chimaera's own window, with its own cookies so the Nexus login
@@ -570,7 +575,18 @@ pub fn open_browser(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         .on_navigation(move |next| {
             if next.scheme() == "nxm" {
                 eprintln!("[mods] Nexus download link caught: {}", next.path());
-                tauri::async_runtime::spawn(super::install_nxm(handle.clone(), next.to_string()));
+                let (app, link) = (handle.clone(), next.clone());
+                tauri::async_runtime::spawn(async move {
+                    if !super::install_nxm(app.clone(), link.to_string()).await {
+                        return;
+                    }
+                    // Stays open when the user has moved on to another mod meanwhile.
+                    if let Some(window) = app.get_webview_window(BROWSER_LABEL) {
+                        if window.url().is_ok_and(|page| page_mod_id(&page) == page_mod_id(&link)) {
+                            let _ = window.close();
+                        }
+                    }
+                });
                 return false;
             }
             matches!(next.scheme(), "https" | "about" | "blob" | "data")
@@ -610,6 +626,15 @@ mod tests {
         assert_eq!(hit("Skyrim Special Edition").as_deref(), Some("Skyrim Special Edition"));
         assert_eq!(hit("Some Unknown Game"), None);
         assert_eq!(hit("™"), None);
+    }
+
+    #[test]
+    fn reads_the_mod_id_of_pages_and_links() {
+        let id = |url: &str| page_mod_id(&url.parse().unwrap());
+        assert_eq!(id("nxm://moonsweepers/mods/35/files/90?key=a&expires=1"), Some(35));
+        assert_eq!(id("https://www.nexusmods.com/moonsweepers/mods/35?tab=files&file_id=90"), Some(35));
+        assert_eq!(id("https://www.nexusmods.com/moonsweepers/mods/"), None);
+        assert_eq!(id("https://www.nexusmods.com/games/moonsweepers"), None);
     }
 
     #[test]

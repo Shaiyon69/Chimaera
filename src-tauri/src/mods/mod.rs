@@ -43,11 +43,42 @@ fn valid_package_id(id: &str) -> bool {
 }
 
 async fn game_for(app: &AppHandle, shop: &str, object_id: &str) -> Result<Option<Game>, String> {
-    if shop != "steam" || object_id.is_empty() || !object_id.bytes().all(|b| b.is_ascii_digit()) {
-        return Ok(None);
+    let root = root(app)?;
+    if shop == "steam" {
+        if !is_app_id(object_id) {
+            return Ok(None);
+        }
+        return Ok(thunderstore::find_game(&*thunderstore::schema(&root.join("thunderstore")).await?, object_id));
     }
-    let schema = thunderstore::schema(&root(app)?.join("thunderstore")).await?;
-    Ok(thunderstore::find_game(&schema, object_id))
+    let record = app.state::<Store>().get("games", &crate::games::game_key(shop, object_id))?;
+    let Some(title) = record["title"].as_str() else { return Ok(None) };
+    let schema = thunderstore::schema(&root.join("thunderstore")).await?;
+    let Some(game) = thunderstore::find_by_title(&schema, &thunderstore::title_index(&schema), title) else { return Ok(None) };
+    let nexus_games = nexus::games(&root.join("nexus")).await.unwrap_or_default();
+    let on_nexus = nexus::match_game(&nexus_games, title).is_some_and(|n| has_nexus_mods(&root, n));
+    Ok((!on_nexus).then_some(game))
+}
+
+fn is_app_id(object_id: &str) -> bool {
+    !object_id.is_empty() && object_id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Non-Steam copies of BepInEx games were Nexus games up to 2.9.0. One that already has Nexus mods
+/// stays there, so its list and the files in its game folder can still be managed.
+fn has_nexus_mods(root: &Path, game: &Value) -> bool {
+    let Some(domain) = game["domainName"].as_str().filter(|d| nexus::valid_domain(d)) else { return false };
+    let dir = root.join("nexus").join(domain);
+    profile_names(&dir, DEFAULT_PROFILE).iter().any(|name| !deploy::read_profile(&dir.join(name)).is_empty())
+}
+
+/// Steam games synced without an executable: Steam's own manifest names the folder.
+fn steam_install_dir(shop: &str, object_id: &str) -> Option<PathBuf> {
+    let steam = (shop == "steam").then(crate::steam_shortcuts::steam_path).flatten()?;
+    crate::scan::app_install_dir(&crate::scan::library_folders(&steam), object_id).filter(|d| d.is_dir())
+}
+
+fn has_exe(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
 }
 
 /// The Nexus game for a library game Thunderstore does not cover (phase 1 BepInEx games stay there).
@@ -104,11 +135,7 @@ fn nexus_ctx(app: &AppHandle, shop: &str, object_id: &str, game: &Value) -> Resu
     let profile = active_profile(&community_dir);
     let record = app.state::<Store>().get("games", &crate::games::game_key(shop, object_id))?;
     let game_dir = record["executablePath"].as_str().filter(|p| !p.is_empty()).and_then(|exe| Some(game_root(&domain, Path::new(exe).parent()?)));
-    // Steam games synced without an executable: Steam's own manifest names the folder.
-    let game_dir = game_dir.or_else(|| {
-        let libraries = (shop == "steam").then(crate::steam_shortcuts::steam_path).flatten().map(|s| crate::scan::library_folders(&s))?;
-        crate::scan::app_install_dir(&libraries, object_id).filter(|d| d.is_dir())
-    });
+    let game_dir = game_dir.or_else(|| steam_install_dir(shop, object_id));
     let (data, local) = (app.path().data_dir().map_err(|e| e.to_string())?, app.path().local_data_dir().map_err(|e| e.to_string())?);
     Ok(NexusCtx {
         root,
@@ -326,6 +353,7 @@ async fn ctx(app: &AppHandle, shop: &str, object_id: &str) -> Result<Ctx, String
         let dir = Path::new(exe).parent()?.to_path_buf();
         Some((dir, !cfg!(windows) && exe.to_lowercase().ends_with(".exe")))
     });
+    let game_dir = game_dir.or_else(|| steam_install_dir(shop, object_id).map(|dir| (dir.clone(), !cfg!(windows) && has_exe(&dir))));
     Ok(Ctx { root, game, community_dir, profile, game_dir })
 }
 
@@ -383,15 +411,21 @@ pub async fn moddable(app: &AppHandle, games: &[Value]) -> Result<Value, String>
     let schema = schema.map_err(|e| eprintln!("[mods] Thunderstore schema: {e}")).ok();
     let nexus_games = nexus_games.map_err(|e| eprintln!("[mods] Nexus games: {e}")).unwrap_or_default();
     let nexus_index = nexus::name_index(&nexus_games);
+    let titles = schema.as_deref().map(thunderstore::title_index).unwrap_or_default();
     let list: Vec<Value> = games
         .iter()
         .filter_map(|game| {
             let (shop, object_id, title) = (game["shop"].as_str()?, game["objectId"].as_str()?, game["title"].as_str().unwrap_or_default());
-            let steam_id = (shop == "steam" && !object_id.is_empty() && object_id.bytes().all(|b| b.is_ascii_digit())).then_some(object_id);
-            if let Some(g) = steam_id.zip(schema.as_deref()).and_then(|(id, schema)| thunderstore::find_game(schema, id)) {
+            let nexus_game = nexus::match_indexed(&nexus_index, title);
+            // The same choice as `game_for`.
+            let thunderstore_game = schema.as_deref().and_then(|schema| match shop {
+                "steam" => is_app_id(object_id).then(|| thunderstore::find_game(schema, object_id)).flatten(),
+                _ => thunderstore::find_by_title(schema, &titles, title).filter(|_| !nexus_game.is_some_and(|n| has_nexus_mods(&root, n))),
+            });
+            if let Some(g) = thunderstore_game {
                 return Some(json!({"shop": shop, "objectId": object_id, "source": "thunderstore", "community": g.community, "name": g.name}));
             }
-            let n = nexus::match_indexed(&nexus_index, title)?;
+            let n = nexus_game?;
             Some(json!({"shop": shop, "objectId": object_id, "source": "nexus", "nexus": {"gameId": n["id"], "domainName": n["domainName"], "name": n["name"], "modCount": n["modCount"]}}))
         })
         .collect();
@@ -430,10 +464,50 @@ async fn redeploy(ctx: &Ctx, mods: &[Entry]) -> Result<(), String> {
 /// `getModOverview`: the active profile's mods with update info, profiles, and game folder status.
 pub async fn overview(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
     if let Some(game) = nexus_game_for(app, shop, object_id).await? {
+        // Busy with an install or a deploy: its own refresh lists them after.
+        if let Ok(_guard) = LOCK.try_lock() {
+            let ctx = nexus_ctx(app, shop, object_id, &game)?;
+            let listed = tauri::async_runtime::spawn_blocking(move || list_placed_mods(&ctx)).await.map_err(|e| e.to_string())?;
+            if let Err(error) = listed {
+                eprintln!("[mods] listing mods placed by hand: {error}");
+            }
+        }
         return nexus_overview(app, shop, object_id, &game);
     }
     let ctx = ctx(app, shop, object_id).await?;
     overview_of(app, &ctx).await
+}
+
+/// Adds BepInEx mods placed in the game folder by hand to the active profile, as they are there:
+/// linked into the store so they can be turned off and on. Call with `LOCK` held.
+fn list_placed_mods(ctx: &NexusCtx) -> Result<(), String> {
+    let Some(game_dir) = &ctx.game_dir else { return Ok(()) };
+    let mut mods = deploy::read_profile(&ctx.profile_dir());
+    let found = loose::unlisted_bepinex_mods(&ctx.profile_dir(), game_dir, &mods);
+    if found.is_empty() {
+        return Ok(());
+    }
+    let mut meta = ctx.meta();
+    let mut placed = Vec::new();
+    for (name, files) in found {
+        let base = format!("local-{}", nexus::normalize(&name).chars().take(40).collect::<String>());
+        // A finished store folder is an older copy, maybe still used by another profile.
+        let taken = |id: &str| mods.iter().any(|m| m.id == id) || ctx.store().join(format!("{id}-0")).join(".complete").exists();
+        let id = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|id| !taken(id)).unwrap_or(base);
+        let entry = Entry { id, version: "0".into(), enabled: true };
+        let dest = ctx.store().join(entry.store_name());
+        for rel in files {
+            loose::link_or_copy_file(&game_dir.join(&rel), &dest.join(&rel)).map_err(|e| format!("{rel}: {e}"))?;
+            placed.push((rel, entry.id.clone()));
+        }
+        std::fs::write(dest.join(".complete"), "").map_err(|e| e.to_string())?;
+        meta[&entry.id] = json!({"name": name, "owner": Value::Null, "description": "Found in the game folder.", "icon": Value::Null, "url": Value::Null});
+        mods.push(entry);
+    }
+    std::fs::create_dir_all(&ctx.community_dir).map_err(|e| e.to_string())?;
+    std::fs::write(ctx.meta_file(), serde_json::to_string_pretty(&meta).unwrap_or_default()).map_err(|e| e.to_string())?;
+    deploy::write_profile(&ctx.profile_dir(), &mods)?;
+    loose::adopt_more(&ctx.profile_dir(), &placed)
 }
 
 async fn overview_of(app: &AppHandle, ctx: &Ctx) -> Result<Value, String> {
@@ -939,8 +1013,14 @@ fn has_content(dir: &Path) -> bool {
 /// mods from working; warnings may; info is for awareness.
 pub async fn health(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
     let Some(game) = nexus_game_for(app, shop, object_id).await? else {
-        // Thunderstore games: only file conflicts, which the list already marks.
-        return Ok(json!([]));
+        // Thunderstore games: file conflicts are marked in the list, so only the Proton hint is left.
+        let ctx = ctx(app, shop, object_id).await?;
+        let through_steam = ctx.game_dir.as_ref().is_some_and(|(dir, proton)| *proton && crate::proton::is_steam_install(&dir.to_string_lossy()) && deploy::status(&ctx.profile_dir(), dir, true) == "chimaera");
+        if !through_steam {
+            return Ok(json!([]));
+        }
+        let line = deploy::steam_launch_line();
+        return Ok(json!([issue("info", "Steam launch options for mods".into(), format!("A Steam install starts through Steam, from Chimaera too, so paste this into the game's launch options in Steam: {line}. Other installs get this from Chimaera's launch."), None)]));
     };
     let ctx = nexus_ctx(app, shop, object_id, &game)?;
     let mods = deploy::read_profile(&ctx.profile_dir());
@@ -1053,16 +1133,37 @@ fn safe_version(version: &str) -> String {
     if v.is_empty() { "0".into() } else { v }
 }
 
-/// A "Mod Manager Download" link caught in the Nexus window: download, extract, lay out by the
-/// game's rules, add to the active profile and apply it. Reports through `on-nexus-download`.
-pub async fn install_nxm(app: AppHandle, link: String) {
-    if let Err(error) = install_nxm_inner(&app, &link).await {
-        eprintln!("[mods] Nexus install failed: {error}");
-        nexus_progress(&app, "", "error", 0.0, Some(&error));
+/// Nexus files being downloaded or installed right now. Two runs would write the same `.part` file.
+static INSTALLING: LazyLock<std::sync::Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Holds one file's place in `INSTALLING` until dropped, on every way out of an install.
+struct InstallSlot(String);
+
+impl InstallSlot {
+    /// None while the same file is already on its way.
+    fn take(file: String) -> Option<Self> {
+        INSTALLING.lock().unwrap_or_else(|e| e.into_inner()).insert(file.clone()).then(|| Self(file))
     }
 }
 
-async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
+impl Drop for InstallSlot {
+    fn drop(&mut self) {
+        INSTALLING.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
+/// A "Mod Manager Download" link caught in the Nexus window: download, extract, lay out by the
+/// game's rules, add to the active profile and apply it. Reports through `on-nexus-download`.
+/// True only when the mod went in cleanly (not failed, not cancelled).
+pub async fn install_nxm(app: AppHandle, link: String) -> bool {
+    install_nxm_inner(&app, &link).await.unwrap_or_else(|error| {
+        eprintln!("[mods] Nexus install failed: {error}");
+        nexus_progress(&app, "", "error", 0.0, Some(&error));
+        false
+    })
+}
+
+async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<bool, String> {
     let url: tauri::Url = link.parse().map_err(|_| "bad nxm link")?;
     let domain = url.host_str().unwrap_or_default().to_lowercase();
     let parts: Vec<&str> = url.path().trim_matches('/').split('/').collect();
@@ -1075,19 +1176,29 @@ async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
     if !nexus::valid_domain(&domain) {
         return Err("bad game in nxm link".into());
     }
+    let Some(_slot) = InstallSlot::take(format!("{domain}/{mod_id}/{file_id}")) else {
+        eprintln!("[mods] Nexus file {file_id} is already on its way");
+        return Ok(false);
+    };
 
     // The library game this link is for.
     let root = root(app)?;
     let nexus_games = nexus::games(&root.join("nexus")).await?;
     let records = app.state::<Store>().entries("games")?;
     let nexus_index = nexus::name_index(&nexus_games);
-    let (shop, object_id, game) = records
+    let copies: Vec<(String, String, Value)> = records
         .iter()
         .filter(|(_, r)| !r["isDeleted"].as_bool().unwrap_or(false))
-        .find_map(|(_, r)| {
+        .filter_map(|(_, r)| {
             let game = nexus::match_indexed(&nexus_index, r["title"].as_str()?)?;
             (game["domainName"] == domain.as_str()).then(|| (r["shop"].as_str().unwrap_or_default().to_string(), r["objectId"].as_str().unwrap_or_default().to_string(), game.clone()))
         })
+        .collect();
+    // With copies from several shops, the installed one gets the mod.
+    let installed = copies.iter().position(|(shop, id, game)| nexus_ctx(app, shop, id, game).is_ok_and(|c| c.game_dir.is_some())).unwrap_or(0);
+    let (shop, object_id, game) = copies
+        .into_iter()
+        .nth(installed)
         .ok_or_else(|| format!("No game in your library matches Nexus game \"{domain}\""))?;
 
     let file = nexus::v1_get(&format!("/games/{domain}/mods/{mod_id}/files/{file_id}.json"), &api_key).await?;
@@ -1133,7 +1244,8 @@ async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
         let id = if addon { format!("nexus-{mod_id}-f{file_id}") } else { format!("nexus-{mod_id}") };
         let entry = Entry { id, version: safe_version(file["version"].as_str().unwrap_or("0")), enabled: true };
         let (store_dir, d) = (ctx.store().join(entry.store_name()), domain.clone());
-        tauri::async_runtime::spawn_blocking(move || loose::fill_store(&loose::plan(&d, &planned_from)?, &store_dir)).await.map_err(|e| e.to_string())??;
+        let bepinex = ctx.game_dir.as_ref().is_some_and(|dir| dir.join("BepInEx").is_dir());
+        tauri::async_runtime::spawn_blocking(move || loose::fill_store(&loose::plan(&d, &planned_from, bepinex)?, &store_dir)).await.map_err(|e| e.to_string())??;
 
         let mut meta = ctx.meta();
         let shown = match file["name"].as_str() {
@@ -1171,16 +1283,16 @@ async fn install_nxm_inner(app: &AppHandle, link: &str) -> Result<(), String> {
         // The mod is stored, listed and in the game folder; only the REDmod step after it failed.
         Err(error) if error.starts_with("REDmod deploy failed") || error.starts_with("redMod") => {
             nexus_progress(app, &name, "done", 1.0, Some(&error));
-            return Ok(());
+            return Ok(false);
         }
         other => other?,
     };
     if !installed {
         nexus_progress(app, &name, "idle", 0.0, None);
-        return Ok(());
+        return Ok(false);
     }
     nexus_progress(app, &name, "done", 1.0, None);
-    Ok(())
+    Ok(true)
 }
 
 fn urlencode(text: &str) -> String {
@@ -1217,6 +1329,16 @@ async fn download(app: &AppHandle, name: &str, source: &str, dest: &Path) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_install_at_a_time_per_nexus_file() {
+        let first = InstallSlot::take("game/1/2".into());
+        assert!(first.is_some());
+        assert!(InstallSlot::take("game/1/2".into()).is_none());
+        assert!(InstallSlot::take("game/1/3".into()).is_some());
+        drop(first);
+        assert!(InstallSlot::take("game/1/2".into()).is_some());
+    }
 
     #[test]
     fn checks_names_from_the_renderer() {

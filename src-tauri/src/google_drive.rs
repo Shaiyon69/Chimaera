@@ -9,7 +9,6 @@ use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
-use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::save_backups;
@@ -144,7 +143,7 @@ pub async fn connect(app: &AppHandle) -> Result<Value, String> {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
     let redirect_uri = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
-    app.opener().open_url(auth_url(client_id, &redirect_uri, &challenge, &state), None::<&str>).map_err(|e| e.to_string())?;
+    crate::proton::open_url(app, auth_url(client_id, &redirect_uri, &challenge, &state).as_ref())?;
     let code = tokio::time::timeout(CONNECT_TIMEOUT, wait_for_code(listener, &state)).await.map_err(|_| "google-drive/timeout")??;
 
     let tokens = token_request(&[("grant_type", "authorization_code"), ("code", &code), ("code_verifier", &verifier), ("redirect_uri", &redirect_uri)]).await?;

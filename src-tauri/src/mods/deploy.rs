@@ -4,6 +4,7 @@
 //! the loader shim (`winhttp.dll`, `doorstop_config.ini`, ...), whose `target_assembly` names the profile.
 
 use super::thunderstore::Game;
+use crate::launch::LaunchCommand;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -338,6 +339,29 @@ pub fn activate(profile: &Path, game_dir: &Path, proton: bool) -> Result<(), Str
     fs::write(&ini, ini_set(&text, &[(ENABLED, "true"), (TARGET, &target)])).map_err(|e| e.to_string())
 }
 
+/// Wine loads its own `winhttp` unless told to take the shim next to the exe.
+const SHIM_OVERRIDE: &str = "winhttp=n,b";
+
+/// Lets the Doorstop shim load when Chimaera itself starts this Windows game through Proton or Wine.
+pub fn add_launch_needs(launch: &mut LaunchCommand, exe: &Path) {
+    let windows_exe = exe.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"));
+    let shimmed = exe.parent().is_some_and(|dir| dir.join("winhttp.dll").is_file() && dir.join("doorstop_config.ini").is_file());
+    if cfg!(windows) || !windows_exe || !shimmed {
+        return;
+    }
+    match launch.env.iter_mut().find(|(k, _)| k == "WINEDLLOVERRIDES") {
+        Some((_, value)) if value.contains("winhttp") => {}
+        Some((_, value)) if !value.is_empty() => value.push_str(&format!(";{SHIM_OVERRIDE}")),
+        Some((_, value)) => *value = SHIM_OVERRIDE.into(),
+        None => launch.env.push(("WINEDLLOVERRIDES".into(), SHIM_OVERRIDE.into())),
+    }
+}
+
+/// The same for a Steam install, which starts through Steam and its launch options.
+pub fn steam_launch_line() -> String {
+    format!("WINEDLLOVERRIDES=\"{SHIM_OVERRIDE}\" %command%")
+}
+
 /// "Disable all": the shim stays, Doorstop just stops loading mods.
 pub fn disable(game_dir: &Path) -> Result<(), String> {
     let ini = game_dir.join("doorstop_config.ini");
@@ -489,6 +513,25 @@ mod tests {
         assert_eq!(ini_get(&ini_set(v3, &[(TARGET, "X")]), TARGET).unwrap(), "X");
         assert_eq!(ini_set("", &[(ENABLED, "false")]), "[General]\nenabled=false\n");
         assert_eq!(game_path(Path::new("/home/u/p.dll"), true), "Z:\\home\\u\\p.dll");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn launch_loads_the_shim_only_where_there_is_one() {
+        let dir = temp("launch-needs");
+        let exe = dir.join("Game.exe");
+        let env = |exe: &Path, set: Option<&str>| {
+            let mut launch = LaunchCommand { command: "x".into(), args: vec![], env: set.map(|v| ("WINEDLLOVERRIDES".to_string(), v.to_string())).into_iter().collect() };
+            add_launch_needs(&mut launch, exe);
+            launch.env.pop().map(|(_, v)| v)
+        };
+        assert_eq!(env(&exe, None), None);
+        write(&dir.join("winhttp.dll"), "shim");
+        write(&dir.join("doorstop_config.ini"), "");
+        assert_eq!(env(&exe, None).as_deref(), Some("winhttp=n,b"));
+        assert_eq!(env(&exe, Some("dxgi=n")).as_deref(), Some("dxgi=n;winhttp=n,b"));
+        assert_eq!(env(&exe, Some("winhttp=n")).as_deref(), Some("winhttp=n"));
+        assert_eq!(env(&dir.join("Game.x86_64"), None), None);
     }
 
     #[test]
