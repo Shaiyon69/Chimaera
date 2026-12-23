@@ -6,6 +6,8 @@ import { tintFor } from "../library/library-game-row";
 interface PersonAvatarProps {
   profile: MessappProfile;
   large?: boolean;
+  /** Beside a run of messages. */
+  small?: boolean;
   /** Letters to show without a photo; the name's first letter by default. */
   initials?: string;
 }
@@ -14,17 +16,19 @@ interface PersonAvatarProps {
 export function PersonAvatar({
   profile,
   large,
+  small,
   initials,
 }: Readonly<PersonAvatarProps>) {
   if (profile.avatar_url) {
-    return <Avatar size={large ? 52 : 44} src={profile.avatar_url} alt="" />;
+    const size = small ? 28 : large ? 52 : 44;
+    return <Avatar size={size} src={profile.avatar_url} alt="" />;
   }
 
   const name = shownName(profile);
   const [background, color] = tintFor(name);
   return (
     <span
-      className={`friends__letter ${large ? "friends__letter--large" : ""}`}
+      className={`friends__letter ${large ? "friends__letter--large" : ""} ${small ? "friends__letter--small" : ""}`}
       style={{ background, color }}
       aria-hidden="true"
     >

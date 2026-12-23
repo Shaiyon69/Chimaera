@@ -1,6 +1,9 @@
+import { themeRow, type ChatLook } from "./chat-look-core";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
+import { chatFiles } from "./file-cache";
+import { disablePush } from "./push";
 import { fetchChimaeraProfiles } from "./profile";
 import { applyChimaeraProfile, type ChimaeraProfile } from "./profile-merge";
 import { unwrapPrivateKey } from "./crypto";
@@ -57,6 +60,7 @@ export interface DmMessage {
   origin: string;
   is_edited: boolean | null;
   reply_to_message_id: string | null;
+  expires_at: string | null;
   /** Set on the new format: the server only holds a placeholder, the text is in Rust. */
   sender_device?: string | null;
   /** Absent on a row that was just inserted: nobody can have reacted yet. */
@@ -66,7 +70,7 @@ export interface DmMessage {
 /** Chimaera's own slice of a DM; MESSAPP tags what it sends as 'messapp'. */
 export const ORIGIN = "chimaera";
 const MESSAGE_COLUMNS =
-  "id, profile_id, content, created_at, is_spoiler, origin, is_edited, reply_to_message_id";
+  "id, profile_id, content, created_at, is_spoiler, origin, is_edited, reply_to_message_id, expires_at";
 const MESSAGE_WITH_REACTIONS = `${MESSAGE_COLUMNS}, message_reactions(profile_id, emoji)`;
 
 const PROFILE_COLUMNS = "id, username, unique_tag, public_key";
@@ -105,8 +109,10 @@ export const signUp = async (
 
 // supabase-js returns its error instead of throwing, and offline the session stays.
 export const signOut = async () => {
+  await disablePush();
   const { error } = await messapp.auth.signOut();
   if (error) throw error;
+  chatFiles.clear();
 };
 
 // A missing or failing profile table must not hide people; they just show bare.
@@ -222,7 +228,9 @@ export const sendMessage = async (
   roomId: string,
   content: string,
   isSpoiler = false,
-  replyToId: string | null = null
+  replyToId: string | null = null,
+  /** When it disappears, milliseconds since the Unix epoch. */
+  expiresAt?: number
 ) =>
   orThrow<DmMessage>(
     await messapp
@@ -235,6 +243,7 @@ export const sendMessage = async (
         is_spoiler: isSpoiler,
         origin: ORIGIN,
         reply_to_message_id: replyToId,
+        expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
       })
       .select(MESSAGE_COLUMNS)
       .single()
@@ -391,6 +400,36 @@ export const fetchMessageById = async (id: string) =>
       .limit(1)
   )[0] ?? null;
 
+/** When each member last read the room. MESSAPP keeps its read marks in the same rows. */
+export const fetchReads = async (roomId: string) =>
+  orThrow<{ profile_id: string; last_read_at: string }[]>(
+    await messapp
+      .from("dm_reads")
+      .select("profile_id, last_read_at")
+      .eq("dm_room_id", roomId)
+  );
+
+/** Server time of the room's newest messages, by id. Encrypted lines only carry a device's own clock. */
+export const fetchMessageTimes = async (roomId: string) =>
+  orThrow<{ id: string; created_at: string }[]>(
+    await messapp
+      .from("messages")
+      .select("id, created_at")
+      .eq("dm_room_id", roomId)
+      .order("created_at", { ascending: false })
+      .limit(MESSAGE_PAGE_SIZE)
+  );
+
+export const writeRead = async (myId: string, roomId: string, at: string) => {
+  const { error } = await messapp
+    .from("dm_reads")
+    .upsert(
+      { profile_id: myId, dm_room_id: roomId, last_read_at: at },
+      { onConflict: "profile_id,dm_room_id" }
+    );
+  if (error) throw error;
+};
+
 /* Live updates come from MESSAPP's broadcast triggers (20261103155000), not
    postgres_changes: any postgres_changes subscriber keeps Realtime polling the
    WAL, which drains the project's Disk IO budget. Broadcasts carry ids only. */
@@ -412,7 +451,8 @@ export const subscribeToRoom = (
   onStatus: (connected: boolean) => void,
   onTyping: (userId: string) => void,
   /** An edit or a reaction (`deleted` false, refetch it), or a delete. */
-  onChange: (id: string, deleted: boolean) => void
+  onChange: (id: string, deleted: boolean) => void,
+  onRead: (profileId: string, at: string) => void
 ) => {
   let typingReady = false;
 
@@ -426,6 +466,14 @@ export const subscribeToRoom = (
     .on("broadcast", { event: "message_reactions" }, ({ payload }) => {
       if (typeof payload?.message_id === "string") {
         onChange(payload.message_id, false);
+      }
+    })
+    .on("broadcast", { event: "dm_reads" }, ({ payload }) => {
+      if (
+        typeof payload?.profile_id === "string" &&
+        typeof payload.last_read_at === "string"
+      ) {
+        onRead(payload.profile_id, payload.last_read_at);
       }
     })
     .subscribe((status) => onStatus(status === "SUBSCRIBED"));
@@ -476,6 +524,47 @@ export const onChatEvent = (listener: (event: ChatEvent) => void) => {
   };
 };
 
+interface RoomLook {
+  id: string;
+  theme_id: string | null;
+  theme_color: string | null;
+  wallpaper: string | null;
+}
+
+const lookListeners = new Set<(room: RoomLook) => void>();
+
+/** Someone changed a chat's colors or wallpaper; also from the inbox's `user:` channel. */
+export const onRoomLook = (listener: (room: RoomLook) => void) => {
+  lookListeners.add(listener);
+  return () => {
+    lookListeners.delete(listener);
+  };
+};
+
+export const fetchLook = async (roomId: string) =>
+  orThrow<RoomLook>(
+    await messapp
+      .from("dm_rooms")
+      .select("id, theme_id, theme_color, wallpaper")
+      .eq("id", roomId)
+      .single()
+  );
+
+/** Writes only what changed: this app can't show every Messapp wallpaper, so it must not replace one unasked. */
+export const saveLook = async (roomId: string, change: Partial<ChatLook>) => {
+  // Selected back: an update the server's rules filter out is not an error by itself.
+  const { error } = await messapp
+    .from("dm_rooms")
+    .update({
+      ...(change.themeId && themeRow(change.themeId)),
+      ...(change.wallpaper && { wallpaper: change.wallpaper }),
+    })
+    .eq("id", roomId)
+    .select("id")
+    .single();
+  if (error) throw error;
+};
+
 /** Every new Chimaera message in any of my rooms, for unread tracking. */
 export const subscribeToInbox = (
   userId: string,
@@ -489,6 +578,10 @@ export const subscribeToInbox = (
       for (const listener of chatListeners) listener(event);
     });
   }
+  channel.on("broadcast", { event: "dm_rooms" }, ({ payload }) => {
+    if (typeof payload?.id !== "string") return;
+    for (const listener of lookListeners) listener(payload as RoomLook);
+  });
   channel.subscribe();
 
   return () => {

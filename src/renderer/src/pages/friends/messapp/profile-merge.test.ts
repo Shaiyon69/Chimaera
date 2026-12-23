@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { applyChimaeraProfile, shownName } from "./profile-merge.js";
+import {
+  applyChimaeraProfile,
+  shownName,
+  statusExpiry,
+} from "./profile-merge.js";
 
 const base = {
   username: "alice",
@@ -17,6 +21,22 @@ const override = {
   bio: null,
   banner_url: null,
 };
+
+describe("statusExpiry", () => {
+  const now = new Date(2026, 0, 5, 22, 30);
+
+  it("gives no end, a number of hours, or the end of the local day", () => {
+    assert.equal(statusExpiry("forever", now), null);
+    assert.equal(
+      statusExpiry("four_hours", now),
+      new Date(2026, 0, 6, 2, 30).toISOString()
+    );
+    assert.equal(
+      statusExpiry("today", now),
+      new Date(2026, 0, 5, 23, 59, 59, 999).toISOString()
+    );
+  });
+});
 
 describe("applyChimaeraProfile", () => {
   it("shows nothing from MESSAPP when there is no override", () => {

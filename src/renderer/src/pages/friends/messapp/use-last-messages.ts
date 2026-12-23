@@ -94,6 +94,7 @@ export function useLastMessages(
                     .then((token) =>
                       window.electron.chatPreview(token, room, message.id)
                     )
+                    .then((preview) => preview?.text ?? null)
                     .catch(() => null)
                 : keyring
                   ? await decryptDm(

@@ -1,10 +1,14 @@
 //! Local notifications (the in-app list) and OS toasts. Ported from
 //! src/main/services/notifications/local-notifications.ts and index.ts.
 
+use std::time::Duration;
+
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
+use crate::data_location::DataDir;
+use crate::image_cache;
 use crate::library::iso_now;
 use crate::store::Store;
 
@@ -68,6 +72,31 @@ pub fn clear_all(store: &Store) -> Result<(), String> {
 pub fn toast(app: &AppHandle, title: &str, body: &str) {
     if let Err(error) = app.notification().builder().title(title).body(body).show() {
         eprintln!("[notifications] toast failed: {error}");
+    }
+}
+
+/// A chat message's toast, with the sender's picture in place of the app's icon.
+pub async fn chat_toast(app: &AppHandle, title: &str, body: &str, picture: Option<&str>) {
+    // Android takes only the app's own drawables; its chat pictures go through the push plugin.
+    let picture = picture.filter(|_| cfg!(not(target_os = "android")));
+    let icon = match (picture, app.path().chimaera_data_dir()) {
+        // A slow picture must not hold the message back.
+        (Some(url), Ok(dir)) => tokio::time::timeout(Duration::from_secs(4), image_cache::round_icon(&image_cache::cache_dir(&dir), url)).await.ok().flatten(),
+        _ => None,
+    };
+    let Some(icon) = icon else { return toast(app, title, body) };
+    // The plugin drops the icon on Windows.
+    #[cfg(windows)]
+    let shown = {
+        use tauri_winrt_notification::{IconCrop, Toast};
+        // Windows only knows the installed app's ID.
+        let id = if tauri::is_dev() { Toast::POWERSHELL_APP_ID } else { &app.config().identifier };
+        Toast::new(id).title(title).text1(body).icon(&icon, IconCrop::Circular, "").show()
+    };
+    #[cfg(not(windows))]
+    let shown = app.notification().builder().title(title).body(body).icon(icon.to_string_lossy()).show();
+    if let Err(error) = shown {
+        eprintln!("[notifications] chat toast failed: {error}");
     }
 }
 

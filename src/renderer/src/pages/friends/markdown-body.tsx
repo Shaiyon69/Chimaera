@@ -1,15 +1,21 @@
 // Lazy chunk: the remark chain loads only once a message holds markup.
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import ReactMarkdown, {
   type Components,
   type ExtraProps,
+  type Options,
 } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkWordEffects } from "./messapp/effects-core";
+import { remarkEmojis } from "./messapp/emoji-core";
+import { remarkBareLinks } from "./messapp/link-preview-core";
 import { codeLanguage, safeHttpUrl } from "./messapp/markdown-core";
+import { remarkMentions, type MentionNames } from "./messapp/mentions-core";
 
 const CodeBlock = lazy(() => import("./code-block"));
 
-const PLUGINS = [remarkGfm];
+// Emojis come last: the effects need their words in one piece.
+const PLUGINS = [remarkGfm, remarkBareLinks, remarkWordEffects, remarkEmojis];
 
 type Element = NonNullable<ExtraProps["node"]>;
 
@@ -62,10 +68,18 @@ const COMPONENTS: Components = {
   img: () => null,
 };
 
-export default function MarkdownBody({ text }: Readonly<{ text: string }>) {
+export default function MarkdownBody({
+  text,
+  mentionNames,
+}: Readonly<{ text: string; mentionNames?: MentionNames }>) {
+  const plugins = useMemo<Options["remarkPlugins"]>(
+    () =>
+      mentionNames ? [...PLUGINS, [remarkMentions, mentionNames]] : PLUGINS,
+    [mentionNames]
+  );
   return (
     <div className="friends__markdown">
-      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={plugins} components={COMPONENTS}>
         {text}
       </ReactMarkdown>
     </div>

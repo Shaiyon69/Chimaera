@@ -57,7 +57,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             if !is_safe_external_url(src) {
                 return Ok(Value::Null);
             }
-            app.opener().open_url(src, None::<&str>).map_err(|e| e.to_string())?;
+            crate::proton::open_url(app, src)?;
             Ok(Value::Null)
         }
         "isStaging" => Ok(json!(false)),
@@ -123,12 +123,14 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "chatDevices" => chat::devices(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatRemoveDevice" => chat::remove_device(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatSend" => chat::send(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default(), arg_str(args, 3)).await,
-        "chatSendImage" => chat::send_image(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), false, args.get(2).cloned().unwrap_or_default()).await,
+        "chatSendFile" => chat::send_file(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), false, args.get(2).cloned().unwrap_or_default()).await,
         "chatFile" => chat::file(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
+        "chatSaveFile" => chat::save_file(app, &app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
+        "chatLinkPreview" => chat::link_preview::fetch(arg_str(args, 0).unwrap_or_default()).await.map(|p| json!(p)),
         "chatImportAll" => chat::import_all(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatGroupCreate" => chat::group_create(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default()).await,
         "chatGroupSend" => chat::group_send(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default(), arg_str(args, 3)).await,
-        "chatGroupSendImage" => chat::send_image(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), true, args.get(2).cloned().unwrap_or_default()).await,
+        "chatGroupSendFile" => chat::send_file(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), true, args.get(2).cloned().unwrap_or_default()).await,
         "chatGroupSync" => chat::group_sync(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatGroupAdd" => chat::group_add(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default()).await,
         "chatGroupRemove" => chat::group_remove(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
@@ -136,6 +138,11 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "chatSync" => chat::sync(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatHistory" => chat::history_page(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).and_then(Value::as_i64), arg_str(args, 3).unwrap_or_default()).await,
         "chatPreview" => chat::preview(app, &app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
+        "showChatNotification" => {
+            notifications::chat_toast(app, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).await;
+            Ok(Value::Null)
+        }
+        "chatSearch" => chat::search(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
         "chatPeerReady" => chat::peer_ready(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatSafetyNumber" => chat::safety_number(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatVerify" => chat::verify(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).await,

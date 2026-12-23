@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly RENDERER_VITE_EXTERNAL_RESOURCES_URL: string;
   readonly RENDERER_VITE_REAL_DEBRID_REFERRAL_ID: string;
   readonly RENDERER_VITE_TORBOX_REFERRAL_CODE: string;
+  readonly RENDERER_VITE_KLIPY_API_KEY: string;
 }
 
 interface ImportMeta {

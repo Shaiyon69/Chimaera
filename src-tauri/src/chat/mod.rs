@@ -1,12 +1,16 @@
 //! Chimaera Chat end-to-end encryption on this PC (plan 2026-12-16, milestone 3).
 //! Rust holds every key and all ratchet state; the renderer only sees plain text.
 
+pub mod body;
 #[cfg(test)]
 mod fake;
 pub mod files;
 pub mod group;
 pub mod history;
 pub mod import;
+pub mod link_preview;
+#[cfg(any(test, target_os = "android"))]
+pub mod peek;
 pub mod peer;
 pub mod receive;
 pub mod restore;
@@ -142,7 +146,7 @@ pub async fn accept_key(data_dir: &Path, token: &str, peer: &str) -> Result<Valu
 pub async fn send(data_dir: &Path, token: &str, room: &str, content: Value, message: Option<&str>) -> Result<Value, String> {
     let room = room_id(room)?;
     let message = message_id(message)?;
-    let content = serde_json::from_value(content).map_err(|_| "Malformed message")?;
+    let content: body::Body = serde_json::from_value(content).map_err(|_| "Malformed message")?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
     send::send_as(&server, &store, &server.user, &room, message, content).await.map(|s| json!(s))
@@ -160,7 +164,7 @@ pub async fn group_create(data_dir: &Path, token: &str, name: &str, members: Val
 pub async fn group_send(data_dir: &Path, token: &str, room: &str, content: Value, message: Option<&str>) -> Result<Value, String> {
     let room = room_id(room)?;
     let message = message_id(message)?;
-    let content = serde_json::from_value(content).map_err(|_| "Malformed message")?;
+    let content: body::Body = serde_json::from_value(content).map_err(|_| "Malformed message")?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
     group::send_as(&server, &store, &server.user, &room, message, content).await.map(|s| json!(s))
@@ -195,14 +199,30 @@ pub async fn group_sync(data_dir: &Path, token: &str, room: &str) -> Result<Valu
     let room = room_id(room)?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    group::sync(&server, &store, &room).await.map(|changed| json!(changed))
+    let swept = history::sweep(&store, &server.user)?.contains(&room);
+    let changed = group::sync(&server, &store, &room).await?;
+    remove_files_later(server, store);
+    Ok(json!(changed || swept))
 }
 
 /// Returns the IDs of the rooms whose history changed.
 pub async fn sync(data_dir: &Path, token: &str) -> Result<Value, String> {
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    receive::sync(&server, &store).await.map(|rooms| json!(rooms))
+    let swept = history::sweep(&store, &server.user)?;
+    let mut rooms = receive::sync(&server, &store).await?;
+    rooms.extend(swept);
+    remove_files_later(server, store);
+    Ok(json!(rooms))
+}
+
+/// Without `BUSY`, so a slow delete never holds up a send. It touches no ratchet state.
+fn remove_files_later(server: Rest, store: ChatStore) {
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = history::remove_files(&server, &store).await {
+            eprintln!("[Chat] Expired files were not deleted: {e}");
+        }
+    });
 }
 
 /// Copies every old DM room into local history. Needs only the old keys, not a new-format
@@ -231,6 +251,7 @@ pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Opti
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
     if before.is_none() {
+        history::sweep(&store, &server.user)?;
         // First open in the new format: bring the old DMs over, once.
         let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
         import::import(&server, &store, &server.user, &room, &keys).await?;
@@ -244,18 +265,29 @@ pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Opti
     Ok(Value::Array(messages.iter().map(files::for_renderer).collect()))
 }
 
+const SEARCH_LIMIT: usize = 100;
+
+/// Stored messages that hold `query`, as `{ room, message }`, newest first. An empty `room` means every chat.
+pub async fn search(data_dir: &Path, token: &str, query: &str, room: &str) -> Result<Value, String> {
+    let room = if room.is_empty() { None } else { Some(room_id(room)?) };
+    let _busy = BUSY.lock().await;
+    let (_, store) = open(data_dir, token).await?;
+    let found = history::search(&store, room.as_deref(), query, SEARCH_LIMIT)?;
+    Ok(found.iter().map(|(room, m)| json!({ "room": room, "message": files::for_renderer(m) })).collect())
+}
+
 /// Messages `preview` already synced for: one that will never decrypt must not sync on every refresh.
 static PREVIEW_TRIED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
 
-/// A message's text for the chats list, or null when it will not decrypt yet.
+/// A message as `{ text, kind }` for the chats list and toasts, or null when it will not decrypt yet.
 pub async fn preview(app: &tauri::AppHandle, data_dir: &Path, token: &str, room: &str, id: &str) -> Result<Value, String> {
     use tauri::Emitter;
     let room = room_id(room)?;
     let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    let text = |store: &ChatStore| Ok::<_, String>(history::one(store, &room, id)?.filter(|m| !m.failed).map(|m| m.text));
-    if let Some(text) = text(&store)? {
-        return Ok(json!(text));
+    let read = |store: &ChatStore| Ok::<_, String>(history::one(store, &room, id)?.filter(|m| !m.failed).map(|m| json!({ "text": m.text, "kind": files::kind(&m.files) })));
+    if let Some(message) = read(&store)? {
+        return Ok(message);
     }
     if PREVIEW_TRIED.lock().is_ok_and(|tried| tried.contains(id)) {
         return Ok(Value::Null);
@@ -266,42 +298,86 @@ pub async fn preview(app: &tauri::AppHandle, data_dir: &Path, token: &str, room:
         // This sync took them from the mailbox, so an open chat must hear of them here.
         let _ = app.emit("on-chat-rooms-changed", [json!(rooms)]);
     }
-    if let Some(text) = text(&store)? {
-        return Ok(json!(text));
+    if let Some(message) = read(&store)? {
+        return Ok(message);
     }
     history::backfill(&server, &store, &room).await?;
     if let Ok(mut tried) = PREVIEW_TRIED.lock() {
         tried.insert(id.to_string());
     }
-    Ok(text(&store)?.map_or(Value::Null, |text| json!(text)))
+    Ok(read(&store)?.unwrap_or(Value::Null))
 }
 
-/// `image` is `{ data (base64), mime, name, caption, replyTo?, messageId? }`; a retry passes the same `messageId`.
-pub async fn send_image(data_dir: &Path, token: &str, room: &str, in_group: bool, image: Value) -> Result<Value, String> {
+/// `file` is `{ data (base64), mime, name, caption, replyTo?, messageId? }`; a retry passes the same `messageId`.
+/// shortcut: the whole file crosses the IPC as base64, raise the size limit only with streaming.
+pub async fn send_file(data_dir: &Path, token: &str, room: &str, in_group: bool, file: Value) -> Result<Value, String> {
     use base64::Engine;
     let room = room_id(room)?;
-    let field = |k: &str| image[k].as_str().unwrap_or_default().to_string();
-    let data = field("data");
+    let field = |k: &str| file[k].as_str().unwrap_or_default();
     // Checked before decoding so a huge string is not copied again.
-    if data.len() > files::MAX_IMAGE_BYTES / 3 * 4 + 4 {
-        return Err("Image is too large".into());
+    if field("data").len() > files::MAX_FILE_BYTES / 3 * 4 + 4 {
+        return Err("File is too large".into());
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Malformed image")?;
-    let reply_to = image["replyTo"].as_str().map(String::from);
-    let message = message_id(image["messageId"].as_str())?;
-    let image_in = files::Image { bytes, mime: field("mime"), name: field("name") };
-    let _busy = BUSY.lock().await;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(field("data")).map_err(|_| "Malformed file")?;
+    let extras = body::Extras { expires_at: file["expiresAt"].as_i64(), preview: None };
+    let reply_to = file["replyTo"].as_str().map(String::from);
+    let message = message_id(file["messageId"].as_str())?;
+    let start = std::time::Instant::now();
     let (server, store) = open(data_dir, token).await?;
-    files::send_image(&server, &store, &server.user, &room, in_group, message, image_in, field("caption"), reply_to).await.map(|s| json!(s))
+    let opened = start.elapsed();
+    let up = files::Upload { bytes, mime: field("mime").into(), name: field("name").into() };
+    let pointer = files::upload(&server, &store, &server.user, &room, &message, up).await?;
+    let uploaded = start.elapsed();
+    let _busy = BUSY.lock().await;
+    let waited = start.elapsed();
+    let sent = files::send_file(&server, &store, &server.user, &room, in_group, message, pointer, field("caption").into(), reply_to, extras).await;
+    if cfg!(debug_assertions) {
+        eprintln!("[Chat] File send: open {opened:?}, upload {:?}, lock {:?}, deliver {:?}", uploaded - opened, waited - uploaded, start.elapsed() - waited);
+    }
+    sent.map(|s| json!(s))
 }
 
-/// `{ mime, data (base64) }` of one image in a stored message.
-pub async fn file(data_dir: &Path, token: &str, room: &str, message: &str, index: usize) -> Result<Value, String> {
-    use base64::Engine;
+/// Asks where to save a file of a stored message, then downloads it there. False when cancelled.
+pub async fn save_file(app: &tauri::AppHandle, data_dir: &Path, token: &str, room: &str, message: &str, index: usize) -> Result<Value, String> {
+    use tauri_plugin_dialog::DialogExt;
     let room = room_id(room)?;
     let busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    let (mime, bytes) = files::open_file(busy, &server, &store, &room, message, index).await?;
+    drop(busy);
+    let name = files::save_name(&store, &room, message, index)?;
+    // First, as the session can end while the dialog waits, and a phone makes the file at once.
+    let (_, bytes) = files::open_file((), &server, &store, &room, message, index).await?;
+    // The dialog blocks until the user answers.
+    let dialog = app.dialog().file().set_file_name(name);
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file()).await.map_err(|e| e.to_string())?;
+    let Some(dest) = picked else { return Ok(json!(false)) };
+    write_picked(app, dest, &bytes)?;
+    Ok(json!(true))
+}
+
+/// A phone's save dialog gives a `content://` address, which only the fs plugin can open.
+#[cfg(target_os = "android")]
+fn write_picked(app: &tauri::AppHandle, dest: tauri_plugin_dialog::FilePath, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use tauri_plugin_fs::{FsExt, OpenOptions};
+    let mut options = OpenOptions::new();
+    options.write(true).truncate(true).create(true);
+    app.fs().open(dest, options).and_then(|mut f| f.write_all(bytes)).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+fn write_picked(_app: &tauri::AppHandle, dest: tauri_plugin_dialog::FilePath, bytes: &[u8]) -> Result<(), String> {
+    std::fs::write(dest.into_path().map_err(|e| e.to_string())?, bytes).map_err(|e| e.to_string())
+}
+
+/// `{ mime, data (base64) }` of one file in a stored message.
+pub async fn file(data_dir: &Path, token: &str, room: &str, message: &str, index: usize) -> Result<Value, String> {
+    use base64::Engine;
+    let room = room_id(room)?;
+    // Without the chat lock, so a photo or voice message never waits for a send or a sync: this
+    // only reads history.
+    let (server, store) = open(data_dir, token).await?;
+    let (mime, bytes) = files::open_file((), &server, &store, &room, message, index).await?;
     Ok(json!({ "mime": mime, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
 }
 
@@ -311,7 +387,7 @@ pub fn save_code(app: &tauri::AppHandle, code: &str) -> Result<Value, String> {
     use tauri_plugin_dialog::DialogExt;
     let code = shaiyon_ratchet::RecoveryCode::parse(code).map_err(|_| "Not a recovery code")?;
     let picked = app.dialog().file().set_file_name("chimaera-recovery-code.txt").add_filter("Text", &["txt"]).blocking_save_file();
-    let Some(dest) = picked.and_then(|p| p.into_path().ok()) else { return Ok(json!(false)) };
-    std::fs::write(&dest, format!("Chimaera chat recovery code\n\n{code}\n")).map_err(|e| e.to_string())?;
+    let Some(dest) = picked else { return Ok(json!(false)) };
+    write_picked(app, dest, format!("Chimaera chat recovery code\n\n{code}\n").as_bytes())?;
     Ok(json!(true))
 }

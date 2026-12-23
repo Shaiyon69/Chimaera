@@ -1,5 +1,6 @@
 //! chatSend: encrypts for every device of both people and delivers in one server call.
 
+use super::body::Body;
 use super::history;
 use super::restore::NOT_SET_UP;
 use super::server::{Outgoing, Server, already_there};
@@ -28,17 +29,18 @@ pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &st
 
 /// `message`: the ID to send under. A retry passes the ID of the first try, so a message whose
 /// reply was lost is not sent twice.
-pub async fn send_as<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: Content) -> Result<Sent, String> {
+pub async fn send_as<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: impl Into<Body>) -> Result<Sent, String> {
     send_tracked(server, store, uid, room, message, content, &mut false).await
 }
 
 /// As `send_as`; `delivered` is set once the server holds the message, so a local error after
 /// that is not mistaken for a refusal.
-pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: Content, delivered: &mut bool) -> Result<Sent, String> {
+pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: impl Into<Body>, delivered: &mut bool) -> Result<Sent, String> {
+    let content = history::with_expiry(store, room, content.into())?;
     if store.get("self", "done")?.is_none() {
         return Err(NOT_SET_UP.into());
     }
-    if matches!(content, Content::Unknown | Content::RoomKey(_)) {
+    if matches!(content.content, Content::Unknown | Content::RoomKey(_)) {
         return Err("Unknown message type".into());
     }
     let backup: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
@@ -57,7 +59,8 @@ pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, r
         versions: HashMap::new(),
         envelopes: Vec::new(),
         backup: Some(sealed),
-        visible: matches!(content, Content::Message { .. }),
+        visible: matches!(content.content, Content::Message { .. }),
+        expires: content.extras.expires_at,
     };
 
     match encrypt_and_deliver(server, store, &members, &mut out, &body, None).await {
@@ -77,14 +80,17 @@ pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, r
 
 /// Kept so this PC can send it again if a receiving device asks; only the devices it went to may
 /// ask (`ResendRequest` proves who asks, not that they were sent it).
-pub fn keep_sent(store: &ChatStore, room: &str, out: &Outgoing, content: &Content) -> Result<(), String> {
+pub fn keep_sent(store: &ChatStore, room: &str, out: &Outgoing, content: &Body) -> Result<(), String> {
+    if let Some(at) = content.extras.expires_at {
+        history::expire_at(store, room, &out.message, at)?;
+    }
     save(store, "sent", &out.message, &(room, content))?;
     let to: Vec<&str> = out.envelopes.iter().map(|e| e.to_device.as_str()).collect();
     save(store, "sent_to", &out.message, &to)
 }
 
 /// Sends `content` again to one device that could not read it. Same message ID, no new backup.
-pub async fn resend<S: Server>(server: &S, store: &ChatStore, room: &str, message: &str, content: &Content, to: &TrustedDevice) -> Result<(), String> {
+pub async fn resend<S: Server>(server: &S, store: &ChatStore, room: &str, message: &str, content: &Body, to: &TrustedDevice) -> Result<(), String> {
     let members = server.room_members(room).await?;
     let mut out = Outgoing {
         room: room.into(),
@@ -94,6 +100,7 @@ pub async fn resend<S: Server>(server: &S, store: &ChatStore, room: &str, messag
         envelopes: Vec::new(),
         backup: None,
         visible: false,
+        expires: content.extras.expires_at,
     };
     encrypt_and_deliver(server, store, &members, &mut out, &content.to_bytes(), Some(&[to.id().to_string()])).await
 }

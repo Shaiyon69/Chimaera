@@ -24,6 +24,12 @@ pub struct Outgoing {
     pub backup: Option<String>,
     /// A new message (a row in `messages`), not an edit or reaction.
     pub visible: bool,
+    /// When every server copy stops being readable, milliseconds since the Unix epoch.
+    pub expires: Option<i64>,
+}
+
+fn timestamp(ms: Option<i64>) -> Option<String> {
+    ms.and_then(chrono::DateTime::from_timestamp_millis).map(|t| t.to_rfc3339())
 }
 
 /// One envelope in this device's mailbox.
@@ -61,6 +67,7 @@ pub struct GroupOut {
     pub body: String,
     /// A new message (a placeholder row in `messages`), not an edit or reaction.
     pub visible: bool,
+    pub expires: Option<i64>,
 }
 
 /// A row of `chat_group_messages`.
@@ -147,6 +154,11 @@ pub fn refused(error: &str) -> bool {
     !error.starts_with("network") && !error.starts_with('5')
 }
 
+/// The access token ran out: `PGRST303` from the database API (`PGRST301` in older versions), 401 from storage.
+pub fn session_expired(error: &str) -> bool {
+    ["PGRST301", "PGRST303", "401"].iter().any(|code| error.starts_with(code))
+}
+
 /// The server already has a row with this ID: an earlier try went through and its reply was lost.
 pub fn already_there(error: &str) -> bool {
     error.starts_with("23505")
@@ -175,7 +187,7 @@ pub trait Server {
     async fn mailbox(&self, device: &str, after: i64) -> Result<Vec<Mail>, String>;
     async fn delete_mail(&self, ids: &[i64]) -> Result<(), String>;
     /// A receiving PC's copy of a message. A row already there is left alone.
-    async fn put_backup(&self, room: &str, message: &str, body: &str) -> Result<(), String>;
+    async fn put_backup(&self, room: &str, message: &str, body: &str, expires: Option<i64>) -> Result<(), String>;
     /// Up to `BACKUP_BATCH` of this user's backup rows for `room` from `offset`, oldest first:
     /// (message ID, sealed body).
     async fn backups(&self, room: &str, offset: usize) -> Result<Vec<(String, String)>, String>;
@@ -358,6 +370,7 @@ impl Server for Rest {
             "p_versions": out.versions,
             "p_envelopes": out.envelopes,
             "p_backup": out.backup,
+            "p_expires_at": timestamp(out.expires),
         });
         self.rpc(if out.visible { "chat_send_message" } else { "chat_send" }, args).await.map(drop)
     }
@@ -388,11 +401,11 @@ impl Server for Rest {
         self.send(self.request(reqwest::Method::DELETE, &format!("chat_envelopes?id=in.({})", ids.join(",")))).await.map(drop)
     }
 
-    async fn put_backup(&self, room: &str, message: &str, body: &str) -> Result<(), String> {
+    async fn put_backup(&self, room: &str, message: &str, body: &str, expires: Option<i64>) -> Result<(), String> {
         let req = self
             .request(reqwest::Method::POST, "message_backup?on_conflict=profile_id,message_id")
             .header("Prefer", "resolution=ignore-duplicates,return=minimal")
-            .json(&json!({ "profile_id": self.user, "message_id": message, "dm_room_id": room, "body": body }));
+            .json(&json!({ "profile_id": self.user, "message_id": message, "dm_room_id": room, "body": body, "expires_at": timestamp(expires) }));
         self.send(req).await.map(drop)
     }
 
@@ -441,17 +454,28 @@ impl Server for Rest {
             .storage(reqwest::Method::POST, &format!("{FILE_BUCKET}/{path}"))
             .header("content-type", "application/octet-stream")
             .header("x-upsert", "false")
+            // Room for a slow line: 50 KB a second.
+            .timeout(std::time::Duration::from_secs(60 + bytes.len() as u64 / 50_000))
             .body(bytes);
         self.send(req).await.map(|_| ())
     }
 
     async fn download_file(&self, path: &str) -> Result<Vec<u8>, String> {
-        let res = self.storage(reqwest::Method::GET, &format!("authenticated/{FILE_BUCKET}/{path}")).send().await.map_err(|e| format!("network: {e}"))?;
+        // A big file may take minutes, but a silent line is given up on.
+        const SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
+        let silent = |_| "network: timed out".to_string();
+        let network = |e: reqwest::Error| format!("network: {e}");
+        let req = self.storage(reqwest::Method::GET, &format!("authenticated/{FILE_BUCKET}/{path}")).timeout(std::time::Duration::from_secs(20 * 60));
+        let mut res = tokio::time::timeout(SILENCE, req.send()).await.map_err(silent)?.map_err(network)?;
         if !res.status().is_success() {
             let status = res.status().as_u16();
             return Err(format!("{}: file download failed", storage_code(status, &res.text().await.unwrap_or_default())));
         }
-        res.bytes().await.map(|b| b.to_vec()).map_err(|e| format!("network: {e}"))
+        let mut bytes = Vec::new();
+        while let Some(chunk) = tokio::time::timeout(SILENCE, res.chunk()).await.map_err(silent)?.map_err(network)? {
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 
     async fn remove_file(&self, path: &str) -> Result<(), String> {
@@ -485,6 +509,7 @@ impl Server for Rest {
             "p_session": out.session,
             "p_body": out.body,
             "p_visible": out.visible,
+            "p_expires_at": timestamp(out.expires),
         });
         self.rpc("chat_send_group", args).await.map(drop)
     }
@@ -547,7 +572,7 @@ fn after_cursor(req: reqwest::RequestBuilder, after: &GroupCursor) -> reqwest::R
 
 #[cfg(test)]
 mod tests {
-    use super::{refused, storage_code};
+    use super::{refused, session_expired, storage_code};
 
     #[test]
     fn an_expired_session_is_not_a_missing_file() {
@@ -555,6 +580,13 @@ mod tests {
         assert_eq!(storage_code(400, r#"{"statusCode":"403","error":"Unauthorized","message":"\"exp\" claim timestamp check failed"}"#), "401");
         assert_eq!(storage_code(429, ""), "429");
         assert_eq!(storage_code(400, "oops"), "400");
+    }
+
+    #[test]
+    fn an_expired_token_is_told_from_other_refusals() {
+        assert!(session_expired("PGRST303: JWT expired"));
+        assert!(session_expired("401: file upload failed"));
+        assert!(!session_expired("P0001: not a member of this chat"));
     }
 
     #[test]

@@ -1,0 +1,123 @@
+@use "../../scss/globals.scss";
+
+// Always on black, whatever the theme, like the photo editor.
+.photo-viewer {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: max(12px, var(--safe-top, 0px)) 0 max(12px, var(--safe-bottom, 0px));
+  border: 0;
+  background-color: #000;
+  color: #fff;
+
+  &__bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px globals.$spacing-unit;
+  }
+
+  &__sender {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button.photo-viewer__close,
+  &__actions button {
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid #adc6ff;
+      outline-offset: 2px;
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.4;
+    }
+  }
+
+  button.photo-viewer__close {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background-color: rgb(255 255 255 / 0.08);
+  }
+
+  &__stage {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    container-type: size;
+
+    img {
+      display: block;
+      width: 100cqw;
+      height: 100cqh;
+      object-fit: contain;
+    }
+  }
+
+  &__image--settling {
+    transition:
+      transform 0.2s var(--ease),
+      opacity 0.2s var(--ease);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  &__failed {
+    display: grid;
+    gap: 12px;
+    justify-items: center;
+  }
+
+  &__notice {
+    min-height: 20px;
+    margin: 0;
+    padding: 4px 12px;
+    font-size: 14px;
+    text-align: center;
+  }
+
+  &__actions {
+    display: flex;
+    justify-content: center;
+    gap: globals.$spacing-unit;
+
+    button {
+      display: grid;
+      gap: 6px;
+      justify-items: center;
+      min-width: 84px;
+      min-height: 56px;
+      padding: 8px 12px;
+      border-radius: 16px;
+      background: transparent;
+      font-size: 13px;
+
+      &:hover:not(:disabled) {
+        background-color: rgb(255 255 255 / 0.08);
+      }
+    }
+  }
+}

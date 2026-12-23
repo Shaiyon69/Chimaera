@@ -8,12 +8,15 @@ import {
   type AttachmentBlob,
 } from "./attachment-blob";
 import { encryptDm, type DmKeyring } from "./dm-crypto";
+import { KEYBOARD_NAME, renamedTo } from "./file-kinds-core";
 
 const BUCKET = "chat-attachments";
 const MAX_DIMENSION = 1920;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 // Anything bigger is refused before it is read or decoded; resizing can shrink a photo, not a 100 MB file.
 const MAX_SOURCE_BYTES = 30 * 1024 * 1024;
+// A PNG photo over this is worth sending as WebP, even when its size in pixels is fine.
+const HEAVY_PNG_BYTES = 512 * 1024;
 const SIGNED_URL_TTL_SECONDS = 3600;
 
 export interface MessageAttachment {
@@ -44,7 +47,25 @@ export class ImageError extends Error {
 const canvasBlob = (canvas: HTMLCanvasElement, type: string) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
 
-/** Validates the file and shrinks anything larger than 1920px; GIFs stay as they are so they keep animating. */
+const hasTransparency = (canvas: HTMLCanvasElement) => {
+  const pixels = canvas
+    .getContext("2d")
+    ?.getImageData(0, 0, canvas.width, canvas.height).data;
+  if (!pixels) return true;
+  for (let i = 3; i < pixels.length; i += 4) if (pixels[i] < 255) return true;
+  return false;
+};
+
+/** WebP where the webview can write it. Linux's can't and hands back a PNG, so JPEG is next there. */
+const smallBlob = async (canvas: HTMLCanvasElement) => {
+  const blob = await canvasBlob(canvas, "image/webp");
+  if (!blob || blob.type === "image/webp" || hasTransparency(canvas)) {
+    return blob;
+  }
+  return canvasBlob(canvas, "image/jpeg");
+};
+
+/** Validates the file, shrinks anything larger than 1920px and sends heavy PNGs as WebP; GIFs stay as they are so they keep animating. */
 export const prepareImage = async (file: File): Promise<PreparedImage> => {
   const type = file.type.split(";", 1)[0].trim().toLowerCase();
   if (!IMAGE_TYPES.includes(type)) throw new ImageError("type");
@@ -55,15 +76,23 @@ export const prepareImage = async (file: File): Promise<PreparedImage> => {
 
   let bytes: ArrayBuffer;
   let outType = type;
+  let name = file.name.slice(0, 160) || "image";
 
   try {
     bytes = await file.arrayBuffer();
 
     if (type !== "image/gif") {
       const bitmap = await createImageBitmap(file);
-      const scale = MAX_DIMENSION / Math.max(bitmap.width, bitmap.height);
+      const scale = Math.min(
+        1,
+        MAX_DIMENSION / Math.max(bitmap.width, bitmap.height)
+      );
+      const heavy =
+        type === "image/png" &&
+        file.size > HEAVY_PNG_BYTES &&
+        !file.name.startsWith(`${KEYBOARD_NAME}.`);
 
-      if (scale < 1) {
+      if (scale < 1 || heavy) {
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(bitmap.width * scale);
         canvas.height = Math.round(bitmap.height * scale);
@@ -71,11 +100,13 @@ export const prepareImage = async (file: File): Promise<PreparedImage> => {
           .getContext("2d")
           ?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 
-        // Canvas can't encode AVIF, so that one comes back as WebP.
-        outType = type === "image/png" ? "image/png" : "image/webp";
-        const resized = await canvasBlob(canvas, outType);
-        if (!resized) throw new ImageError("read");
-        bytes = await resized.arrayBuffer();
+        const smaller = await smallBlob(canvas);
+        if (!smaller) throw new ImageError("read");
+        if (scale < 1 || smaller.size < file.size) {
+          bytes = await smaller.arrayBuffer();
+          outType = smaller.type;
+          name = renamedTo(name, outType);
+        }
       }
       bitmap.close();
     }
@@ -89,7 +120,7 @@ export const prepareImage = async (file: File): Promise<PreparedImage> => {
   return {
     bytes,
     type: outType,
-    name: file.name.slice(0, 160) || "image",
+    name,
     size: bytes.byteLength,
   };
 };
@@ -102,6 +133,7 @@ interface SendImageArgs {
   image: PreparedImage;
   caption: string;
   replyToId: string | null;
+  expiresAt?: number;
 }
 
 /**
@@ -116,6 +148,7 @@ export const sendImageMessage = async ({
   image,
   caption,
   replyToId,
+  expiresAt,
 }: SendImageArgs): Promise<{
   message: DmMessage;
   attachment: MessageAttachment;
@@ -146,7 +179,8 @@ export const sendImageMessage = async ({
       roomId,
       await encryptDm(keyring, peerKey, caption),
       true,
-      replyToId
+      replyToId,
+      expiresAt
     );
   } catch (err) {
     // The upload is useless without its message; a retry uploads under a new name.
@@ -206,13 +240,13 @@ export const removeAttachmentFiles = async (
   if (error) throw new Error(error.message);
 };
 
-/** Downloads and decrypts one image into an object URL; the caller owns revoking it. Null when it can't be opened. */
+/** Downloads and decrypts one image. Null when it can't be opened. */
 export const loadAttachmentImage = async (
   attachment: MessageAttachment,
   keyring: DmKeyring,
   sentByMe: boolean,
   peerKey: JsonWebKey | null
-): Promise<string | null> => {
+): Promise<Blob | null> => {
   const path = attachmentObjectPath(attachment.file_url);
   if (!path) return null;
 
@@ -236,5 +270,5 @@ export const loadAttachmentImage = async (
     .toLowerCase();
   if (!IMAGE_TYPES.includes(type)) return null;
 
-  return URL.createObjectURL(new Blob([bytes], { type }));
+  return new Blob([bytes], { type });
 };

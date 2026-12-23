@@ -923,6 +923,11 @@ contextBridge.exposeInMainWorld("electron", {
   ) => ipcRenderer.invoke("chatHistory", accessToken, roomId, before, beforeId),
   chatPreview: (accessToken: string, roomId: string, messageId: string) =>
     ipcRenderer.invoke("chatPreview", accessToken, roomId, messageId),
+  /** `picture` is the https address of the sender's picture. */
+  showChatNotification: (title: string, body: string, picture?: string) =>
+    ipcRenderer.invoke("showChatNotification", title, body, picture),
+  chatSearch: (accessToken: string, query: string, roomId?: string) =>
+    ipcRenderer.invoke("chatSearch", accessToken, query, roomId),
   onChatRoomsChanged: (cb: (rooms: string[]) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, rooms: string[]) =>
       cb(rooms);
@@ -937,8 +942,8 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("chatVerify", accessToken, peerId, number),
   chatAcceptKey: (accessToken: string, peerId: string) =>
     ipcRenderer.invoke("chatAcceptKey", accessToken, peerId),
-  chatSendImage: (accessToken: string, roomId: string, image: unknown) =>
-    ipcRenderer.invoke("chatSendImage", accessToken, roomId, image),
+  chatSendFile: (accessToken: string, roomId: string, file: unknown) =>
+    ipcRenderer.invoke("chatSendFile", accessToken, roomId, file),
   chatGroupCreate: (accessToken: string, name: string, members: string[]) =>
     ipcRenderer.invoke("chatGroupCreate", accessToken, name, members),
   chatGroupSend: (
@@ -954,8 +959,8 @@ contextBridge.exposeInMainWorld("electron", {
       content,
       messageId
     ),
-  chatGroupSendImage: (accessToken: string, roomId: string, image: unknown) =>
-    ipcRenderer.invoke("chatGroupSendImage", accessToken, roomId, image),
+  chatGroupSendFile: (accessToken: string, roomId: string, file: unknown) =>
+    ipcRenderer.invoke("chatGroupSendFile", accessToken, roomId, file),
   chatGroupSync: (accessToken: string, roomId: string) =>
     ipcRenderer.invoke("chatGroupSync", accessToken, roomId),
   chatGroupAdd: (accessToken: string, roomId: string, members: string[]) =>
@@ -970,6 +975,14 @@ contextBridge.exposeInMainWorld("electron", {
     messageId: string,
     index: number
   ) => ipcRenderer.invoke("chatFile", accessToken, roomId, messageId, index),
+  chatSaveFile: (
+    accessToken: string,
+    roomId: string,
+    messageId: string,
+    index: number
+  ) =>
+    ipcRenderer.invoke("chatSaveFile", accessToken, roomId, messageId, index),
+  chatLinkPreview: (url: string) => ipcRenderer.invoke("chatLinkPreview", url),
   getGraphicsOverview: (games: { shop: GameShop; objectId: string }[]) =>
     ipcRenderer.invoke("getGraphicsOverview", games),
   getGameUpscalers: (shop: GameShop, objectId: string) =>

@@ -9,6 +9,7 @@ import {
   CheckboxField,
   Modal,
   ModalProps,
+  SelectField,
   TextField,
 } from "@renderer/components";
 import { useToast, useUserDetails } from "@renderer/hooks";
@@ -24,7 +25,13 @@ import {
   setSharePlaying,
 } from "../../friends/messapp/presence";
 import { fetchMyChimaeraProfile } from "../../friends/messapp/profile";
-import { PROFILE_LIMITS } from "../../friends/messapp/profile-merge";
+import {
+  PROFILE_LIMITS,
+  STATUS_DURATIONS,
+  isStatusExpired,
+  statusExpiry,
+  type StatusDuration,
+} from "../../friends/messapp/profile-merge";
 import { syncLocalProfileToFriends } from "../../friends/messapp/sync-profile";
 import {
   logoutMessapp,
@@ -86,13 +93,22 @@ export function EditProfileModal(
   }, [setValue, userDetails]);
 
   const friendsUserId = useMessappUserId();
+  const [savedExpiry, setSavedExpiry] = useState<string | null>(null);
+  const [clearAfter, setClearAfter] = useState<StatusDuration | "keep">(
+    "forever"
+  );
   const [sharePlaying, setSharePlayingState] = useState(getSharePlaying);
 
   useEffect(() => {
     if (!friendsUserId) return;
 
     fetchMyChimaeraProfile(friendsUserId)
-      .then((profile) => setValue("status", profile?.status_text ?? ""))
+      .then((profile) => {
+        if (!profile || isStatusExpired(profile.status_expires_at)) return;
+        setValue("status", profile.status_text ?? "");
+        setSavedExpiry(profile.status_expires_at);
+        setClearAfter(profile.status_expires_at ? "keep" : "forever");
+      })
       .catch((err) => logger.error("Failed to load Friends status", err));
   }, [friendsUserId, setValue]);
 
@@ -106,7 +122,15 @@ export function EditProfileModal(
         await Promise.allSettled([fetchUserDetails(), getUserProfile()]);
         // The local save already worked; a Friends outage only gets a warning.
         await syncLocalProfileToFriends(
-          friendsUserId ? status : undefined
+          friendsUserId
+            ? {
+                text: status,
+                expiresAt:
+                  clearAfter === "keep"
+                    ? savedExpiry
+                    : statusExpiry(clearAfter),
+              }
+            : undefined
         ).catch((err) => {
           logger.error("Failed to sync profile to Friends", err);
           showErrorToast(t("friends_sync_failed"));
@@ -230,13 +254,43 @@ export function EditProfileModal(
           </label>
 
           {friendsUserId && (
-            <TextField
-              {...register("status")}
-              label={t("friends_status")}
-              maxLength={PROFILE_LIMITS.status_text}
-              containerProps={{ style: { width: "100%" } }}
-              error={errors.status?.message}
-            />
+            <>
+              <TextField
+                {...register("status")}
+                label={t("friends_status")}
+                maxLength={PROFILE_LIMITS.status_text}
+                containerProps={{ style: { width: "100%" } }}
+                error={errors.status?.message}
+              />
+              <SelectField
+                label={t("status_clear_after")}
+                value={clearAfter}
+                options={[
+                  ...(savedExpiry
+                    ? [
+                        {
+                          key: "keep",
+                          value: "keep",
+                          label: t("status_clear_keep", {
+                            time: new Date(savedExpiry).toLocaleTimeString([], {
+                              hour: "numeric",
+                              minute: "2-digit",
+                            }),
+                          }),
+                        },
+                      ]
+                    : []),
+                  ...STATUS_DURATIONS.map((duration) => ({
+                    key: duration,
+                    value: duration,
+                    label: t(`status_clear_${duration}`),
+                  })),
+                ]}
+                onChange={(event) =>
+                  setClearAfter(event.target.value as StatusDuration | "keep")
+                }
+              />
+            </>
           )}
         </div>
 

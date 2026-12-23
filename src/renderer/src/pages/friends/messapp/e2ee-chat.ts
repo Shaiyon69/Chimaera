@@ -16,10 +16,13 @@ export const chatToken = async () => {
   return value;
 };
 
-export const deviceName = () =>
-  navigator.userAgent.includes("Windows")
-    ? "Chimaera on Windows"
-    : "Chimaera on Linux";
+export const deviceName = () => {
+  // Android's user agent also says Linux.
+  const system = ["Windows", "Android"].find((name) =>
+    navigator.userAgent.includes(name)
+  );
+  return `Chimaera on ${system ?? "Linux"}`;
+};
 
 /** Where this device stands; one value for the whole app, set on sign-in. */
 export type E2eePhase = "off" | "loading" | "recover" | "ready" | "error";

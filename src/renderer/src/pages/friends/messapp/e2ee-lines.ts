@@ -7,6 +7,15 @@ export interface SystemLine {
   target: string | null;
 }
 
+/** Mirrors the global `ChatLinkPreview`. */
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description: string;
+  site: string;
+  image?: string;
+}
+
 /** One message as the chat panel shows it, whichever format it came in. */
 export interface ChatLine {
   id: string;
@@ -23,7 +32,10 @@ export interface ChatLine {
   oldPhotos?: number;
   /** A group's membership line, shown in grey instead of a bubble. */
   system?: SystemLine;
-  /** Set only on text sent from here that the server hasn't confirmed. */
+  /** When it disappears, milliseconds since the Unix epoch. */
+  expiresAt?: number;
+  preview?: LinkPreview;
+  /** Set only on messages sent from here that the server hasn't confirmed. */
   status?: "sending" | "failed";
 }
 
@@ -40,6 +52,8 @@ export interface StoredMessage {
   files?: { name: string; mime: string; size: number; spoiler: boolean }[];
   oldPhotos?: number;
   system?: SystemLine;
+  expiresAt?: number;
+  preview?: LinkPreview;
 }
 
 /** Attachment ids of the new format are `<message id>:<file index>`; Rust opens the file by both. */
@@ -68,6 +82,8 @@ export const toChatLine = (
   replyToId: message.replyTo ?? null,
   oldPhotos: message.oldPhotos,
   system: message.system,
+  expiresAt: message.expiresAt,
+  preview: message.preview,
   edited: message.edited,
   reactions: Object.entries(message.reactions).flatMap(([emoji, users]) =>
     users.map((profile_id) => ({ profile_id, emoji }))
@@ -79,6 +95,9 @@ const LOCAL = "local-";
 /** The id of a line the server hasn't confirmed; the message goes out under the part after the prefix. */
 export const localId = () => `${LOCAL}${crypto.randomUUID()}`;
 export const messageIdOf = (id: string) => id.slice(LOCAL.length);
+/** The same before and after the server confirms, so a voice message playing isn't cut off. */
+export const lineKey = (id: string) =>
+  id.startsWith(LOCAL) ? messageIdOf(id) : id;
 
 /**
  * Newer copies replace older ones by id; lines still sending stay last, unless the stored

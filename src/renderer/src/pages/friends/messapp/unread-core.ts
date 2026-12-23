@@ -3,7 +3,7 @@ export interface LatestMessage {
   mine: boolean;
 }
 
-/** peer id → created_at of the newest message already seen. */
+/** peer id → created_at of the newest message already seen; "" once marked unread by hand. */
 export type ReadMarks = Record<string, string>;
 
 /**
@@ -13,7 +13,9 @@ export type ReadMarks = Record<string, string>;
 export const isUnread = (
   latest: LatestMessage | undefined,
   readAt: string | undefined
-) => !!latest && !latest.mine && (!readAt || latest.createdAt > readAt);
+) =>
+  !!latest &&
+  (readAt === "" || (!latest.mine && (!readAt || latest.createdAt > readAt)));
 
 export const unreadPeers = (
   latest: Map<string, LatestMessage>,

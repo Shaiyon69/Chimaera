@@ -39,10 +39,20 @@ export default function Friends() {
     setActive(null);
     setActiveGroupId(null);
   }, [openParam]);
+  // A message picked in the list's search; the chat it is in clears it once shown.
+  const [jump, setJump] = useState<{ chat: string; message: string } | null>(
+    null
+  );
+  const jumped = useCallback(() => setJump(null), []);
   const openGroup = (groupId: string) => {
     setActive(null);
     setActiveGroupId(groupId);
     pushOpen(groupId);
+  };
+  const openFriend = (friend: FriendRow) => {
+    setActiveGroupId(null);
+    setActive(friend);
+    pushOpen(friend.profile.id);
   };
   const [activity, setActivity] = useState(0);
   // Stable so the chat's realtime subscription isn't rebuilt on every render.
@@ -115,10 +125,14 @@ export default function Friends() {
         activeId={activeId}
         lastMessages={lastMessages}
         presenceOf={presenceOf}
-        onSelect={(friend) => {
-          setActiveGroupId(null);
-          setActive(friend);
-          pushOpen(friend.profile.id);
+        onSelect={openFriend}
+        onOpenMessage={(chat, message) => {
+          const friend = messappState.friends.find(
+            (f) => f.profile.id === chat
+          );
+          if (friend) openFriend(friend);
+          else openGroup(chat);
+          setJump({ chat, message });
         }}
         onSelectGroup={openGroup}
         onGroupCreated={async (groupId) => {
@@ -163,6 +177,8 @@ export default function Friends() {
               await refreshGroups();
             }}
             presence={presenceOf(activeGroup.id)}
+            jumpTo={jump?.chat === activeGroup.id ? jump.message : undefined}
+            onJumped={jumped}
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onBack={isMobile ? () => navigate(-1) : undefined}
@@ -178,6 +194,8 @@ export default function Friends() {
               await messappState.refreshFriends();
             }}
             presence={presenceOf(active.profile.id)}
+            jumpTo={jump?.chat === active.profile.id ? jump.message : undefined}
+            onJumped={jumped}
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onActivity={bumpActivity}

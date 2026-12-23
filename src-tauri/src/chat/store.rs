@@ -11,6 +11,9 @@ use std::sync::Mutex;
 /// this key is never uploaded or shared with the backup.
 type LocalKey = BackupKey;
 
+/// Two first opens at once must not each make a key: rows sealed with the lost one never open.
+static KEY: Mutex<()> = Mutex::new(());
+
 pub struct ChatStore {
     conn: Mutex<Connection>,
     key: LocalKey,
@@ -36,6 +39,7 @@ impl ChatStore {
              );",
         )
         .map_err(|e| e.to_string())?;
+        let making = KEY.lock().map_err(|_| "Chat storage lock poisoned")?;
         let key = match secrets.get(&key_name(uid)).map_err(|e| e.to_string())? {
             Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Chat storage key is damaged".to_string())?,
             None => {
@@ -50,6 +54,7 @@ impl ChatStore {
                 key
             }
         };
+        drop(making);
         Ok(Self { conn: Mutex::new(conn), key })
     }
 
@@ -84,6 +89,13 @@ impl ChatStore {
     }
 
     /// Every value of one kind, in no particular order.
+    /// Every kind that starts with `prefix`.
+    pub fn kinds(&self, prefix: &str) -> Result<Vec<String>, String> {
+        let conn = self.conn.lock().map_err(|_| "Chat storage lock poisoned")?;
+        let mut stmt = conn.prepare("SELECT DISTINCT kind FROM sealed WHERE substr(kind, 1, length(?1)) = ?1").map_err(|e| e.to_string())?;
+        stmt.query_map(params![prefix], |r| r.get(0)).and_then(Iterator::collect).map_err(|e| e.to_string())
+    }
+
     pub fn list(&self, kind: &str) -> Result<Vec<Vec<u8>>, String> {
         let rows: Vec<(String, Vec<u8>)> = {
             let conn = self.conn.lock().map_err(|_| "Chat storage lock poisoned")?;
@@ -116,6 +128,21 @@ mod tests {
         assert_eq!(store.get("device", "other").unwrap(), None);
         let raw = std::fs::read(&path).unwrap();
         assert!(!raw.windows(14).any(|w| w == b"secret ratchet"));
+    }
+
+    #[test]
+    fn first_opens_at_the_same_time_share_one_key() {
+        let (_dir, path) = file();
+        let secrets = MemoryStore::default();
+        ChatStore::open(&path, "other", &secrets).unwrap();
+        let stores: Vec<_> = std::thread::scope(|s| {
+            let opens: Vec<_> = (0..8).map(|_| s.spawn(|| ChatStore::open(&path, "u1", &secrets).unwrap())).collect();
+            opens.into_iter().map(|o| o.join().unwrap()).collect()
+        });
+        stores[0].put("device", "state", b"x").unwrap();
+        for store in &stores {
+            assert_eq!(store.get("device", "state").unwrap().unwrap(), b"x");
+        }
     }
 
     #[test]

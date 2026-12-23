@@ -29,20 +29,41 @@ export type MergedProfile<T extends BaseProfile> = Omit<
 const filled = (value: string | null | undefined) =>
   value && value.trim() ? value : null;
 
+export type StatusDuration = "forever" | "hour" | "four_hours" | "today";
+
+export const STATUS_DURATIONS: StatusDuration[] = [
+  "forever",
+  "hour",
+  "four_hours",
+  "today",
+];
+
+export const statusExpiry = (duration: StatusDuration, now = new Date()) => {
+  if (duration === "forever") return null;
+  if (duration !== "today") {
+    const hours = duration === "hour" ? 1 : 4;
+    return new Date(now.getTime() + hours * 3_600_000).toISOString();
+  }
+  const end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+  return end.toISOString();
+};
+
+export const isStatusExpired = (expiresAt: string | null | undefined) =>
+  !!expiresAt && new Date(expiresAt).getTime() < Date.now();
+
 export const applyChimaeraProfile = <T extends BaseProfile>(
   base: T,
   override: ChimaeraProfile | undefined
 ): MergedProfile<T> => {
-  const statusExpired =
-    !!override?.status_expires_at &&
-    new Date(override.status_expires_at).getTime() < Date.now();
-
   return {
     ...base,
     display_name: filled(override?.display_name),
     // Never fall back to the MESSAPP avatar/status; the two apps keep separate profiles.
     avatar_url: filled(override?.avatar_url),
-    status_text: statusExpired ? null : filled(override?.status_text),
+    status_text: isStatusExpired(override?.status_expires_at)
+      ? null
+      : filled(override?.status_text),
     bio: filled(override?.bio),
     banner_url: filled(override?.banner_url),
   };

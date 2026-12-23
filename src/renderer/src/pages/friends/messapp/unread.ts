@@ -73,6 +73,14 @@ export const markRead = (peer: string) => {
   publish();
 };
 
+/** Lights the chat up again until it is next opened. This device only. */
+export const markUnread = (peer: string) => {
+  if (!latest.has(peer)) return;
+  read = { ...read, [peer]: "" };
+  persist();
+  publish();
+};
+
 /** Names for the unread chats, by peer id. */
 export const setChats = (next: Map<string, ChatInfo>) => {
   chats = next;
@@ -117,13 +125,14 @@ export const recordMessage = (peer: string, message: LatestMessage) => {
   if (current && current.createdAt >= message.createdAt) return false;
 
   latest = new Map(latest).set(peer, message);
-  if (!message.mine && isWatching(peer)) {
+  // Answering counts as reading, also from another device.
+  if (message.mine || isWatching(peer)) {
     read = { ...read, [peer]: message.createdAt };
     persist();
   }
   publish();
 
-  return isUnread(message, read[peer]);
+  return !message.mine && isUnread(message, read[peer]);
 };
 
 const subscribe = (listener: () => void) => {
@@ -139,6 +148,14 @@ export const useUnreadPeers = () =>
     subscribe,
     () => unread,
     () => unread
+  );
+
+/** Every chat's newest message, by friend or group id. */
+export const useLatestMessages = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => latest,
+    () => latest
   );
 
 /** The same peers with what the notifications page shows for them. */

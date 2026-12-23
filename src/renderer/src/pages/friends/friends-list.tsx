@@ -1,12 +1,22 @@
 import { iconImage } from "@shared";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, PlusIcon, XIcon } from "@primer/octicons-react";
+import {
+  CheckIcon,
+  DotFillIcon,
+  PinIcon,
+  PlusIcon,
+  SearchIcon,
+  XIcon,
+} from "@primer/octicons-react";
 
 import { Button, TextField } from "@renderer/components";
+import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
+import { EmojiText } from "./emoji-text";
 import {
   acceptFriendRequest,
+  fetchDmMembers,
   removeFriendship,
   searchProfiles,
   sendFriendRequest,
@@ -14,17 +24,32 @@ import {
   type FriendRow,
   type MessappProfile,
 } from "./messapp/api";
+import { stripEffects } from "./messapp/effects-core";
+import { logger } from "@renderer/logger";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
 import { groupInitials, groupTitle } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
-import { sortByRecency, type LastMessage } from "./messapp/recency";
+import {
+  dmPeerRooms,
+  sortByRecency,
+  type LastMessage,
+} from "./messapp/recency";
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
-import { useUnreadPeers } from "./messapp/unread";
+import { chatTime, pinnedFirst } from "./messapp/chat-feel-core";
+import { readPinned, togglePinned } from "./messapp/pinned-chats";
+import {
+  markRead,
+  markUnread,
+  useLatestMessages,
+  useUnreadPeers,
+} from "./messapp/unread";
 import type { FriendsStatus } from "./messapp/use-messapp";
+import { MessageHits } from "./message-search";
 import { NewGroupModal } from "./new-group-modal";
 import { PersonAvatar } from "./person-avatar";
+import { useTouchGestures } from "./use-touch-gestures";
 
 type Tab = "chats" | "groups" | "friends";
 
@@ -40,6 +65,8 @@ interface FriendsListProps {
   presenceOf: (id: string) => FriendPresence;
   onSelect: (friend: FriendRow) => void;
   onSelectGroup: (groupId: string) => void;
+  /** `chatId` is a friend's id or a group's. */
+  onOpenMessage: (chatId: string, messageId: string) => void;
   onGroupCreated: (groupId: string) => Promise<void>;
   onChanged: () => Promise<void>;
   onRetry: () => Promise<void>;
@@ -52,6 +79,8 @@ function PersonLabel({
   unread,
   initials,
   previewFirst,
+  lastAt,
+  pinned,
 }: Readonly<{
   profile: MessappProfile;
   preview?: string;
@@ -60,6 +89,9 @@ function PersonLabel({
   initials?: string;
   /** Chats lead with the last message; the friends list leads with what they play. */
   previewFirst?: boolean;
+  /** When the chat's newest message came. */
+  lastAt?: string;
+  pinned?: boolean;
 }>) {
   const isPlaying = !!presence?.playing;
   const { t } = useTranslation("messapp");
@@ -103,11 +135,43 @@ function PersonLabel({
                 : ""
             }`}
           >
-            {subline}
+            <EmojiText text={subline} />
           </span>
         )}
       </span>
-      {unread && <span className="friends__unread" title={t("unread")} />}
+      {(lastAt || pinned || unread) && (
+        <span className="friends__meta">
+          {lastAt && (
+            <time
+              className="friends__when"
+              dateTime={lastAt}
+              title={new Date(lastAt).toLocaleString()}
+            >
+              {chatTime(lastAt)}
+            </time>
+          )}
+          <span className="friends__marks">
+            {pinned && (
+              <span
+                className="friends__pin"
+                role="img"
+                aria-label={t("pinned")}
+                title={t("pinned")}
+              >
+                <PinIcon size={12} />
+              </span>
+            )}
+            {unread && (
+              <span
+                className="friends__unread"
+                role="img"
+                aria-label={t("unread")}
+                title={t("unread")}
+              />
+            )}
+          </span>
+        </span>
+      )}
       {presence?.playing?.iconUrl && (
         <img
           className="friends__game-icon"
@@ -130,12 +194,22 @@ export function FriendsList({
   presenceOf,
   onSelect,
   onSelectGroup,
+  onOpenMessage,
   onGroupCreated,
   onChanged,
   onRetry,
 }: Readonly<FriendsListProps>) {
   const { t } = useTranslation("messapp");
   const unread = useUnreadPeers();
+  const latest = useLatestMessages();
+  const [pinned, setPinned] = useState(() => readPinned(userId));
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
+    null
+  );
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const gestures = useTouchGestures({
+    onMenu: (id, x, y) => setMenu({ id, x, y }),
+  });
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MessappProfile[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -173,9 +247,9 @@ export function FriendsList({
     const last = lastMessages.get(friend.profile.id);
     if (!last || last.cached) return undefined;
 
-    let body = last.text;
+    let body = last.text && stripEffects(last.text);
     if (last.text === null) body = t("preview_encrypted");
-    else if (last.text === "") body = t("preview_image");
+    else if (last.text === "") body = t("preview_attachment");
 
     return last.mine ? t("preview_you", { text: body }) : (body ?? undefined);
   };
@@ -189,7 +263,73 @@ export function FriendsList({
   );
 
   // Friends with a conversation, newest first.
-  const chats = accepted.filter((f) => lastMessages.has(f.profile.id));
+  const chats = pinnedFirst(
+    accepted.filter((f) => lastMessages.has(f.profile.id)),
+    pinned,
+    (f) => f.profile.id
+  );
+  const groupChats = pinnedFirst(
+    (groups ?? []).toSorted((a, b) =>
+      (latest.get(b.id)?.createdAt ?? "").localeCompare(
+        latest.get(a.id)?.createdAt ?? ""
+      )
+    ),
+    pinned,
+    (g) => g.id
+  );
+  const activeNow = [...playingNow, ...onlineNow];
+
+  // Typing narrows your own chats at once; Enter or the button looks for new people.
+  const filter = query.trim().toLowerCase();
+  const matches = (text?: string | null) =>
+    Boolean(text?.toLowerCase().includes(filter));
+  const foundFriends = filter
+    ? accepted.filter(
+        ({ profile }) =>
+          matches(shownName(profile)) || matches(profile.username)
+      )
+    : [];
+  const foundGroups = filter
+    ? groupChats.filter((g) => matches(groupTitle(g, userId, t("group"))))
+    : [];
+
+  // Which friend each room is with, for message results; read when a search starts.
+  const [peerOfRoom, setPeerOfRoom] = useState<Map<string, string> | null>(
+    null
+  );
+  const [peersFailed, setPeersFailed] = useState(false);
+  const filtering = filter !== "";
+  const loadPeers = useCallback(() => {
+    setPeersFailed(false);
+    fetchDmMembers()
+      .then((members) =>
+        setPeerOfRoom(
+          new Map(
+            [...dmPeerRooms(members, userId)].map(([peer, room]) => [
+              room,
+              peer,
+            ])
+          )
+        )
+      )
+      .catch((err) => {
+        logger.error("Failed to load chats for search", err);
+        setPeersFailed(true);
+      });
+  }, [userId]);
+  useEffect(() => {
+    if (filtering) loadPeers();
+  }, [filtering, loadPeers]);
+
+  /** The chat a room belongs to, or null when it is with no current friend or group. */
+  const chatOfRoom = (room: string) => {
+    const group = groups?.find((g) => g.id === room);
+    if (group) return { id: room, name: groupTitle(group, userId, t("group")) };
+    const friend = accepted.find((f) => f.profile.id === peerOfRoom?.get(room));
+    return friend
+      ? { id: friend.profile.id, name: shownName(friend.profile) }
+      : null;
+  };
   const badges: Record<Tab, boolean> = {
     chats: chats.some((f) => unread.has(f.profile.id)),
     groups: (groups ?? []).some((g) => unread.has(g.id)),
@@ -202,6 +342,7 @@ export function FriendsList({
       <li
         key={friend.friendship.id}
         className={`friends__row friends__row--${kind}`}
+        data-gesture-id={friend.profile.id}
         style={
           presence.playing
             ? ({
@@ -224,11 +365,47 @@ export function FriendsList({
             presence={presence}
             unread={unread.has(friend.profile.id)}
             previewFirst={inChats}
+            lastAt={
+              inChats
+                ? lastMessages.get(friend.profile.id)?.createdAt
+                : undefined
+            }
+            pinned={inChats && pinned.includes(friend.profile.id)}
           />
         </button>
       </li>
     );
   };
+
+  const groupRow = (group: ChatGroup) => (
+    <li key={group.id} className="friends__row" data-gesture-id={group.id}>
+      <button
+        type="button"
+        className={`friends__select ${
+          activeId === group.id ? "friends__select--active" : ""
+        }`}
+        aria-current={activeId === group.id ? "true" : undefined}
+        onClick={() => onSelectGroup(group.id)}
+      >
+        <PersonLabel
+          profile={{
+            id: group.id,
+            username: groupTitle(group, userId, t("group")),
+            unique_tag: null,
+            public_key: null,
+          }}
+          initials={groupInitials(group, userId)}
+          preview={t(
+            unread.has(group.id) ? "new_group_message" : "member_count",
+            { count: group.members.length }
+          )}
+          unread={unread.has(group.id)}
+          lastAt={latest.get(group.id)?.createdAt}
+          pinned={pinned.includes(group.id)}
+        />
+      </button>
+    </li>
+  );
 
   // Each action refreshes the list; failures map to one of two calm messages, never raw SDK text.
   // `key` names the row so only its buttons lock while the request is in flight.
@@ -253,8 +430,7 @@ export function FriendsList({
     setSearched(false);
   };
 
-  const search = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const search = async () => {
     setError(null);
 
     const trimmed = query.trim();
@@ -290,15 +466,23 @@ export function FriendsList({
 
   return (
     <aside className="friends__list">
-      <form className="friends__search" onSubmit={search}>
+      <form
+        className="friends__search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void search();
+        }}
+      >
         <TextField
           ref={searchRef}
           placeholder={t("search_placeholder")}
+          aria-keyshortcuts="Control+K"
           aria-label={t("search_placeholder")}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
             setSearched(false);
+            setResults([]);
           }}
           onKeyDown={(event) => {
             if (event.key === "Escape") clearSearch();
@@ -325,11 +509,51 @@ export function FriendsList({
       </div>
 
       {/* Only this part scrolls, so search stays in reach in a long list. */}
-      <div className="friends__scroll">
+      <div className="friends__scroll" {...gestures}>
         {error && (
           <p className="friends__error" role="alert">
             {error}
           </p>
+        )}
+
+        {filter && (
+          <>
+            {foundFriends.length + foundGroups.length > 0 && (
+              <ul className="friends__group">
+                {foundFriends.map((friend) => friendRow(friend, "chat", true))}
+                {foundGroups.map(groupRow)}
+              </ul>
+            )}
+            {e2eePhase === "ready" && !peerOfRoom && peersFailed && (
+              <div className="friends__retry" role="alert">
+                <p className="friends__error">{t("network_error")}</p>
+                <Button theme="outline" onClick={loadPeers}>
+                  {t("retry")}
+                </Button>
+              </div>
+            )}
+            {e2eePhase === "ready" && peerOfRoom && (
+              <MessageHits
+                userId={userId}
+                query={query}
+                labelOf={({ room }) => chatOfRoom(room)?.name ?? null}
+                onOpen={({ room, id }) => {
+                  const chat = chatOfRoom(room);
+                  if (chat) onOpenMessage(chat.id, id);
+                }}
+              />
+            )}
+            {!searched && (
+              <button
+                type="button"
+                className="friends__new-group"
+                onClick={() => void search()}
+              >
+                <SearchIcon size={14} />
+                {t("find_people", { query: query.trim() })}
+              </button>
+            )}
+          </>
         )}
 
         {searched && results.length === 0 && (
@@ -366,8 +590,39 @@ export function FriendsList({
           </>
         )}
 
-        {tab === "chats" && (
+        {!filter && tab === "chats" && (
           <div className="friends__tab-panel" role="tabpanel">
+            {activeNow.length > 0 && (
+              <ul className="friends__active" aria-label={t("active_now")}>
+                {activeNow.map((friend) => {
+                  const { playing } = presenceOf(friend.profile.id);
+                  return (
+                    <li key={friend.friendship.id}>
+                      <button
+                        type="button"
+                        className="friends__active-person"
+                        title={
+                          playing
+                            ? t("playing", { game: playing.title })
+                            : t("online")
+                        }
+                        onClick={() => onSelect(friend)}
+                      >
+                        <span
+                          className={`friends__avatar${playing ? " friends__avatar--playing" : ""}`}
+                        >
+                          <PersonAvatar profile={friend.profile} large />
+                          {!playing && <span className="friends__online" />}
+                        </span>
+                        <span className="friends__active-name">
+                          {shownName(friend.profile)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {status}
             {friendsStatus === "ready" && chats.length === 0 && (
               <p className="friends__empty">{t("no_chats")}</p>
@@ -380,7 +635,7 @@ export function FriendsList({
           </div>
         )}
 
-        {tab === "groups" && (
+        {!filter && tab === "groups" && (
           <div className="friends__tab-panel" role="tabpanel">
             {/* Groups are always encrypted, so this PC must be set up first. */}
             {e2eePhase === "ready" && accepted.length > 0 && (
@@ -397,42 +652,12 @@ export function FriendsList({
               <p className="friends__empty">{t("no_groups")}</p>
             )}
             {groups && groups.length > 0 && (
-              <ul className="friends__group">
-                {groups.map((group) => (
-                  <li key={group.id} className="friends__row">
-                    <button
-                      type="button"
-                      className={`friends__select ${
-                        activeId === group.id ? "friends__select--active" : ""
-                      }`}
-                      aria-current={activeId === group.id ? "true" : undefined}
-                      onClick={() => onSelectGroup(group.id)}
-                    >
-                      <PersonLabel
-                        profile={{
-                          id: group.id,
-                          username: groupTitle(group, userId, t("group")),
-                          unique_tag: null,
-                          public_key: null,
-                        }}
-                        initials={groupInitials(group, userId)}
-                        preview={t(
-                          unread.has(group.id)
-                            ? "new_group_message"
-                            : "member_count",
-                          { count: group.members.length }
-                        )}
-                        unread={unread.has(group.id)}
-                      />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ul className="friends__group">{groupChats.map(groupRow)}</ul>
             )}
           </div>
         )}
 
-        {tab === "friends" && (
+        {!filter && tab === "friends" && (
           <div className="friends__tab-panel" role="tabpanel">
             {incoming.length > 0 && (
               <>
@@ -531,6 +756,39 @@ export function FriendsList({
           </div>
         )}
       </div>
+
+      {menu && (
+        <ContextMenu
+          visible
+          position={menu}
+          onClose={closeMenu}
+          items={[
+            {
+              id: "pin",
+              label: t(pinned.includes(menu.id) ? "unpin_chat" : "pin_chat"),
+              icon: <PinIcon size={16} />,
+              onClick: () => setPinned(togglePinned(userId, menu.id)),
+            },
+            ...(latest.has(menu.id)
+              ? [
+                  unread.has(menu.id)
+                    ? {
+                        id: "read",
+                        label: t("mark_read"),
+                        icon: <CheckIcon size={16} />,
+                        onClick: () => markRead(menu.id),
+                      }
+                    : {
+                        id: "unread",
+                        label: t("mark_unread"),
+                        icon: <DotFillIcon size={16} />,
+                        onClick: () => markUnread(menu.id),
+                      },
+                ]
+              : []),
+          ]}
+        />
+      )}
 
       <NewGroupModal
         visible={creatingGroup}

@@ -1,5 +1,6 @@
 import { iconImage } from "@shared";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,11 +11,25 @@ import {
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
+  ArrowDownIcon,
+  ClockIcon,
+  CopyIcon,
+  EyeClosedIcon,
+  EyeIcon,
+  FileIcon,
+  ChevronRightIcon,
+  DeviceCameraIcon,
   ImageIcon,
+  PlusIcon,
+  DownloadIcon,
+  PaintbrushIcon,
   KebabHorizontalIcon,
   PencilIcon,
   PersonIcon,
   ReplyIcon,
+  SearchIcon,
+  SmileyIcon,
+  SparkleFillIcon,
   XIcon,
   LockIcon,
   PaperAirplaneIcon,
@@ -22,7 +37,10 @@ import {
   InfoIcon,
   PeopleIcon,
   ArrowLeftIcon,
+  ThumbsupIcon,
+  TrashIcon,
 } from "@primer/octicons-react";
+import { ImagePlay, Mic } from "lucide-react";
 
 import {
   Button,
@@ -30,6 +48,7 @@ import {
   Modal,
   TextField,
 } from "@renderer/components";
+import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { logger } from "@renderer/logger";
 import { isMobile } from "@renderer/helpers";
@@ -52,12 +71,36 @@ import {
 } from "./messapp/api";
 import { decryptDm, encryptDm, type DmKeyring } from "./messapp/dm-crypto";
 import { classifyUnlockError, isNetworkError } from "./messapp/errors";
-import { IMAGE_TYPES } from "./messapp/attachment-blob";
+import { GIFS_ENABLED, GifModal } from "./gif-modal";
 import { groupInitials } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
 import { dayDiff, groupLines } from "./messapp/message-groups";
+import { isJumboEmoji, seenMessage } from "./messapp/chat-feel-core";
+import {
+  applyMessageEffect,
+  applyWordEffect,
+  parseMessageEffect,
+  stripEffects,
+  type ScreenEffectName,
+} from "./messapp/effects-core";
+import { CHIMAERA_EMOJIS, type ChimaeraEmoji } from "./messapp/emoji-core";
+import {
+  applyMention,
+  findMentionQuery,
+  matchPeople,
+  normalizeMention,
+  type MentionNames,
+} from "./messapp/mentions-core";
+import { useChatLook } from "./messapp/chat-look";
+import { themeVars, wallpaperStyle } from "./messapp/chat-look-core";
+import { ChatLookModal } from "./chat-look-modal";
+import {
+  useMessageTimes,
+  useReads,
+  useReportRead,
+} from "./messapp/read-receipts";
 import {
   TYPING_SEND_MS,
   TYPING_SHOW_MS,
@@ -73,8 +116,18 @@ import {
   type MessageAttachment,
   type PreparedImage,
 } from "./messapp/attachments";
+import {
+  DISAPPEAR_CHOICES,
+  isExpired,
+  readDisappear,
+  renewedExpiry,
+  saveDisappear,
+} from "./messapp/disappearing-core";
+import { chatFiles } from "./messapp/file-cache";
+import { firstLink } from "./messapp/link-preview-core";
 import { hideMessage, readHidden } from "./messapp/hidden-messages";
 import {
+  QUICK_REACTIONS,
   groupReactions,
   nextReaction,
   withReaction,
@@ -88,6 +141,7 @@ import {
 } from "./messapp/e2ee-chat";
 import {
   fileIndex,
+  lineKey,
   localId,
   mergeLatest,
   messageIdOf,
@@ -100,8 +154,31 @@ import { LinkDevice } from "./security/link-device";
 import { SafetyNumber } from "./security/safety-number";
 import "./security/security.scss";
 import { PersonAvatar } from "./person-avatar";
-import { MessageToolbar } from "./message-toolbar";
+import { MessageToolbar, type MessageAction } from "./message-toolbar";
+import { useTouchGestures } from "./use-touch-gestures";
 import { SpoilerImage } from "./spoiler-image";
+import { CameraCapture } from "./camera-capture";
+import { ChatFile } from "./chat-file";
+import { onRoomsSynced } from "./messapp/synced-rooms";
+import { DisappearModal } from "./disappear-modal";
+import { EffectBubble } from "./effect-bubble";
+import { EffectModal } from "./effect-modal";
+import { ChatSearchModal } from "./message-search";
+import { EmojiText } from "./emoji-text";
+import { FileTypeIcon } from "./file-type-icon";
+import { ScreenEffect } from "./screen-effect";
+import { FileViewer } from "./file-viewer";
+import { PhotoViewer } from "./photo-viewer";
+import { LinkCard } from "./link-card";
+import { MediaEditor } from "./media-editor";
+import { previewOf, useLinkPreview } from "./use-link-preview";
+import { useVoiceRecorder } from "./use-voice-recorder";
+import {
+  KEYBOARD_NAME,
+  MAX_FILE_BYTES,
+  clock,
+  fileKind,
+} from "./messapp/file-kinds-core";
 import { MessageText } from "./message-text";
 
 // MESSAPP's undo window: the message is gone from view at once and deleted when this runs out.
@@ -119,6 +196,44 @@ const IMAGE_ERROR_KEYS = {
 // Closer than this to the bottom counts as "reading the latest", so new messages keep the view pinned.
 const STICK_TO_BOTTOM_PX = 80;
 
+// Further up than this, a button leads back to the newest message.
+const SHOW_JUMP_PX = 300;
+
+const DOUBLE_TAP_MS = 300;
+
+// The thumbs-up takes the send button's place right after a send, so a second tap must not hit it.
+const THUMB_GUARD_MS = 600;
+const THUMB = "👍";
+
+const PREVIEW_KEYS = {
+  image: "preview_image",
+  video: "preview_video",
+  voice: "preview_voice",
+  file: "preview_file",
+} as const;
+
+// How long a message sent right after its link waits for the preview.
+const PREVIEW_WAIT_MS = 2500;
+
+// How often a chat with disappearing messages looks for ones whose time is up.
+const EXPIRY_CHECK_MS = 15_000;
+
+// A reply can point far back; past this many pages the search gives up.
+const MAX_SEARCH_PAGES = 10;
+// Search results sit in this device's own history, so paging back to one is cheap.
+const MAX_JUMP_PAGES = 100;
+
+const isEditable = (file: PreparedImage) =>
+  file.type !== "image/gif" &&
+  ["image", "video"].includes(fileKind(file.type, file.name));
+
+const readFile = async (file: File): Promise<PreparedImage> => ({
+  bytes: await file.arrayBuffer(),
+  type: file.type,
+  name: file.name,
+  size: file.size,
+});
+
 const UNLOCK_ERROR_KEYS = {
   wrong_pin: "wrong_pin",
   no_backup: "no_backup",
@@ -128,14 +243,38 @@ const UNLOCK_ERROR_KEYS = {
 } as const;
 
 /** What the composer is attached to, if anything. */
+/** What a message row can start. Read through a ref, so a row that did not redraw still acts on the current chat. */
+interface RowActions {
+  react: (line: ChatLine, emoji: string) => Promise<void>;
+  startReply: (line: ChatLine) => void;
+  startEdit: (line: ChatLine) => void;
+  showMessage: (id: string) => void;
+  loadOlder: (target?: string) => Promise<void>;
+  retrySend: (line: ChatLine) => void;
+  tapMessage: (event: React.MouseEvent, line: ChatLine) => void;
+}
+
+interface RowsProps {
+  render: () => React.ReactNode;
+  deps: unknown[];
+}
+
+const Rows = ({ render }: Readonly<RowsProps>) => render();
+
+/** Draws again only when a dep changes: typing must not redraw the whole history. */
+const FrozenRows = memo(Rows, (before, after) =>
+  before.deps.every((dep, i) => Object.is(dep, after.deps[i]))
+);
+
 interface Composing {
   mode: "reply" | "edit";
   line: ChatLine;
 }
 
-interface PendingImage {
-  image: PreparedImage;
-  previewUrl: string;
+interface PendingFile {
+  file: PreparedImage;
+  /** Images and clips only. */
+  previewUrl: string | null;
   /** Kept across retries, so a send whose reply was lost is not posted twice. */
   messageId: string;
 }
@@ -156,6 +295,9 @@ interface ChatPanelProps {
   onRemoved: () => Promise<void>;
   /** Called when a message is sent or arrives, so the friends list can refresh its preview. */
   onActivity?: () => void;
+  /** A message to show once the chat has loaded, from the list's search. */
+  jumpTo?: string;
+  onJumped?: () => void;
   /** Phone only: the chat fills the screen, so its header leads with a way back to the list. */
   onBack?: () => void;
 }
@@ -221,6 +363,8 @@ export function ChatPanel({
   onUnlock,
   onRemoved,
   onActivity,
+  jumpTo,
+  onJumped,
   onBack,
 }: Readonly<ChatPanelProps>) {
   const { t } = useTranslation("messapp");
@@ -228,9 +372,31 @@ export function ChatPanel({
   const playtime = playtimeLabel(presence.playing?.startedAt, useMinuteClock());
   const cacheKey = `${userId}:${peer.id}`;
   const [lines, setLines] = useState<ChatLine[]>(
-    () => shownLines.get(cacheKey) ?? []
+    () =>
+      shownLines.get(cacheKey)?.filter((l) => !isExpired(l, Date.now())) ?? []
   );
   const [roomId, setRoomId] = useState<string | null>(null);
+  const { reads, onRead } = useReads(userId, roomId);
+  const { look, changeLook } = useChatLook(cacheKey, roomId);
+  const [choosingLook, setChoosingLook] = useState(false);
+  const [disappearMs, setDisappearMs] = useState(() => readDisappear(cacheKey));
+  const [choosingTimer, setChoosingTimer] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [choosingEffect, setChoosingEffect] = useState(false);
+  const [screenEffect, setScreenEffect] = useState<{
+    effect: ScreenEffectName;
+    key: number;
+  } | null>(null);
+  const playScreenEffect = useCallback(
+    (effect: ScreenEffectName) => setScreenEffect({ effect, key: Date.now() }),
+    []
+  );
+  const stopScreenEffect = useCallback(() => setScreenEffect(null), []);
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  // Where the @ of a dismissed suggestion list sits, so it stays closed for that name.
+  const [mentionClosedAt, setMentionClosedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(() => !shownLines.has(cacheKey));
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -239,11 +405,36 @@ export function ChatPanel({
   const [reloadKey, setReloadKey] = useState(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [pending, setPending] = useState<PendingImage | null>(null);
+  const [pending, setPending] = useState<PendingFile | null>(null);
+  const [editingFile, setEditingFile] = useState<File | null>(null);
+  const [viewing, setViewing] = useState<{
+    attachment: MessageAttachment;
+    mine: boolean;
+  } | null>(null);
+  const [viewingPhoto, setViewingPhoto] = useState<{
+    attachment: MessageAttachment;
+    mine: boolean;
+    sender: string;
+    hide?: () => void;
+  } | null>(null);
+  // Files of lines still being sent, by line id, for another try.
+  const outgoingRef = useRef(new Map<string, PreparedImage>());
+  const voice = useVoiceRecorder();
   const [typist, setTypist] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [dragging, setDragging] = useState(false);
-  // Phone: no hover, so a tap picks the message whose time and actions show.
+  // The message menu: a sheet on a phone (hold), at the cursor elsewhere (right-click).
+  const [menu, setMenu] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    selection: string;
+  } | null>(null);
+  const [away, setAway] = useState(false);
+  const [newBelow, setNewBelow] = useState(false);
+  const lastTapRef = useRef({ id: "", at: 0 });
+  const lastSentAtRef = useRef(0);
+  // Phone: no hover, so a tap picks the message whose time shows.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [thread, setThread] = useState<HTMLDivElement | null>(null);
 
@@ -308,6 +499,10 @@ export function ChatPanel({
   const [verifying, setVerifying] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [composing, setComposing] = useState<Composing | null>(null);
+  const linkPreview = useLinkPreview(
+    draft,
+    e2ee && !pending && composing?.mode !== "edit"
+  );
   const [confirming, setConfirming] = useState<{
     action: "hide" | "unsend";
     line: ChatLine;
@@ -361,6 +556,9 @@ export function ChatPanel({
         replyToId: message.reply_to_message_id,
         edited: Boolean(message.is_edited),
         reactions: message.message_reactions ?? [],
+        expiresAt: message.expires_at
+          ? Date.parse(message.expires_at)
+          : undefined,
       };
     },
     [keyring, peerKey, userId]
@@ -409,30 +607,67 @@ export function ChatPanel({
     []
   );
 
-  const dropLine = useCallback(
-    (id: string) => setLines((current) => current.filter((l) => l.id !== id)),
-    []
-  );
+  const dropLine = useCallback((id: string) => {
+    outgoingRef.current.delete(id);
+    chatFiles.forget(lineKey(id));
+    setLines((current) => current.filter((l) => l.id !== id));
+  }, []);
 
-  const loadImage = useCallback(
+  const loadFile = useCallback(
     async (attachment: MessageAttachment, mine: boolean) => {
       if (e2ee) {
         if (!roomId) return null;
-        // Rust downloads and decrypts; only the plain image crosses over.
-        const file = await window.electron.chatFile(
+        return chatFiles.get(attachment.id, async () => {
+          // Rust downloads and decrypts; only the plain file crosses over.
+          const file = await window.electron.chatFile(
+            await chatToken(),
+            roomId,
+            attachment.message_id,
+            fileIndex(attachment)
+          );
+          const bytes = Uint8Array.from(atob(file.data), (c) =>
+            c.charCodeAt(0)
+          );
+          return new Blob([bytes], { type: file.mime });
+        });
+      }
+      if (!keyring) return null;
+      return chatFiles.get(
+        `${attachment.message_id}:${attachment.id}`,
+        async () => {
+          const image = await loadAttachmentImage(
+            attachment,
+            keyring,
+            mine,
+            peerKey
+          );
+          if (!image) throw new Error("The image could not be read");
+          return image;
+        }
+      );
+    },
+    [e2ee, roomId, keyring, peerKey]
+  );
+
+  /** False when the user backed out, null when it failed. */
+  const saveFile = useCallback(
+    async (attachment: MessageAttachment) => {
+      if (!roomId) return null;
+      setError(null);
+      try {
+        return await window.electron.chatSaveFile(
           await chatToken(),
           roomId,
           attachment.message_id,
           fileIndex(attachment)
         );
-        const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
-        return URL.createObjectURL(new Blob([bytes], { type: file.mime }));
+      } catch (err) {
+        logger.error("Failed to save chat file", err);
+        setError(t("save_file_failed"));
+        return null;
       }
-      return keyring
-        ? loadAttachmentImage(attachment, keyring, mine, peerKey)
-        : null;
     },
-    [e2ee, roomId, keyring, peerKey]
+    [roomId, t]
   );
 
   // Set while the error on screen is about the device check.
@@ -503,7 +738,9 @@ export function ChatPanel({
   const loadLatest = useCallback(
     async (room: string) => {
       const page = await window.electron.chatHistory(await chatToken(), room);
-      const latest = page.map((m) => toChatLine(m, userId));
+      const latest = page
+        .map((m) => toChatLine(m, userId))
+        .filter((l) => !isExpired(l, Date.now()));
       setLines(
         (current) => mergeLatest(current, latest, MESSAGE_PAGE_SIZE).lines
       );
@@ -518,7 +755,7 @@ export function ChatPanel({
   // The chats list may sync for a preview and take this room's new messages from the mailbox.
   useEffect(() => {
     if (!e2ee || !roomId) return;
-    return window.electron.onChatRoomsChanged((rooms) => {
+    return onRoomsSynced((rooms) => {
       if (!rooms.includes(roomId)) return;
       loadLatest(roomId).catch((err) =>
         logger.error("Failed to load new messages", err)
@@ -654,7 +891,8 @@ export function ChatPanel({
             } catch (err) {
               logger.error("Failed to refresh a changed message", err);
             }
-          }
+          },
+          onRead
         );
         sendTypingRef.current = channel.sendTyping;
         unsubscribe = channel.close;
@@ -689,6 +927,7 @@ export function ChatPanel({
     patchLine,
     dropLine,
     onActivity,
+    onRead,
     t,
     reloadKey,
     cacheKey,
@@ -767,23 +1006,114 @@ export function ChatPanel({
     };
   }, [formerIds]);
 
-  const visibleLines = useMemo(
-    () =>
-      lines.filter((l) => !hidden.includes(l.id) && !unsending.includes(l.id)),
-    [lines, hidden, unsending]
-  );
+  const mentionNames = useMemo<MentionNames | undefined>(() => {
+    const names = group?.members.map(({ profile }) => profile);
+    if (!names) return undefined;
+    return {
+      names: new Set(names.map((p) => normalizeMention(p.username))),
+      me: normalizeMention(names.find((p) => p.id === userId)?.username ?? ""),
+    };
+  }, [group, userId]);
+
+  const visibleLines = useMemo(() => {
+    const ids = new Set(lines.map((l) => l.id));
+    return lines.filter(
+      (l) =>
+        !hidden.includes(l.id) &&
+        !unsending.includes(l.id) &&
+        !isExpired(l, Date.now()) &&
+        // A sync can list the stored copy while its send is still settling.
+        !(l.status && ids.has(lineKey(l.id)))
+    );
+  }, [lines, hidden, unsending]);
   const items = useMemo(() => groupLines(visibleLines), [visibleLines]);
+  const times = useMessageTimes(
+    roomId,
+    visibleLines.findLast((l) => !l.status && !l.system)?.id
+  );
+  const newestTheirs = visibleLines.findLast((l) => !l.mine && !l.system);
+  useReportRead(userId, roomId, newestTheirs && times[newestTheirs.id]);
+  const seen = useMemo(
+    () =>
+      seenMessage(
+        visibleLines
+          .filter((l) => times[l.id])
+          .map((l) => ({ ...l, createdAt: times[l.id] })),
+        reads
+      ),
+    [visibleLines, reads, times]
+  );
+
+  const newestLine = visibleLines.at(-1);
+  const newestId = newestLine?.id;
+  useEffect(() => {
+    // An older line becomes the last one when the newest is hidden or unsent.
+    if (!newestId || lineIdsRef.current.has(newestId)) return;
+    if (!newestLine?.mine && !pinnedRef.current) setNewBelow(true);
+    // Only a new last message counts, not a change to it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newestId]);
 
   useEffect(() => {
     lineIdsRef.current = new Set(lines.map((l) => l.id));
     linesNowRef.current = lines;
     // Unsent lines stay out: their send belongs to this panel only.
-    if (lines.length)
+    if (lines.length || shownLines.has(cacheKey))
       shownLines.set(
         cacheKey,
         lines.filter((l) => !l.status)
       );
   }, [lines, cacheKey]);
+
+  const nextExpiry = lines.reduce(
+    (first, l) => (l.status ? first : Math.min(first, l.expiresAt ?? Infinity)),
+    Infinity
+  );
+  useEffect(() => {
+    if (nextExpiry === Infinity) return;
+    const sweep = () => {
+      const now = Date.now();
+      if (nextExpiry > now) return;
+      const gone = new Set(
+        linesNowRef.current.filter((l) => isExpired(l, now)).map((l) => l.id)
+      );
+      for (const id of gone) chatFiles.forget(id);
+      setLines((current) => current.filter((l) => !gone.has(l.id)));
+      setViewing((current) =>
+        current && gone.has(current.attachment.message_id) ? null : current
+      );
+      // Reading the newest page also makes Rust delete what expired.
+      if (e2ee && roomId) {
+        loadLatest(roomId).catch((err) =>
+          logger.error("Failed to remove expired messages", err)
+        );
+      }
+      onActivity?.();
+    };
+    sweep();
+    const timer = setInterval(sweep, EXPIRY_CHECK_MS);
+    return () => clearInterval(timer);
+    // `onActivity` is a new function on every render of the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextExpiry, e2ee, roomId, loadLatest]);
+
+  const jumpToRef = useRef<string | null>(null);
+  const showMessage = (id: string) => {
+    const el = document.getElementById(`message-${id}`);
+    const list = messagesRef.current;
+    if (!el || !list) return;
+    const before = list.scrollTop;
+    el.scrollIntoView({ block: "center" });
+    // Or the next size change would jump back to the newest message.
+    if (list.scrollTop !== before) pinnedRef.current = false;
+    el.animate(
+      [
+        { backgroundColor: "rgb(232 199 125 / 0.3)" },
+        { backgroundColor: "transparent" },
+      ],
+      { duration: 1600, easing: "ease-in" }
+    );
+  };
 
   useLayoutEffect(() => {
     const el = messagesRef.current;
@@ -794,6 +1124,10 @@ export function ChatPanel({
       prependFromRef.current = null;
     } else if (pinnedRef.current) {
       el.scrollTop = el.scrollHeight;
+    }
+    if (jumpToRef.current) {
+      showMessage(jumpToRef.current);
+      jumpToRef.current = null;
     }
   }, [lines]);
 
@@ -821,29 +1155,46 @@ export function ChatPanel({
     el.style.height = `${el.scrollHeight}px`;
   }, [draft]);
 
-  const loadOlder = async () => {
+  const olderThan = async (room: string, line: ChatLine) => {
+    if (e2ee) {
+      const page = await window.electron.chatHistory(
+        await chatToken(),
+        room,
+        Date.parse(line.createdAt),
+        line.id
+      );
+      return {
+        older: page.map((m) => toChatLine(m, userId)),
+        full: page.length === MESSAGE_PAGE_SIZE,
+      };
+    }
+    const rows = await fetchMessages(room, line.createdAt);
+    return {
+      older: await toLines(rows),
+      full: rows.length === MESSAGE_PAGE_SIZE,
+    };
+  };
+
+  /** Loads one older page or, given a message, pages until it is there, and shows it. */
+  const loadOlder = async (target?: string, maxPages = MAX_SEARCH_PAGES) => {
     if (!roomId || loadingOlder || lines.length === 0) return;
 
     setLoadingOlder(true);
     setError(null);
     try {
-      let older: ChatLine[];
-      let full: boolean;
-      if (e2ee) {
-        const page = await window.electron.chatHistory(
-          await chatToken(),
-          roomId,
-          Date.parse(lines[0].createdAt),
-          lines[0].id
-        );
-        older = page.map((m) => toChatLine(m, userId));
-        full = page.length === MESSAGE_PAGE_SIZE;
-      } else {
-        const rows = await fetchMessages(roomId, lines[0].createdAt);
-        older = await toLines(rows);
-        full = rows.length === MESSAGE_PAGE_SIZE;
+      let older: ChatLine[] = [];
+      let full = true;
+      let found = false;
+      const pages = target ? maxPages : 1;
+      for (let page = 0; page < pages && full && !found; page++) {
+        const next = await olderThan(roomId, older[0] ?? lines[0]);
+        older = [...next.older, ...older];
+        full = next.full;
+        found = next.older.some((l) => l.id === target);
       }
 
+      if (found && target) jumpToRef.current = target;
+      else if (target) setError(t("original_gone"));
       prependFromRef.current = messagesRef.current?.scrollHeight ?? null;
       setLines((current) => {
         const seen = new Set(current.map((l) => l.id));
@@ -856,6 +1207,21 @@ export function ChatPanel({
       setLoadingOlder(false);
     }
   };
+
+  const openMessage = (id: string) => {
+    if (lines.some((l) => l.id === id)) showMessage(id);
+    else void loadOlder(id, e2ee ? MAX_JUMP_PAGES : MAX_SEARCH_PAGES);
+  };
+
+  const canJump =
+    Boolean(jumpTo && roomId) && !loading && !loadingOlder && lines.length > 0;
+  useEffect(() => {
+    if (!canJump || !jumpTo) return;
+    openMessage(jumpTo);
+    onJumped?.();
+    // Once per target; the functions are new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canJump, jumpTo]);
 
   // Removes the friend, or leaves the group.
   const removeChat = async () => {
@@ -870,6 +1236,71 @@ export function ChatPanel({
   };
 
   // Checked first so nobody unlocks a chat that can't be read, and the friend is named either way.
+  const lineOf = (id: string) => visibleLines.find((l) => l.id === id);
+
+  const gestures = useTouchGestures({
+    onMenu: (id, x, y) => {
+      const selected = window.getSelection();
+      const inMessage = (node: Node | null | undefined) =>
+        (node instanceof Element
+          ? node
+          : node?.parentElement
+        )?.closest<HTMLElement>("[data-gesture-id]")?.dataset.gestureId === id;
+      // Text picked in another message is not what this menu copies.
+      const own =
+        inMessage(selected?.anchorNode) && inMessage(selected?.focusNode);
+      setMenu({ id, x, y, selection: own ? String(selected) : "" });
+    },
+    onSwipe: (id) => {
+      const line = lineOf(id);
+      if (line) startReply(line);
+    },
+  });
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const rowRef = useRef({} as RowActions);
+
+  const [attaching, setAttaching] = useState<"kinds" | "emoji" | null>(null);
+  const [filming, setFilming] = useState(false);
+  // Phone: typing tucks the composer's buttons behind an arrow, which sets this.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [choosingGif, setChoosingGif] = useState(false);
+  useEffect(() => {
+    if (!attaching) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAttaching(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [attaching]);
+
+  // GIFs and stickers from the phone's keyboard (KeyboardImages.kt).
+  const onKeyboardImageRef = useRef((_type: string, _data: string) => {});
+  useEffect(() => {
+    if (!isMobile) return;
+    const onImage = (event: Event) => {
+      const { type, data } = (event as CustomEvent).detail;
+      onKeyboardImageRef.current(type, data);
+    };
+    window.addEventListener("keyboard-image", onImage);
+    return () => window.removeEventListener("keyboard-image", onImage);
+  }, []);
+
+  const recording = voice.seconds !== null;
+  // The button that was pressed is gone in both directions, so focus moves by hand.
+  const recordingBarRef = useRef<HTMLDivElement>(null);
+  const wasRecordingRef = useRef(false);
+  useEffect(() => {
+    if (recording) {
+      recordingBarRef.current
+        ?.querySelector<HTMLElement>(".friends__send-button")
+        ?.focus();
+    } else if (wasRecordingRef.current && !isMobile) {
+      draftRef.current?.focus();
+    }
+    wasRecordingRef.current = recording;
+  }, [recording]);
+
   if (!e2ee && !peerKey) {
     return (
       <div className="friends__thread">
@@ -930,11 +1361,13 @@ export function ChatPanel({
         : window.electron.chatSend(token, room, content, messageId)
     );
 
+  const personOf = (id: string) =>
+    group ? [...contacts, ...formerMembers].find((p) => p.id === id) : peer;
+
   const nameOf = (id: string) => {
     if (id === userId) return t("you");
-    if (!group) return shownName(peer);
-    const member = [...contacts, ...formerMembers].find((p) => p.id === id);
-    return member ? shownName(member) : t("former_member");
+    const person = personOf(id);
+    return person ? shownName(person) : t("former_member");
   };
 
   const systemText = (line: ChatLine) =>
@@ -978,35 +1411,116 @@ export function ChatPanel({
   const composerLocked =
     e2ee && (!peerState?.ready || Boolean(peerState?.blocked));
 
-  // One path for the picker, paste and drop; prepareImage rejects anything unsupported.
+  // One path for the picker, paste and drop. Old-format chats take images only, which
+  // prepareImage checks.
   const attachFile = async (file: File) => {
-    if (composing?.mode === "edit") return;
+    if (composing?.mode === "edit" || recording) return;
+    // The file wins over a microphone question that is still open.
+    voice.cancel();
     setError(null);
     try {
-      const image = await prepareImage(file);
+      const isImage = fileKind(file.type, file.name) === "image";
+      if (e2ee && !isImage && (!file.size || file.size > MAX_FILE_BYTES)) {
+        setError(t(file.size ? "file_too_large" : "file_empty"));
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
+      const prepared =
+        e2ee && !isImage ? await readFile(file) : await prepareImage(file);
+      voice.cancel();
       clearPending();
 
-      const previewUrl = URL.createObjectURL(
-        new Blob([image.bytes], { type: image.type })
-      );
+      const kind = fileKind(prepared.type, prepared.name);
+      const previewUrl = ["image", "video"].includes(kind)
+        ? URL.createObjectURL(
+            new Blob([prepared.bytes], { type: prepared.type })
+          )
+        : null;
       pendingUrlRef.current = previewUrl;
-      setPending({ image, previewUrl, messageId: crypto.randomUUID() });
+      setPending({
+        file: prepared,
+        previewUrl,
+        messageId: crypto.randomUUID(),
+      });
     } catch (err) {
       setError(
         t(
           err instanceof ImageError
             ? IMAGE_ERROR_KEYS[err.kind]
-            : "image_failed"
+            : e2ee
+              ? "file_failed"
+              : "image_failed"
         )
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
-  const pickImage = (event: React.ChangeEvent<HTMLInputElement>) => {
+  onKeyboardImageRef.current = (type, data) => {
+    if (document.activeElement !== draftRef.current || !roomId || sending) {
+      return;
+    }
+    if (!data) {
+      setError(t("image_failed"));
+      return;
+    }
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const name = `${KEYBOARD_NAME}.${type.slice("image/".length)}`;
+    void attachFile(new File([bytes], name, { type }));
+  };
+
+  const pickFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) void attachFile(file);
   };
+
+  // Each kind asks for its own type, so the phone opens its gallery, not the file manager.
+  const openPicker = (accept: string) => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    setAttaching(null);
+    input.value = "";
+    input.accept = accept;
+    input.click();
+  };
+
+  // Old-format chats hold images only.
+  const attachKinds = [
+    {
+      key: e2ee ? "attach_photo_video" : "attach_photo",
+      icon: <ImageIcon size={20} />,
+      open: () => openPicker(e2ee ? "image/*,video/*" : "image/*"),
+    },
+    ...(GIFS_ENABLED
+      ? [
+          {
+            key: "attach_gif",
+            icon: <ImagePlay size={20} />,
+            open: () => {
+              setAttaching(null);
+              setChoosingGif(true);
+            },
+          },
+        ]
+      : []),
+    {
+      key: "emojis",
+      icon: <SmileyIcon size={20} />,
+      open: () => setAttaching("emoji"),
+    },
+    ...(e2ee
+      ? [
+          {
+            key: "attach_any_file",
+            icon: <FileIcon size={20} />,
+            open: () => openPicker(""),
+          },
+        ]
+      : []),
+  ];
+  const toolsTucked = isMobile && draft.trim() !== "" && !toolsOpen;
+  const cannotAttach =
+    sending || !roomId || composerLocked || composing?.mode === "edit";
 
   const startReply = (line: ChatLine) => {
     if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
@@ -1022,6 +1536,7 @@ export function ChatPanel({
   };
 
   const stopComposing = () => {
+    lastSentAtRef.current = Date.now();
     if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
     setComposing(null);
   };
@@ -1143,38 +1658,170 @@ export function ChatPanel({
     }
   };
 
-  const showMessage = (id: string) =>
-    document
-      .getElementById(`message-${id}`)
-      ?.scrollIntoView({ block: "center" });
+  /** Who answered whom, as Messenger puts it. */
+  const replyLabel = (line: ChatLine, original?: ChatLine) => {
+    const name = nameOf(line.sender);
+    if (!original) return t(line.mine ? "replied_you" : "replied", { name });
+    const other = nameOf(original.sender);
+    if (line.mine) {
+      return original.mine
+        ? t("replied_you_self")
+        : t("replied_you_to", { name: other });
+    }
+    if (original.mine) return t("replied_to_you", { name });
+    return original.sender === line.sender
+      ? t("replied_to_self", { name })
+      : t("replied_to", { name, other });
+  };
 
   const snippet = (line: ChatLine) =>
-    line.text ?? t(line.attachments.length ? "preview_image" : "unreadable");
+    (line.text && stripEffects(line.text)) ||
+    t(
+      line.attachments.length
+        ? PREVIEW_KEYS[
+            fileKind(
+              line.attachments[0].file_type,
+              line.attachments[0].file_name
+            )
+          ]
+        : "unreadable"
+    );
 
-  const sendText = async (
-    room: string,
-    tempId: string,
-    text: string,
-    replyToId: string | null
-  ) => {
+  const scrollToNewest = () => {
+    pinnedRef.current = true;
+    const el = messagesRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  const actionsFor = (line: ChatLine, selection = ""): MessageAction[] => [
+    ...(line.text
+      ? [
+          {
+            id: "copy",
+            label: t("copy"),
+            icon: <CopyIcon size={16} />,
+            onClick: () =>
+              void copyText(selection || stripEffects(line.text ?? "")),
+          },
+        ]
+      : []),
+    ...(line.mine && line.text !== null
+      ? [
+          {
+            id: "edit",
+            label: line.attachments.length
+              ? t(line.text ? "edit_caption" : "add_caption")
+              : t("edit"),
+            icon: <PencilIcon size={16} />,
+            onClick: () => rowRef.current.startEdit(line),
+          },
+        ]
+      : []),
+    {
+      id: "hide",
+      label: t("hide_message"),
+      icon: <EyeClosedIcon size={16} />,
+      onClick: () => setConfirming({ action: "hide", line }),
+    },
+    ...(e2ee
+      ? line.attachments.map((attachment) => ({
+          id: `save-${attachment.id}`,
+          label: t("save_file"),
+          icon: <DownloadIcon size={16} />,
+          onClick: () => void saveFile(attachment),
+        }))
+      : []),
+    // shortcut: the new format has no unsend yet; hide still works. Add a
+    // Content::Delete when the old format goes away.
+    ...(line.mine && !e2ee
+      ? [
+          {
+            id: "unsend",
+            label: t("unsend"),
+            icon: <TrashIcon size={16} />,
+            danger: true,
+            onClick: () => setConfirming({ action: "unsend", line }),
+          },
+        ]
+      : []),
+  ];
+
+  const menuLine = menu && lineOf(menu.id);
+
+  // One tap shows the time, a second one right after it hearts the message.
+  const tapMessage = (event: React.MouseEvent, line: ChatLine) => {
+    // Taps on links, images and buttons do their own thing.
+    const target = event.target as HTMLElement;
+    if (target.closest("button, a, img, input, video, [role='menu']")) return;
+    const last = lastTapRef.current;
+    const double = last.id === line.id && Date.now() - last.at < DOUBLE_TAP_MS;
+    lastTapRef.current = { id: double ? "" : line.id, at: Date.now() };
+    if (double && !line.status) void react(line, QUICK_REACTIONS[0]);
+    setSelectedId((id) => (id === line.id ? null : line.id));
+  };
+
+  const sendFile = async (line: ChatLine, picked: PreparedImage) => {
+    const file = {
+      data: toBase64(picked.bytes),
+      mime: picked.type,
+      name: picked.name,
+      caption: line.text ?? "",
+      replyTo: line.replyToId ?? undefined,
+      messageId: messageIdOf(line.id),
+      expiresAt: line.expiresAt,
+    };
+    const post = () =>
+      sendE2ee((token, room) =>
+        isGroup
+          ? window.electron.chatGroupSendFile(token, room, file)
+          : window.electron.chatSendFile(token, room, file)
+      );
+    await post().catch((err) => {
+      // A long upload can outlive the session. The file is up already, so the second
+      // try only sends the message, with a fresh token.
+      if (!String(err).includes("SESSION_EXPIRED")) throw err;
+      return post();
+    });
+  };
+
+  /** Sends a line that is already on screen. `link` still waits for its preview. */
+  const sendLine = async (room: string, line: ChatLine, link?: string) => {
+    const tempId = line.id;
     try {
       if (e2ee) {
-        const sent = await sendContent(
-          {
-            type: "message",
-            text,
-            reply_to: replyToId ?? undefined,
-          },
-          messageIdOf(tempId)
-        );
+        const file = outgoingRef.current.get(tempId);
+        let { preview } = line;
+        if (file) {
+          await sendFile(line, file);
+        } else {
+          if (link && !preview) {
+            const found = await Promise.race([
+              previewOf(link),
+              new Promise<null>((resolve) =>
+                setTimeout(() => resolve(null), PREVIEW_WAIT_MS)
+              ),
+            ]);
+            preview = found ?? undefined;
+          }
+          await sendContent(
+            {
+              type: "message",
+              text: line.text ?? "",
+              reply_to: line.replyToId ?? undefined,
+              expires_at: line.expiresAt,
+              preview,
+            },
+            messageIdOf(tempId)
+          );
+        }
+        outgoingRef.current.delete(tempId);
+        const id = messageIdOf(tempId);
         // A sync can list the stored copy first.
         setLines((current) =>
-          current.some((l) => l.id === sent.messageId)
+          current.some((l) => l.id === id)
             ? current.filter((l) => l.id !== tempId)
             : current.map((l) =>
-                l.id === tempId
-                  ? { ...l, id: sent.messageId, status: undefined }
-                  : l
+                l.id === tempId ? { ...l, id, preview, status: undefined } : l
               )
         );
         onActivity?.();
@@ -1187,118 +1834,231 @@ export function ChatPanel({
       const row = await sendMessage(
         userId,
         room,
-        await sealText(text),
+        await sealText(line.text ?? ""),
         false,
-        replyToId
+        line.replyToId,
+        line.expiresAt
       );
-      const line = await toLine(row);
+      const sent = await toLine(row);
 
       // The realtime echo can land first, in which case the confirmed row is already listed.
       setLines((current) =>
-        current.some((l) => l.id === line.id)
+        current.some((l) => l.id === sent.id)
           ? current.filter((l) => l.id !== tempId)
-          : current.map((l) => (l.id === tempId ? line : l))
+          : current.map((l) => (l.id === tempId ? sent : l))
       );
       onActivity?.();
-    } catch {
+    } catch (err) {
+      logger.error("Failed to send message", err);
       setLines((current) =>
         current.map((l) => (l.id === tempId ? { ...l, status: "failed" } : l))
       );
     }
   };
 
+  const expiryFromNow = () =>
+    disappearMs ? Date.now() + disappearMs : undefined;
+
+  /** Shows the message at once; it settles when the server confirms. */
+  const postLine = (room: string, text: string, file?: PreparedImage) => {
+    const tempId = localId();
+    const messageId = messageIdOf(tempId);
+    const link = file ? null : linkPreview.link;
+    const line: ChatLine = {
+      id: tempId,
+      sender: userId,
+      mine: true,
+      text,
+      createdAt: new Date().toISOString(),
+      attachments: [],
+      replyToId: composing?.mode === "reply" ? composing.line.id : null,
+      edited: false,
+      reactions: [],
+      status: "sending",
+      expiresAt: expiryFromNow(),
+      preview:
+        link && firstLink(text) === link
+          ? (linkPreview.preview ?? undefined)
+          : undefined,
+    };
+    if (file) {
+      // The id the stored copy will have, so nothing is downloaded again.
+      const id = `${messageId}:0`;
+      line.attachments = [
+        {
+          id,
+          message_id: messageId,
+          file_url: "",
+          file_type: file.type,
+          file_name: file.name,
+          file_size: file.size,
+          is_spoiler: fileKind(file.type, file.name) === "image",
+        },
+      ];
+      chatFiles.keep(id, new Blob([file.bytes], { type: file.type }));
+      outgoingRef.current.set(tempId, file);
+    }
+    pinnedRef.current = true;
+    lastSentAtRef.current = Date.now();
+    setLines((current) => [...current, line]);
+    setComposing(null);
+    setError(null);
+    void sendLine(room, line, link ?? undefined);
+  };
+
+  const mentionQuery = group ? findMentionQuery(draft, caret) : null;
+  const suggestions =
+    group && mentionQuery && mentionQuery.start !== mentionClosedAt
+      ? matchPeople(
+          group.members
+            .map(({ profile }) => profile)
+            .filter((p) => p.id !== userId),
+          mentionQuery.query
+        )
+      : [];
+  const suggested = Math.min(mentionIndex, suggestions.length - 1);
+
+  const moveCaret = (at: number) => {
+    setCaret(at);
+    // After React has put the new text in the box.
+    requestAnimationFrame(() => {
+      draftRef.current?.focus();
+      draftRef.current?.setSelectionRange(at, at);
+    });
+  };
+
+  const pickMention = (username: string) => {
+    if (!mentionQuery) return;
+    const next = applyMention(draft, mentionQuery.start, caret, username);
+    setDraft(next.text);
+    setMentionIndex(0);
+    moveCaret(next.caret);
+  };
+
+  const insertEmoji = (emoji: ChimaeraEmoji) => {
+    const at = Math.min(caret, draft.length);
+    const next = `${draft.slice(0, at)}:${emoji}: `;
+    setDraft(next + draft.slice(at));
+    setCaret(next.length);
+    // Without focus the phone's keyboard is down, and picking should not raise it.
+    if (document.activeElement === draftRef.current) moveCaret(next.length);
+  };
+
+  /** Puts effect markup in the draft, and the caret after it. */
+  const applyEffect = (next: string) => {
+    setDraft(next);
+    setChoosingEffect(false);
+    moveCaret(next.length);
+  };
+
+  const canThumb = !draft.trim() && !pending && composing?.mode !== "edit";
+  const sendThumb = () => {
+    if (!roomId || Date.now() - lastSentAtRef.current < THUMB_GUARD_MS) return;
+    postLine(roomId, THUMB);
+  };
+
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
-    const text = draft.trim();
+    await sendText(draft.trim());
+  };
+
+  const sendText = async (text: string) => {
     if (!roomId || sending) return;
     if (composing?.mode === "edit") {
       await saveEdit(composing.line, text);
       return;
     }
     if (!text && !pending) return;
-    const replyToId = composing?.line.id ?? null;
 
-    // Text appears at once and settles when the server confirms; images wait because the upload can fail.
-    if (!pending) {
-      const tempId = localId();
-      pinnedRef.current = true;
-      setLines((current) => [
-        ...current,
-        {
-          id: tempId,
-          sender: userId,
-          mine: true,
-          text,
-          createdAt: new Date().toISOString(),
-          attachments: [],
-          replyToId,
-          edited: false,
-          reactions: [],
-          status: "sending",
-        },
-      ]);
+    if (!pending || e2ee) {
       setDraft("");
-      setComposing(null);
-      setError(null);
-      void sendText(roomId, tempId, text, replyToId);
+      clearPending();
+      postLine(roomId, text, pending?.file);
       return;
     }
+    await sendOldImage(roomId, pending, text);
+  };
 
+  // The old format's images wait in the composer, because the upload can fail.
+  const sendOldImage = async (
+    roomId: string,
+    pending: PendingFile,
+    text: string
+  ) => {
+    const reply = composing?.mode === "reply" ? composing : null;
+    const replyToId = reply?.line.id ?? null;
     setSending(true);
     setError(null);
 
     try {
-      if (e2ee) {
-        const { image, messageId } = pending;
-        const file = {
-          data: toBase64(image.bytes),
-          mime: image.type,
-          name: image.name,
-          caption: text,
-          replyTo: replyToId ?? undefined,
-          messageId,
-        };
-        await sendE2ee((token, room) =>
-          isGroup
-            ? window.electron.chatGroupSendImage(token, room, file)
-            : window.electron.chatSendImage(token, room, file)
-        );
-        // Sent already; a failed reload must not offer to send it again.
-        await loadLatest(roomId).catch((err) =>
-          logger.error("Failed to reload chat", err)
-        );
-      } else {
-        if (!keyring || !peerKey) throw new Error("Chat is locked");
-        const { message, attachment } = await sendImageMessage({
-          userId,
-          roomId,
-          keyring,
-          peerKey,
-          image: pending.image,
-          caption: text,
-          replyToId,
-        });
-        appendLine(await toLine(message, [attachment]));
-      }
+      if (!keyring || !peerKey) throw new Error("Chat is locked");
+      const { message, attachment } = await sendImageMessage({
+        userId,
+        roomId,
+        keyring,
+        peerKey,
+        image: pending.file,
+        caption: text,
+        replyToId,
+        expiresAt: expiryFromNow(),
+      });
+      appendLine(await toLine(message, [attachment]));
       onActivity?.();
       clearPending();
-      setDraft("");
-      setComposing(null);
-    } catch {
-      // The draft and image stay so the user can retry.
+      lastSentAtRef.current = Date.now();
+      // What was typed or picked during the upload belongs to the next message.
+      const unsent = (current: string) =>
+        current.trim() === text ? "" : current;
+      setDraft(unsent);
+      draftBeforeEditRef.current = unsent(draftBeforeEditRef.current);
+      if (reply) {
+        setComposing((current) => (current === reply ? null : current));
+      }
+    } catch (err) {
+      logger.error("Failed to send chat file", err);
+      // The draft and file stay so the user can retry.
       setError(t("send_failed"));
     } finally {
       setSending(false);
     }
   };
 
+  const startVoice = async () => {
+    setError(null);
+    try {
+      await voice.start();
+    } catch (err) {
+      logger.error("Failed to start recording", err);
+      const refused = err instanceof Error && err.name === "NotAllowedError";
+      setError(t(refused ? "mic_refused" : "mic_failed"));
+    }
+  };
+
+  const sendVoice = async () => {
+    // The thumb takes this button's place for a moment once the recording ends.
+    lastSentAtRef.current = Date.now();
+    try {
+      const recorded = await voice.finish();
+      if (!recorded || !roomId) return;
+      postLine(roomId, "", await readFile(recorded));
+    } catch (err) {
+      logger.error("Failed to finish recording", err);
+      setError(t("mic_failed"));
+    }
+  };
+
   const retrySend = (line: ChatLine) => {
     if (!roomId || line.text === null) return;
 
-    setLines((current) =>
-      current.map((l) => (l.id === line.id ? { ...l, status: "sending" } : l))
-    );
-    void sendText(roomId, line.id, line.text, line.replyToId);
+    const now = Date.now();
+    const again: ChatLine = {
+      ...line,
+      status: "sending",
+      createdAt: new Date(now).toISOString(),
+      expiresAt: renewedExpiry(line, now),
+    };
+    setLines((current) => current.map((l) => (l.id === line.id ? again : l)));
+    void sendLine(roomId, again);
   };
 
   const dayLabel = (iso: string) => {
@@ -1314,6 +2074,18 @@ export function ChatPanel({
       year:
         date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
     });
+  };
+
+  const typistProfile = typist ? personOf(typist) : undefined;
+
+  rowRef.current = {
+    react,
+    startReply,
+    startEdit,
+    showMessage,
+    loadOlder,
+    retrySend,
+    tapMessage,
   };
 
   const header = (
@@ -1367,8 +2139,10 @@ export function ChatPanel({
             </span>
           </button>
         ) : (
-          peer.status_text && (
-            <span className="friends__status">{peer.status_text}</span>
+          (peer.status_text || presence.online) && (
+            <span className="friends__status">
+              {peer.status_text || t("online")}
+            </span>
           )
         )}
       </div>
@@ -1406,6 +2180,12 @@ export function ChatPanel({
       )}
 
       <DropdownMenu
+        // The menu holds the focus until it has closed, so the search box gets it here.
+        onCloseAutoFocus={(event) => {
+          if (!searchRef.current) return;
+          event.preventDefault();
+          searchRef.current.focus();
+        }}
         align="end"
         items={[
           {
@@ -1414,6 +2194,24 @@ export function ChatPanel({
             // In a group, each member is verified from their own chat.
             show: e2eeReady && !isGroup,
             onClick: () => setVerifying(true),
+          },
+          {
+            label: t("search_chat"),
+            icon: <SearchIcon size={16} />,
+            show: e2eeReady && roomId !== null,
+            onClick: () => setSearching(true),
+          },
+          {
+            label: t("chat_look"),
+            icon: <PaintbrushIcon size={16} />,
+            show: roomId !== null,
+            onClick: () => setChoosingLook(true),
+          },
+          {
+            label: t("disappearing"),
+            icon: <ClockIcon size={16} />,
+            show: roomId !== null,
+            onClick: () => setChoosingTimer(true),
           },
           {
             label: t(isGroup ? "leave_group" : "remove_friend_title"),
@@ -1488,6 +2286,7 @@ export function ChatPanel({
     <div
       ref={setThread}
       className={`friends__thread ${dragging ? "friends__thread--dragging" : ""}`}
+      style={themeVars(look.themeId) as React.CSSProperties}
       onDragOver={(event) => {
         if (roomId && event.dataTransfer.types.includes("Files")) {
           event.preventDefault();
@@ -1504,25 +2303,28 @@ export function ChatPanel({
         event.preventDefault();
         setDragging(false);
         const file = event.dataTransfer.files[0];
-        if (roomId && file) void attachFile(file);
+        if (roomId && file && !sending && !composerLocked && !recording) {
+          void attachFile(file);
+        }
       }}
     >
       {header}
 
       {dragging && (
         <div className="friends__drop" aria-hidden="true">
-          {t("drop_image")}
+          {t(e2ee ? "drop_file" : "drop_image")}
         </div>
       )}
 
-      <div className="friends__body">
+      <div className="friends__body" style={wallpaperStyle(look.wallpaper)}>
         <div
           ref={messagesRef}
           onScroll={(event) => {
             const el = event.currentTarget;
-            const atBottom =
-              el.scrollHeight - el.scrollTop - el.clientHeight <
-              STICK_TO_BOTTOM_PX;
+            const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+            const atBottom = below < STICK_TO_BOTTOM_PX;
+            setAway(below > SHOW_JUMP_PX);
+            if (atBottom) setNewBelow(false);
             // Content that grew since the last jump also reads as "not at the bottom";
             // only moving up means the user left it.
             if (atBottom) pinnedRef.current = true;
@@ -1538,13 +2340,13 @@ export function ChatPanel({
           aria-busy={loading || loadingOlder}
           aria-label={t("conversation_with", { name: peer.username })}
         >
-          <div ref={linesRef} className="friends__lines">
+          <div ref={linesRef} className="friends__lines" {...gestures}>
             {hasOlder && !loading && (
               <Button
                 theme="outline"
                 className="friends__older"
                 disabled={loadingOlder}
-                onClick={loadOlder}
+                onClick={() => void loadOlder()}
               >
                 {t(loadingOlder ? "loading_messages" : "load_older")}
               </Button>
@@ -1567,174 +2369,90 @@ export function ChatPanel({
                 })}
               </p>
             )}
-            {items.map((item) => {
-              if (item.kind === "day") {
-                return (
-                  <div key={item.key} className="friends__day">
-                    {dayLabel(item.createdAt)}
-                  </div>
-                );
-              }
-
-              const { line, startsGroup, endsGroup } = item;
-              if (line.system) {
-                return (
-                  <p key={line.id} className="friends__system">
-                    {systemText(line)}
-                  </p>
-                );
-              }
-              // As in Messapp, the quote shows only while the original is loaded.
-              const replied = visibleLines.find((l) => l.id === line.replyToId);
-              const images = line.attachments.map((attachment) => (
-                <SpoilerImage
-                  key={attachment.id}
-                  attachment={attachment}
-                  mine={line.mine}
-                  sender={nameOf(line.sender)}
-                  load={loadImage}
-                />
-              ));
-              // The toolbar sits beside the bubble, or beside the image when there is no caption.
-              const hasBubble = line.text !== "" || !images.length;
-
-              return (
-                // The tap only stands in for hover on a phone; keyboard users reach the
-                // toolbar's buttons by Tab, which already shows it (:focus-within).
-                // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-                <div
-                  key={line.id}
-                  id={`message-${line.id}`}
-                  className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""} ${selectedId === line.id ? "friends__message--selected" : ""}`}
-                  onClick={
-                    isMobile
-                      ? (event) => {
-                          // Taps on links, images and the toolbar do their own thing.
-                          const target = event.target as HTMLElement;
-                          if (target.closest("button, a, img, [role='menu']")) {
-                            return;
-                          }
-                          setSelectedId((id) =>
-                            id === line.id ? null : line.id
-                          );
-                        }
-                      : undefined
-                  }
-                >
-                  {isGroup && !line.mine && startsGroup && (
-                    <span className="friends__sender" aria-hidden="true">
-                      {nameOf(line.sender)}
-                    </span>
-                  )}
-                  {replied && (
-                    <button
-                      type="button"
-                      className="friends__quote"
-                      onClick={() => showMessage(replied.id)}
-                    >
-                      <ReplyIcon size={12} />
-                      <span className="friends__quote-name">
-                        {nameOf(replied.sender)}
-                      </span>
-                      <span className="friends__name">{snippet(replied)}</span>
-                    </button>
-                  )}
-                  {hasBubble && images}
-                  <div className="friends__row">
-                    {hasBubble ? (
-                      <div
-                        className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${endsGroup ? "friends__bubble--end" : ""}`}
-                      >
-                        <span className="friends__sr-only">
-                          {nameOf(line.sender)}:{" "}
-                        </span>
-                        {typeof line.text === "string" ? (
-                          <MessageText text={line.text} />
-                        ) : (
-                          <span className="friends__bubble-unreadable">
-                            {t("unreadable")}
-                          </span>
-                        )}
-                        {line.oldPhotos ? (
-                          <span className="friends__bubble-unreadable">
-                            {t("old_photos", { count: line.oldPhotos })}
-                          </span>
-                        ) : null}
+            <FrozenRows
+              // Everything the rows show. Add here what a row starts to show.
+              deps={[
+                items,
+                visibleLines,
+                selectedId,
+                seen,
+                hasOlder,
+                loadingOlder,
+                userId,
+                e2ee,
+                roomId,
+                group,
+                peer,
+                formerMembers,
+                mentionNames,
+                loadFile,
+                t,
+                new Date().toDateString(),
+              ]}
+              render={() =>
+                items.map((item) => {
+                  if (item.kind === "day") {
+                    return (
+                      <div key={item.key} className="friends__day">
+                        {dayLabel(item.createdAt)}
                       </div>
-                    ) : (
-                      images
-                    )}
-                    {!line.status && (
-                      <MessageToolbar
+                    );
+                  }
+
+                  const { line, startsGroup, endsGroup } = item;
+                  if (line.system) {
+                    return (
+                      <p key={line.id} className="friends__system">
+                        {systemText(line)}
+                      </p>
+                    );
+                  }
+                  const card =
+                    typeof line.text === "string" ? firstLink(line.text) : null;
+                  const replied = visibleLines.find(
+                    (l) => l.id === line.replyToId
+                  );
+                  // Old-format chats hold images only, whatever the row claims.
+                  const files = line.attachments.map((attachment) =>
+                    !e2ee ||
+                    fileKind(attachment.file_type, attachment.file_name) ===
+                      "image" ? (
+                      <SpoilerImage
+                        key={attachment.id}
+                        attachment={attachment}
                         mine={line.mine}
-                        hasText={Boolean(line.text)}
-                        hasImage={line.attachments.length > 0}
-                        unreadable={line.text === null}
-                        myReaction={
-                          line.reactions.find((r) => r.profile_id === userId)
-                            ?.emoji
-                        }
-                        onReply={() => startReply(line)}
-                        onReact={(emoji) => void react(line, emoji)}
-                        onCopy={() => void copyText(line.text ?? "")}
-                        onEdit={() => startEdit(line)}
-                        onHide={() => setConfirming({ action: "hide", line })}
-                        onUnsend={
-                          // shortcut: the new format has no unsend yet; hide still works. Add a
-                          // Content::Delete when the old format goes away.
-                          e2ee
-                            ? undefined
-                            : () => setConfirming({ action: "unsend", line })
+                        sender={nameOf(line.sender)}
+                        load={loadFile}
+                        onOpen={(hide) =>
+                          setViewingPhoto({
+                            attachment,
+                            mine: line.mine,
+                            sender: nameOf(line.sender),
+                            hide,
+                          })
                         }
                       />
-                    )}
-                  </div>
-                  {line.reactions.length > 0 && (
-                    <div className="friends__reactions">
-                      {groupReactions(line.reactions, userId).map((chip) => (
-                        <button
-                          key={chip.emoji}
-                          type="button"
-                          className="friends__reaction"
-                          aria-pressed={chip.mine}
-                          aria-label={t("reaction_count", {
-                            emoji: chip.emoji,
-                            total: chip.count,
-                          })}
-                          onClick={() => void react(line, chip.emoji)}
-                        >
-                          {chip.emoji}
-                          {chip.count > 1 && <span>{chip.count}</span>}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {line.edited && (
-                    <span className="friends__time">{t("edited")}</span>
-                  )}
-                  {line.status === "failed" ? (
-                    <span className="friends__send-state" role="alert">
-                      <span className="friends__send-failed">
-                        {t("send_failed")}
-                      </span>
-                      <button
-                        type="button"
-                        className="friends__link"
-                        onClick={() => retrySend(line)}
-                      >
-                        {t("retry")}
-                      </button>
-                      <button
-                        type="button"
-                        className="friends__link"
-                        onClick={() => dropLine(line.id)}
-                      >
-                        {t("discard")}
-                      </button>
-                    </span>
-                  ) : line.status === "sending" ? (
-                    <span className="friends__time">{t("sending")}</span>
-                  ) : (
+                    ) : (
+                      <ChatFile
+                        key={attachment.id}
+                        attachment={attachment}
+                        mine={line.mine}
+                        load={loadFile}
+                        onOpen={(attachment, mine) =>
+                          setViewing({ attachment, mine })
+                        }
+                      />
+                    )
+                  );
+                  const sender =
+                    !line.mine && endsGroup ? personOf(line.sender) : undefined;
+                  // The toolbar sits beside the bubble, or beside the file when there is no caption.
+                  const hasBubble = line.text !== "" || !files.length;
+                  const text =
+                    typeof line.text === "string"
+                      ? parseMessageEffect(line.text).text
+                      : null;
+                  const time = (
                     <time
                       className="friends__time"
                       dateTime={line.createdAt}
@@ -1745,10 +2463,219 @@ export function ChatPanel({
                         minute: "2-digit",
                       })}
                     </time>
-                  )}
+                  );
+
+                  return (
+                    // Phone only, in place of hover; keyboard users reach the toolbar's
+                    // buttons by Tab, which already shows it (:focus-within).
+                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+                    <div
+                      key={lineKey(line.id)}
+                      id={`message-${line.id}`}
+                      className={`friends__message ${line.mine ? "friends__message--mine" : ""} ${startsGroup ? "friends__message--starts" : ""} ${endsGroup ? "friends__message--ends" : ""} ${selectedId === line.id ? "friends__message--selected" : ""}`}
+                      data-gesture-id={line.status ? undefined : line.id}
+                      data-mine={line.mine}
+                      onClick={
+                        isMobile
+                          ? (event) => rowRef.current.tapMessage(event, line)
+                          : undefined
+                      }
+                    >
+                      {isGroup && !line.mine && startsGroup && (
+                        <span className="friends__sender" aria-hidden="true">
+                          {nameOf(line.sender)}
+                        </span>
+                      )}
+                      {line.replyToId && (
+                        <button
+                          type="button"
+                          className="friends__quote"
+                          title={t("show_original")}
+                          disabled={!replied && loadingOlder}
+                          onClick={() => {
+                            if (replied) rowRef.current.showMessage(replied.id);
+                            else if (hasOlder && line.replyToId) {
+                              void rowRef.current.loadOlder(line.replyToId);
+                            } else setError(t("original_gone"));
+                          }}
+                        >
+                          <span className="friends__quote-name">
+                            <ReplyIcon size={12} />
+                            {replyLabel(line, replied)}
+                          </span>
+                          <span className="friends__quote-text">
+                            <EmojiText
+                              text={
+                                replied ? snippet(replied) : t("show_original")
+                              }
+                            />
+                          </span>
+                        </button>
+                      )}
+                      {hasBubble && files}
+                      <div className="friends__row">
+                        {!line.mine && (
+                          <span className="friends__side">
+                            {sender && <PersonAvatar profile={sender} small />}
+                          </span>
+                        )}
+                        {hasBubble ? (
+                          <EffectBubble
+                            line={line}
+                            className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${isJumboEmoji(text) ? "friends__bubble--jumbo" : ""}`}
+                            onScreenEffect={playScreenEffect}
+                          >
+                            <span className="friends__sr-only">
+                              {nameOf(line.sender)}:{" "}
+                            </span>
+                            {text !== null ? (
+                              <MessageText
+                                text={text}
+                                mentionNames={mentionNames}
+                              />
+                            ) : (
+                              <span className="friends__bubble-unreadable">
+                                {t("unreadable")}
+                              </span>
+                            )}
+                            {line.oldPhotos ? (
+                              <span className="friends__bubble-unreadable">
+                                {t("old_photos", { count: line.oldPhotos })}
+                              </span>
+                            ) : null}
+                          </EffectBubble>
+                        ) : (
+                          files
+                        )}
+                        {!line.status && (
+                          <MessageToolbar
+                            time={time}
+                            myReaction={
+                              line.reactions.find(
+                                (r) => r.profile_id === userId
+                              )?.emoji
+                            }
+                            onReply={() => rowRef.current.startReply(line)}
+                            onReact={(emoji) =>
+                              void rowRef.current.react(line, emoji)
+                            }
+                            actions={actionsFor(line)}
+                          />
+                        )}
+                      </div>
+                      {card && (
+                        <LinkCard
+                          link={card}
+                          preview={
+                            line.preview?.url === card
+                              ? line.preview
+                              : undefined
+                          }
+                        />
+                      )}
+                      {line.reactions.length > 0 && (
+                        <div className="friends__reactions">
+                          {groupReactions(line.reactions, userId).map(
+                            (chip) => (
+                              <button
+                                key={chip.emoji}
+                                type="button"
+                                className="friends__reaction"
+                                aria-pressed={chip.mine}
+                                aria-label={t("reaction_count", {
+                                  emoji: chip.emoji,
+                                  total: chip.count,
+                                })}
+                                onClick={() =>
+                                  void rowRef.current.react(line, chip.emoji)
+                                }
+                              >
+                                {chip.emoji}
+                                {chip.count > 1 && <span>{chip.count}</span>}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      )}
+                      {line.expiresAt && (
+                        <span
+                          className="friends__time"
+                          role="img"
+                          aria-label={t("disappears_at", {
+                            when: new Date(line.expiresAt).toLocaleString(),
+                          })}
+                          title={t("disappears_at", {
+                            when: new Date(line.expiresAt).toLocaleString(),
+                          })}
+                        >
+                          <ClockIcon size={12} />
+                        </span>
+                      )}
+                      {line.edited && (
+                        <span className="friends__time">{t("edited")}</span>
+                      )}
+                      {line.status === "failed" ? (
+                        <span className="friends__send-state" role="alert">
+                          <span className="friends__send-failed">
+                            {t("send_failed")}
+                          </span>
+                          <button
+                            type="button"
+                            className="friends__link"
+                            onClick={() => rowRef.current.retrySend(line)}
+                          >
+                            {t("retry")}
+                          </button>
+                          <button
+                            type="button"
+                            className="friends__link"
+                            onClick={() => dropLine(line.id)}
+                          >
+                            {t("discard")}
+                          </button>
+                        </span>
+                      ) : line.status === "sending" ? (
+                        <span className="friends__time">{t("sending")}</span>
+                      ) : (
+                        isMobile && time
+                      )}
+                      {seen?.id === line.id && (
+                        <span
+                          className="friends__seen"
+                          title={seen.by.map(nameOf).join(", ")}
+                        >
+                          <EyeIcon size={12} />
+                          {isGroup
+                            ? t("seen_by", {
+                                names: seen.by.map(nameOf).join(", "),
+                              })
+                            : t("seen")}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })
+              }
+            />
+            {typist && (
+              <div className="friends__message friends__message--starts friends__message--ends">
+                <div className="friends__row">
+                  <span className="friends__side">
+                    {typistProfile && (
+                      <PersonAvatar profile={typistProfile} small />
+                    )}
+                  </span>
+                  <div className="friends__bubble friends__typing">
+                    <span className="friends__sr-only">
+                      {t("typing", { name: nameOf(typist) })}
+                    </span>
+                    <i />
+                    <i />
+                    <i />
+                  </div>
                 </div>
-              );
-            })}
+              </div>
+            )}
             {e2ee && peerState?.keyChanged && !peerState.blocked && (
               <p className="friends__system" role="status">
                 <InfoIcon size={14} />
@@ -1773,6 +2700,17 @@ export function ChatPanel({
             )}
           </div>
         </div>
+        {(away || newBelow) && (
+          <button
+            type="button"
+            className={`friends__jump ${newBelow ? "friends__jump--new" : ""}`}
+            aria-label={t(newBelow ? "new_messages" : "jump_to_latest")}
+            onClick={scrollToNewest}
+          >
+            {newBelow && t("new_messages")}
+            <ArrowDownIcon size={16} />
+          </button>
+        )}
         {showMembers && membersPanel}
       </div>
 
@@ -1783,11 +2721,6 @@ export function ChatPanel({
             {ts("peer_not_ready", { name: shownName(keyPeer) })}
           </p>
         )}
-        {/* Always rendered so the line appearing never shifts the composer. */}
-        <p className="friends__typing" role="status">
-          {typist ? t("typing", { name: nameOf(typist) }) : ""}
-        </p>
-
         {!connected && (
           <p className="friends__hint" role="status">
             {t("reconnecting")}
@@ -1836,14 +2769,16 @@ export function ChatPanel({
             ) : (
               <ReplyIcon size={14} />
             )}
-            <span className="friends__quote-name">
+            <span className="friends__composing-label">
               {composing.mode === "edit"
                 ? t("editing")
                 : t("replying_to", {
                     name: nameOf(composing.line.sender),
                   })}
             </span>
-            <span className="friends__name">{snippet(composing.line)}</span>
+            <span className="friends__name">
+              <EmojiText text={snippet(composing.line)} />
+            </span>
             <button
               type="button"
               className="friends__tool"
@@ -1858,16 +2793,50 @@ export function ChatPanel({
         {pending && (
           <div className="friends__pending">
             {/* Shown clear: only the sender sees it, to check the pick before sending. */}
-            <img
-              src={pending.previewUrl}
-              alt=""
-              draggable={false}
-              className="friends__pending-image"
-            />
-            <span className="friends__name">{pending.image.name}</span>
+            {pending.previewUrl ? (
+              fileKind(pending.file.type, pending.file.name) === "video" ? (
+                <video
+                  src={`${pending.previewUrl}#t=0.1`}
+                  className="friends__pending-image"
+                  muted
+                  playsInline
+                  aria-hidden="true"
+                />
+              ) : (
+                <img
+                  src={pending.previewUrl}
+                  alt=""
+                  draggable={false}
+                  className="friends__pending-image"
+                />
+              )
+            ) : (
+              <span className="friends__file-icon">
+                <FileTypeIcon
+                  type={pending.file.type}
+                  name={pending.file.name}
+                  size={20}
+                />
+              </span>
+            )}
+            <span className="friends__name">{pending.file.name}</span>
+            {sending && <span className="friends__status">{t("sending")}</span>}
+            {isEditable(pending.file) && (
+              <Button
+                theme="outline"
+                disabled={sending}
+                onClick={() => {
+                  const { bytes, name, type } = pending.file;
+                  setEditingFile(new File([bytes], name, { type }));
+                }}
+              >
+                <PencilIcon size={16} />
+                {t("edit_media")}
+              </Button>
+            )}
             <Button
               theme="outline"
-              aria-label={t("remove_image")}
+              aria-label={t(e2ee ? "remove_file" : "remove_image")}
               disabled={sending}
               onClick={clearPending}
             >
@@ -1876,26 +2845,222 @@ export function ChatPanel({
           </div>
         )}
 
-        <form className="friends__composer" onSubmit={send}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            hidden
-            accept={IMAGE_TYPES.join(",")}
-            onChange={pickImage}
-          />
-          <Button
-            theme="outline"
-            aria-label={t("attach_image")}
-            disabled={
-              sending || !roomId || composerLocked || composing?.mode === "edit"
-            }
-            onClick={() => fileInputRef.current?.click()}
+        {linkPreview.preview && (
+          <div className="friends__pending" role="status">
+            {linkPreview.preview.image && (
+              <img
+                src={`data:image/jpeg;base64,${linkPreview.preview.image}`}
+                alt=""
+                draggable={false}
+                className="friends__pending-image"
+              />
+            )}
+            <span className="friends__name">{linkPreview.preview.title}</span>
+            <Button
+              theme="outline"
+              aria-label={t("remove_preview")}
+              onClick={linkPreview.dismiss}
+            >
+              <XIcon size={16} />
+            </Button>
+          </div>
+        )}
+
+        {disappearMs > 0 && (
+          <p className="friends__hint friends__timer">
+            <ClockIcon size={12} />
+            {t("disappearing_on", {
+              time: t(
+                DISAPPEAR_CHOICES.find((c) => c.ms === disappearMs)?.key ?? ""
+              ),
+            })}
+            <button
+              type="button"
+              className="friends__link"
+              onClick={() => setChoosingTimer(true)}
+            >
+              {t("change")}
+            </button>
+          </p>
+        )}
+
+        {voice.seconds !== null && (
+          <div ref={recordingBarRef} className="friends__composer">
+            <Button
+              theme="outline"
+              aria-label={t("discard_voice")}
+              onClick={voice.cancel}
+            >
+              <TrashIcon size={16} />
+            </Button>
+            <span className="friends__recording">
+              <span className="friends__recording-dot" aria-hidden="true" />
+              <span role="status">{t("recording")}</span>
+              <span className="friends__voice-time">
+                {clock(voice.seconds)}
+              </span>
+            </span>
+            <Button
+              className="friends__send-button"
+              aria-label={t("send_voice")}
+              onClick={() => void sendVoice()}
+            >
+              <PaperAirplaneIcon size={18} />
+            </Button>
+          </div>
+        )}
+
+        {suggestions.length > 0 && (
+          <div
+            id="mention-suggestions"
+            className="friends__mentions"
+            role="listbox"
+            aria-label={t("mention_someone")}
           >
-            <ImageIcon size={16} />
-          </Button>
+            {suggestions.map((person, i) => (
+              <button
+                key={person.id}
+                id={`mention-${person.id}`}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === suggested}
+                className="friends__mention-option"
+                // Keeps the caret, and the phone's keyboard, in the composer.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pickMention(person.username)}
+              >
+                <PersonAvatar profile={person} />
+                <span className="friends__name">{shownName(person)}</span>
+                <span className="friends__status">@{person.username}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {attaching === "emoji" && !recording && !cannotAttach && (
+          <div
+            className="friends__attach friends__emojis"
+            role="group"
+            aria-label={t("emojis")}
+          >
+            {CHIMAERA_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="friends__look-option"
+                aria-label={emoji}
+                title={`:${emoji}:`}
+                // Keeps the caret, and the phone's keyboard, in the composer.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => insertEmoji(emoji)}
+              >
+                <span className={`friends__emoji friends__emoji--${emoji}`} />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {attaching === "kinds" && !recording && !cannotAttach && (
+          <div
+            className="friends__attach"
+            role="group"
+            aria-label={t(e2ee ? "attach_file" : "attach_image")}
+          >
+            {attachKinds.map(({ key, icon, open }) => (
+              <button
+                key={key}
+                type="button"
+                className="friends__look-option"
+                // Keeps the phone's keyboard up.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={open}
+              >
+                {icon}
+                {t(key)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form className="friends__composer" hidden={recording} onSubmit={send}>
+          <input ref={fileInputRef} type="file" hidden onChange={pickFile} />
+          {toolsTucked ? (
+            <Button
+              theme="outline"
+              aria-label={t("show_tools")}
+              aria-expanded={false}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setToolsOpen(true)}
+            >
+              <ChevronRightIcon size={20} />
+            </Button>
+          ) : (
+            <Button
+              theme="outline"
+              className="friends__attach-toggle"
+              aria-label={t(e2ee ? "attach_file" : "attach_image")}
+              aria-expanded={attaching !== null}
+              disabled={cannotAttach}
+              // Keeps the phone's keyboard up.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setToolsOpen(true);
+                setAttaching((open) => (open ? null : "kinds"));
+              }}
+            >
+              <PlusIcon size={20} />
+            </Button>
+          )}
+          {isMobile && !toolsTucked && (
+            <Button
+              theme="outline"
+              aria-label={t("camera")}
+              disabled={cannotAttach}
+              onClick={() => {
+                setAttaching(null);
+                setFilming(true);
+              }}
+            >
+              <DeviceCameraIcon size={20} />
+            </Button>
+          )}
+          {e2ee && canThumb && (
+            <Button
+              theme="outline"
+              aria-label={t("record_voice")}
+              disabled={sending || !roomId || composerLocked}
+              onClick={() => void startVoice()}
+            >
+              <Mic size={16} />
+            </Button>
+          )}
+          {draft.trim() && !toolsTucked && (
+            <Button
+              theme="outline"
+              aria-label={t("effects")}
+              title={t("effects")}
+              disabled={composerLocked}
+              onClick={() => {
+                setAttaching(null);
+                setChoosingEffect(true);
+              }}
+            >
+              <SparkleFillIcon size={16} />
+            </Button>
+          )}
           <textarea
             ref={draftRef}
+            aria-autocomplete={isGroup ? "list" : undefined}
+            aria-controls={
+              suggestions.length ? "mention-suggestions" : undefined
+            }
+            aria-activedescendant={
+              suggestions.length
+                ? `mention-${suggestions[suggested].id}`
+                : undefined
+            }
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             className="friends__input"
             rows={1}
             aria-label={t("message_placeholder")}
@@ -1904,6 +3069,15 @@ export function ChatPanel({
             disabled={composerLocked}
             onChange={(event) => {
               setDraft(event.target.value);
+              if (isMobile) {
+                setToolsOpen(false);
+                setAttaching(null);
+              }
+              setCaret(event.target.selectionStart);
+              setMentionIndex(0);
+              setMentionClosedAt((at) =>
+                at !== null && event.target.value[at] === "@" ? at : null
+              );
               if (composing?.mode === "edit") return;
               if (event.target.value.trim() && allowTypingRef.current()) {
                 sendTypingRef.current(userId);
@@ -1913,10 +3087,33 @@ export function ChatPanel({
               const file = event.clipboardData.files[0];
               if (roomId && file) {
                 event.preventDefault();
-                void attachFile(file);
+                if (!sending) void attachFile(file);
               }
             }}
             onKeyDown={(event) => {
+              if (suggestions.length && !event.nativeEvent.isComposing) {
+                const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+                if (step) {
+                  event.preventDefault();
+                  setMentionIndex(
+                    (suggested + step + suggestions.length) % suggestions.length
+                  );
+                  return;
+                }
+                if (
+                  event.key === "Tab" ||
+                  (event.key === "Enter" && !event.shiftKey && !isMobile)
+                ) {
+                  event.preventDefault();
+                  pickMention(suggestions[suggested].username);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setMentionClosedAt(mentionQuery?.start ?? null);
+                  return;
+                }
+              }
               if (event.key === "Escape" && composing) {
                 event.preventDefault();
                 stopComposing();
@@ -1934,7 +3131,9 @@ export function ChatPanel({
                 return;
               }
               // Enter sends, Shift+Enter breaks the line; skip while an IME is composing.
+              // A phone has no Shift+Enter, so there Enter breaks the line, as in Messenger.
               if (
+                !isMobile &&
                 event.key === "Enter" &&
                 !event.shiftKey &&
                 !event.nativeEvent.isComposing
@@ -1945,29 +3144,79 @@ export function ChatPanel({
             }}
           />
           <Button
-            type="submit"
+            type={canThumb ? "button" : "submit"}
+            onClick={canThumb ? sendThumb : undefined}
+            // Keeps the phone's keyboard up between messages.
+            onMouseDown={(event) => event.preventDefault()}
             className={
               composing?.mode === "edit" ? undefined : "friends__send-button"
             }
-            aria-label={t(composing?.mode === "edit" ? "save" : "send")}
+            aria-label={
+              canThumb
+                ? t("send_like")
+                : t(composing?.mode === "edit" ? "save" : "send")
+            }
             disabled={
               !roomId ||
               sending ||
               composerLocked ||
               (!draft.trim() &&
-                (composing?.mode === "edit"
-                  ? !composing.line.attachments.length
-                  : !pending))
+                composing?.mode === "edit" &&
+                !composing.line.attachments.length)
             }
           >
             {composing?.mode === "edit" ? (
               t("save")
+            ) : canThumb ? (
+              <ThumbsupIcon size={20} />
             ) : (
               <PaperAirplaneIcon size={18} />
             )}
           </Button>
         </form>
       </div>
+
+      {menu && menuLine && (
+        <ContextMenu
+          visible
+          position={menu}
+          onClose={closeMenu}
+          className="friends__message-menu"
+          items={[
+            {
+              id: "reply",
+              label: t("reply"),
+              icon: <ReplyIcon size={16} />,
+              onClick: () => startReply(menuLine),
+            },
+            ...actionsFor(menuLine, menu.selection),
+          ]}
+        >
+          <div
+            className="friends__react-bar"
+            role="group"
+            aria-label={t("react")}
+          >
+            {QUICK_REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="friends__tool"
+                aria-label={t("react_with", { emoji })}
+                aria-pressed={menuLine.reactions.some(
+                  (r) => r.profile_id === userId && r.emoji === emoji
+                )}
+                onClick={() => {
+                  closeMenu();
+                  void react(menuLine, emoji);
+                }}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </ContextMenu>
+      )}
 
       <ConfirmationModal
         visible={confirming !== null}
@@ -1991,6 +3240,138 @@ export function ChatPanel({
         }
       />
       {removeModal}
+      {viewing && (
+        <FileViewer
+          attachment={viewing.attachment}
+          mine={viewing.mine}
+          load={loadFile}
+          save={saveFile}
+          onClose={() => setViewing(null)}
+        />
+      )}
+      {viewingPhoto && (
+        <PhotoViewer
+          attachment={viewingPhoto.attachment}
+          mine={viewingPhoto.mine}
+          sender={viewingPhoto.sender}
+          load={loadFile}
+          save={
+            e2ee
+              ? async (attachment) => {
+                  const saved = await saveFile(attachment);
+                  if (saved === null) return t("save_file_failed");
+                  return saved ? t("photo_saved") : null;
+                }
+              : undefined
+          }
+          onEdit={
+            composerLocked || recording || composing?.mode === "edit"
+              ? undefined
+              : (file) => {
+                  setViewingPhoto(null);
+                  setEditingFile(file);
+                }
+          }
+          onHide={
+            viewingPhoto.hide &&
+            (() => {
+              viewingPhoto.hide?.();
+              setViewingPhoto(null);
+            })
+          }
+          onClose={() => setViewingPhoto(null)}
+        />
+      )}
+      {editingFile && (
+        <MediaEditor
+          file={editingFile}
+          onCancel={() => setEditingFile(null)}
+          onDone={(edited) => {
+            setEditingFile(null);
+            if (edited !== editingFile) void attachFile(edited);
+          }}
+        />
+      )}
+      {filming && (
+        <CameraCapture
+          allowVideo={e2ee}
+          onCapture={(file) => {
+            setFilming(false);
+            void attachFile(file);
+          }}
+          onClose={() => setFilming(false)}
+        />
+      )}
+      <GifModal
+        visible={choosingGif}
+        onPick={(gif) => {
+          setChoosingGif(false);
+          void attachFile(gif);
+        }}
+        onClose={() => setChoosingGif(false)}
+      />
+      <DisappearModal
+        visible={choosingTimer}
+        value={disappearMs}
+        onChange={(ms) => {
+          saveDisappear(cacheKey, ms);
+          setDisappearMs(ms);
+          setChoosingTimer(false);
+        }}
+        onClose={() => setChoosingTimer(false)}
+      />
+      {screenEffect && (
+        <ScreenEffect
+          key={screenEffect.key}
+          effect={screenEffect.effect}
+          onDone={stopScreenEffect}
+        />
+      )}
+      {choosingEffect && (
+        <EffectModal
+          draft={draft}
+          style={themeVars(look.themeId) as React.CSSProperties}
+          withMessageEffect={(effect) => applyMessageEffect(draft, effect)}
+          withWordEffect={(effect) => {
+            const box = draftRef.current;
+            return applyWordEffect(
+              draft,
+              box?.selectionStart ?? 0,
+              box?.selectionEnd ?? 0,
+              effect
+            );
+          }}
+          onUse={applyEffect}
+          onSend={
+            composing?.mode === "edit"
+              ? undefined
+              : (text) => {
+                  setChoosingEffect(false);
+                  void sendText(text.trim());
+                }
+          }
+          onClose={() => setChoosingEffect(false)}
+        />
+      )}
+      {roomId && searching && (
+        <ChatSearchModal
+          inputRef={searchRef}
+          userId={userId}
+          roomId={roomId}
+          labelOf={({ from }) => nameOf(from)}
+          onOpen={({ id }) => {
+            setSearching(false);
+            openMessage(id);
+          }}
+          onClose={() => setSearching(false)}
+        />
+      )}
+      <ChatLookModal
+        visible={choosingLook}
+        look={look}
+        onChange={changeLook}
+        onClose={() => setChoosingLook(false)}
+      />
       <Modal
         visible={verifying}
         title={t("verify_encryption")}

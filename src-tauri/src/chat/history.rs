@@ -1,5 +1,6 @@
 //! Decrypted messages in the local store, one row per message under the kind `room:<id>`.
 
+use super::body::{Body, LinkPreview};
 use super::server::{BACKUP_BATCH, Server, SystemLine};
 use super::setup::{load, save};
 use super::store::ChatStore;
@@ -10,7 +11,7 @@ use shaiyon_ratchet::{BackupKey, Content, FilePointer};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
@@ -35,6 +36,17 @@ pub struct Message {
     /// A group membership line; `from_user` is who did it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<SystemLine>,
+    /// When it disappears, milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<LinkPreview>,
+}
+
+impl Message {
+    fn is_expired(&self, now: i64) -> bool {
+        self.expires_at.is_some_and(|at| at <= now)
+    }
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -45,6 +57,9 @@ fn is_zero(n: &usize) -> bool {
 pub fn insert(store: &ChatStore, room: &str, message: &Message) -> Result<bool, String> {
     if store.get(&kind(room), &message.id)?.is_some() {
         return Ok(false);
+    }
+    if let Some(at) = message.expires_at {
+        expire_at(store, room, &message.id, at)?;
     }
     save(store, &kind(room), &message.id, message)?;
     Ok(true)
@@ -57,11 +72,11 @@ pub fn insert(store: &ChatStore, room: &str, message: &Message) -> Result<bool, 
 struct Backed {
     from: String,
     at: i64,
-    content: Content,
+    content: Body,
 }
 
 /// A `message_backup` body: `content` sealed with the backup key, base64.
-pub fn seal(key: &BackupKey, room: &str, message: &str, from: &str, at: i64, content: &Content) -> Result<String, String> {
+pub fn seal(key: &BackupKey, room: &str, message: &str, from: &str, at: i64, content: &Body) -> Result<String, String> {
     let plain = serde_json::to_vec(&Backed { from: from.into(), at, content: content.clone() }).map_err(|e| e.to_string())?;
     key.seal(room, message, &plain).map(|s| STANDARD.encode(s)).map_err(|e| e.to_string())
 }
@@ -95,16 +110,19 @@ pub async fn backfill<S: Server>(server: &S, store: &ChatStore, room: &str) -> R
     store.put("backfilled", room, b"1")
 }
 
+const ROOM: &str = "room:";
+
 fn kind(room: &str) -> String {
-    format!("room:{room}")
+    format!("{ROOM}{room}")
 }
 
 /// One stored message, for the chats list preview.
 pub fn one(store: &ChatStore, room: &str, id: &str) -> Result<Option<Message>, String> {
     store
         .get(&kind(room), id)?
-        .map(|b| serde_json::from_slice(&b).map_err(|_| "Chat history row is malformed".to_string()))
+        .map(|b| serde_json::from_slice::<Message>(&b).map_err(|_| "Chat history row is malformed".to_string()))
         .transpose()
+        .map(|m| m.filter(|m| !m.is_expired(now_ms())))
 }
 
 pub fn get(store: &ChatStore, room: &str, id: &str) -> Result<Option<Message>, String> {
@@ -124,6 +142,63 @@ pub fn restamp(store: &ChatStore, room: &str, id: &str, at: i64) -> Result<bool,
     Ok(true)
 }
 
+/// Store kind: `(room, message, when)` of everything `sweep` must delete, by message ID.
+const EXPIRY: &str = "expiry";
+
+pub fn expire_at(store: &ChatStore, room: &str, id: &str, at: i64) -> Result<(), String> {
+    save(store, EXPIRY, id, &(room, id, at))
+}
+
+/// An edit or a reaction disappears with the message it belongs to: an edit holds its text.
+pub fn with_expiry(store: &ChatStore, room: &str, mut body: Body) -> Result<Body, String> {
+    if let Content::Edit { target, .. } | Content::Reaction { target, .. } = &body.content {
+        // Without its message the time is unknown, and the text would stay on the server for good.
+        body.extras.expires_at = get(store, room, target)?.ok_or("The message is gone")?.expires_at;
+    }
+    Ok(body)
+}
+
+/// Store kind: paths of uploaded files that `remove_files` must still delete.
+const DEAD_FILES: &str = "dead_files";
+
+/// Deletes the files `sweep` left on the server; one that fails is tried again next time.
+pub async fn remove_files<S: Server>(server: &S, store: &ChatStore) -> Result<(), String> {
+    for path in store.list(DEAD_FILES)? {
+        let path = String::from_utf8(path).map_err(|_| "Chat file row is malformed")?;
+        match server.remove_file(&path).await {
+            Ok(()) => store.delete(DEAD_FILES, &path)?,
+            Err(e) => eprintln!("[Chat] An expired file was not deleted: {e}"),
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the messages whose time is up from this device, and leaves the files `uid` sent in them
+/// to `remove_files`. Returns their rooms.
+pub fn sweep(store: &ChatStore, uid: &str) -> Result<Vec<String>, String> {
+    let now = now_ms();
+    let mut rooms = Vec::new();
+    for row in store.list(EXPIRY)? {
+        let (room, id, at): (String, String, i64) = serde_json::from_slice(&row).map_err(|_| "Chat expiry row is malformed")?;
+        if at > now {
+            continue;
+        }
+        for file in get(store, &room, &id)?.map(|m| m.files).unwrap_or_default() {
+            store.delete(super::import::LOCAL_FILES, &file.path)?;
+            if file.path.starts_with(&format!("{uid}/")) {
+                store.put(DEAD_FILES, &file.path, file.path.as_bytes())?;
+            }
+        }
+        for kind in [kind(&room).as_str(), "sent", "sent_to", "backup_due", "group_wait"] {
+            store.delete(kind, &id)?;
+        }
+        // Last, so a sweep cut short starts again.
+        store.delete(EXPIRY, &id)?;
+        rooms.push(room);
+    }
+    Ok(rooms)
+}
+
 /// Strictly increasing, so messages read in one sync keep the server's order.
 pub fn now_ms() -> i64 {
     static LAST: AtomicI64 = AtomicI64::new(0);
@@ -141,9 +216,36 @@ pub fn page(store: &ChatStore, room: &str, before: Option<(i64, &str)>, limit: u
         .iter()
         .map(|b| serde_json::from_slice(b).map_err(|_| "Chat history row is malformed".to_string()))
         .collect::<Result<_, _>>()?;
+    let now = now_ms();
+    all.retain(|m| !m.is_expired(now));
     all.retain(|m| before.is_none_or(|b| (m.at, m.id.as_str()) < b));
     all.sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
     Ok(all.split_off(all.len().saturating_sub(limit)))
+}
+
+/// Messages whose text holds `query`, ignoring case, newest first, at most `limit`, each with its
+/// room. Looks in `room`, or in every room this device holds.
+/// shortcut: opens every message each call; add a search index if long histories feel slow.
+pub fn search(store: &ChatStore, room: Option<&str>, query: &str, limit: usize) -> Result<Vec<(String, Message)>, String> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rooms = match room {
+        Some(room) => vec![room.to_string()],
+        None => store.kinds(ROOM)?.iter().filter_map(|k| k.strip_prefix(ROOM)).map(str::to_string).collect(),
+    };
+    let mut found = Vec::new();
+    for room in rooms {
+        for message in page(store, &room, None, usize::MAX)? {
+            if !message.failed && message.system.is_none() && message.text.to_lowercase().contains(&query) {
+                found.push((room.clone(), message));
+            }
+        }
+    }
+    found.sort_by(|(_, a), (_, b)| (b.at, &b.id).cmp(&(a.at, &a.id)));
+    found.truncate(limit);
+    Ok(found)
 }
 
 /// A message that would not decrypt, until the resend arrives.
@@ -155,23 +257,17 @@ pub fn placeholder(store: &ChatStore, room: &str, id: &str, from_user: &str, at:
         id: id.into(),
         from_user: from_user.into(),
         at,
-        text: String::new(),
-        reply_to: None,
-        files: vec![],
-        spoiler: false,
-        edited: false,
         failed: true,
-        reactions: BTreeMap::new(),
-        old_photos: 0,
-        system: None,
+        ..Default::default()
     };
     save(store, &kind(room), id, &message)
 }
 
 /// Stores one sent or decrypted `Content`. A repeated message ID is ignored, and so is an edit
 /// from anyone but the author. A placeholder under the same ID gives way.
-pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, content: &Content) -> Result<(), String> {
+pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, body: &Body) -> Result<(), String> {
     let kind = kind(room);
+    let content = &body.content;
     let placeholder = get(store, room, id)?.map(|m| m.failed);
     if placeholder == Some(true) && !matches!(content, Content::Message { .. }) {
         store.delete(&kind, id)?;
@@ -180,6 +276,12 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
         Content::Message { text, reply_to, files, spoiler } => {
             if placeholder == Some(false) {
                 return Ok(());
+            }
+            if body.is_expired(now_ms()) {
+                return store.delete(&kind, id);
+            }
+            if let Some(at) = body.extras.expires_at {
+                expire_at(store, room, id, at)?;
             }
             let message = Message {
                 id: id.into(),
@@ -191,9 +293,9 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 spoiler: *spoiler,
                 edited: false,
                 failed: false,
-                reactions: BTreeMap::new(),
-                old_photos: 0,
-                system: None,
+                expires_at: body.extras.expires_at,
+                preview: body.extras.preview.clone(),
+                ..Default::default()
             };
             save(store, &kind, id, &message)
         }
@@ -206,6 +308,8 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 return Ok(());
             }
             m.text = text.clone();
+            // The link may be typed without its "https://".
+            m.preview = body.extras.preview.clone().or(m.preview).filter(|p| text.contains(p.url.trim_start_matches("https://")));
             m.edited = true;
             save(store, &kind, target, &m)
         }

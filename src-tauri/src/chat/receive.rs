@@ -5,6 +5,7 @@ use super::group;
 use super::history;
 use super::restore::NOT_SET_UP;
 use super::send;
+use super::body::Body;
 use super::server::{MAIL_BATCH, Mail, Outgoing, Server, refused};
 use super::setup::{KEY_BATCH, load, load_device, publish_keys, save, save_device};
 use super::store::ChatStore;
@@ -119,11 +120,11 @@ async fn take<S: Server>(server: &S, store: &ChatStore, mail: &Mail, from: &Trus
         save_device(store, &device)?;
         // Only a message this PC sent, into the room the request names, to a device it went to.
         // Older DM rows have no recipient list; a room key always has one.
-        let sent: Option<(String, Content)> = load(store, "sent", &mail.message)?;
+        let sent: Option<(String, Body)> = load(store, "sent", &mail.message)?;
         let sent_to: Option<Vec<String>> = load(store, "sent_to", &mail.message)?;
-        let was_sent = |content: &Content| match &sent_to {
+        let was_sent = |content: &Body| match &sent_to {
             Some(to) => to.iter().any(|d| d == from.id()),
-            None => !matches!(content, Content::RoomKey(_)),
+            None => !matches!(content.content, Content::RoomKey(_)),
         };
         if let Some((room, content)) = sent.filter(|(room, content)| *room == mail.room && was_sent(content)) {
             if store.get("resent", &once)?.is_none() {
@@ -142,10 +143,10 @@ async fn take<S: Server>(server: &S, store: &ChatStore, mail: &Mail, from: &Trus
     save_device(store, &device)?;
     match opened {
         Ok(plain) => {
-            let content = Content::from_bytes(&plain).unwrap_or(Content::Unknown);
+            let content = Body::from_bytes(&plain).unwrap_or(Content::Unknown.into());
             let at = history::now_ms();
             // Group keys are secrets: kept as sessions, never in history or the message backup.
-            if let Content::RoomKey(key) = &content {
+            if let Content::RoomKey(key) = &content.content {
                 let waiting = history::get(store, &mail.room, &mail.message)?.is_some();
                 let changed = group::take_key(store, from, context, key)?;
                 // Takes away the placeholder of a key that would not open the first time.
@@ -155,10 +156,10 @@ async fn take<S: Server>(server: &S, store: &ChatStore, mail: &Mail, from: &Trus
             }
             history::apply(store, &mail.room, &mail.message, from.user(), at, &content)?;
             // shortcut: content from a newer app is not backed up, since `Unknown` keeps none of it.
-            if !matches!(content, Content::Unknown) {
+            if !matches!(content.content, Content::Unknown) && !content.is_expired(at) {
                 let key: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
                 let body = history::seal(&key, &mail.room, &mail.message, from.user(), at, &content)?;
-                save(store, "backup_due", &mail.message, &(&mail.room, &mail.message, body))?;
+                save(store, "backup_due", &mail.message, &(&mail.room, &mail.message, body, content.extras.expires_at))?;
             }
             store.put("seen", &mail.message, b"1")?;
         }
@@ -177,8 +178,11 @@ async fn take<S: Server>(server: &S, store: &ChatStore, mail: &Mail, from: &Trus
 /// is tried again on the next sync rather than lost.
 async fn flush_backups<S: Server>(server: &S, store: &ChatStore) -> Result<(), String> {
     for row in store.list("backup_due")? {
-        let (room, message, body): (String, String, String) = serde_json::from_slice(&row).map_err(|_| "Chat backup row is malformed")?;
-        match server.put_backup(&room, &message, &body).await {
+        let (room, message, body, expires): (String, String, String, Option<i64>) = serde_json::from_slice(&row)
+            // Queued by a version without disappearing messages.
+            .or_else(|_| serde_json::from_slice(&row).map(|(room, message, body)| (room, message, body, None)))
+            .map_err(|_| "Chat backup row is malformed")?;
+        match server.put_backup(&room, &message, &body, expires).await {
             // Kept for later, and not in the way of the other rooms' rows.
             Err(e) if refused(&e) => {
                 eprintln!("[Chat] Backup of {message} was refused: {e}");
@@ -209,6 +213,7 @@ pub(super) async fn ask_again<S: Server>(server: &S, device: &Device, from: &Tru
         }],
         backup: None,
         visible: false,
+        expires: None,
     };
     let mut retried = false;
     loop {

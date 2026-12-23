@@ -153,6 +153,7 @@ fn to_message(row: &OldRow, text: Option<String>) -> Message {
         reactions,
         old_photos: 0,
         system: None,
+        ..Default::default()
     }
 }
 

@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 import { logger } from "@renderer/logger";
@@ -10,10 +9,16 @@ import {
   fetchGroups,
   fetchLastMessage,
   subscribeToInbox,
+  type DmMessage,
+  type MessappProfile,
 } from "./api";
+import { chatToken } from "./e2ee-chat";
 import { groupTitle } from "./groups-core";
+import { mentions } from "./mentions-core";
 import { shownName } from "./profile-merge";
+import { isPushRegistered, showChatToast, useChatPush } from "./push";
 import { dmPeerRooms } from "./recency";
+import { announceRooms } from "./synced-rooms";
 import { useMessappUserId } from "./use-messapp";
 import {
   initUnread,
@@ -25,20 +30,22 @@ import {
 } from "./unread";
 import type { LatestMessage } from "./unread-core";
 
+type InboxMessage = DmMessage & { dm_room_id: string };
+
 /**
- * Keeps unread state current app-wide and raises a toast for new DMs.
- * The toast names the sender only: messages are end-to-end encrypted and the
- * key may not be loaded here.
+ * Keeps unread state current app-wide and raises a toast for new messages.
+ * The toast says who sent what kind of message, never the text; in a group it also says when
+ * you were mentioned.
  */
 export function useDmInbox() {
   const userId = useMessappUserId();
-  const navigate = useNavigate();
   const { t } = useTranslation("messapp");
+  useChatPush(userId);
 
-  // The subscription outlives renders; it reads these through a ref.
-  const latestRef = useRef({ navigate, t });
+  // The subscription outlives renders; it reads this through a ref.
+  const latestRef = useRef(t);
   useEffect(() => {
-    latestRef.current = { navigate, t };
+    latestRef.current = t;
   });
 
   useEffect(() => {
@@ -53,6 +60,8 @@ export function useDmInbox() {
     // A group is its own peer: its room id stands in for the peer id.
     let peerOfRoom = new Map<string, string>();
     let chats = new Map<string, ChatInfo>();
+    let myNameIn = new Map<string, string>();
+    let people = new Map<string, MessappProfile>();
 
     const loadRooms = async () => {
       const [members, friends, groups] = await Promise.all([
@@ -62,8 +71,19 @@ export function useDmInbox() {
       ]);
       const roomOfPeer = dmPeerRooms(members, userId);
 
+      people = new Map(
+        [...(groups ?? []).flatMap((group) => group.members), ...friends].map(
+          ({ profile }) => [profile.id, profile]
+        )
+      );
       peerOfRoom = new Map();
       chats = new Map();
+      myNameIn = new Map(
+        (groups ?? []).flatMap((group) => {
+          const me = group.members.find((m) => m.profile.id === userId);
+          return me ? [[group.id, me.profile.username] as const] : [];
+        })
+      );
       for (const { friendship, profile } of friends) {
         const room = roomOfPeer.get(profile.id);
         if (friendship.status !== "accepted" || !room) continue;
@@ -73,25 +93,60 @@ export function useDmInbox() {
       for (const group of groups ?? []) {
         peerOfRoom.set(group.id, group.id);
         chats.set(group.id, {
-          name: groupTitle(group, userId, latestRef.current.t("group")),
+          name: groupTitle(group, userId, latestRef.current("group")),
           isGroup: true,
         });
       }
       if (!cancelled) setChats(chats);
     };
 
-    const notify = (peer: string) => {
-      const { navigate: go, t: translate } = latestRef.current;
+    /** What a message is, for its toast. Only this device can read it. */
+    const describe = async (peer: string, message: InboxMessage) => {
+      const username = myNameIn.get(peer);
       try {
-        const toast = new Notification(chats.get(peer)?.name ?? "", {
-          body: translate(
-            chats.get(peer)?.isGroup ? "new_group_message" : "new_message"
-          ),
+        const token = await chatToken();
+        if (chats.get(peer)?.isGroup) {
+          // The group's room key can arrive through the mailbox.
+          const rooms: string[] = await window.electron.chatSync(token);
+          if (await window.electron.chatGroupSync(token, peer))
+            rooms.push(peer);
+          // This took the messages, so an open chat must hear of them here.
+          if (rooms.length) announceRooms(rooms);
+        }
+        const preview = await window.electron.chatPreview(
+          token,
+          message.dm_room_id,
+          message.id
+        );
+        if (preview && username && mentions(preview.text, username))
+          return "mentioned_you";
+        return `sent_${preview?.kind ?? "message"}` as const;
+      } catch (err) {
+        logger.error("Failed to read a message for its notification", err);
+        return "sent_message";
+      }
+    };
+
+    const notify = async (peer: string, message: InboxMessage) => {
+      const action = await describe(peer, message);
+      if (cancelled) return;
+      const translate = latestRef.current;
+      const chat = chats.get(peer);
+      const sender = people.get(message.profile_id);
+      const name = sender ? shownName(sender) : (chat?.name ?? "");
+      try {
+        await showChatToast({
+          room: message.dm_room_id,
+          senderId: message.profile_id,
+          name,
+          picture: sender?.avatar_url ?? undefined,
+          group: chat?.isGroup ? chat.name : undefined,
+          action: translate(action),
+          groupLine: translate("sent_in_group", {
+            name,
+            action: translate(action),
+          }),
         });
-        toast.onclick = () => {
-          window.focus();
-          go(`/friends?chat=${peer}`);
-        };
       } catch (err) {
         logger.error("Failed to show message notification", err);
       }
@@ -120,7 +175,10 @@ export function useDmInbox() {
           createdAt: message.created_at,
           mine: message.profile_id === userId,
         });
-        if (isNew) notify(peer);
+        // In the background Android already shows the push.
+        if (isNew && !(document.hidden && isPushRegistered())) {
+          await notify(peer, message);
+        }
       });
 
       await loadRooms();

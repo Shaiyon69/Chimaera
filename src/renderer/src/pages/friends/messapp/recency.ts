@@ -6,7 +6,7 @@ export interface DmMember {
 export interface LastMessage {
   createdAt: string;
   mine: boolean;
-  /** Decrypted text; "" for an image, null when this device can't read it. */
+  /** Decrypted text; "" for a file without a caption, null when this device can't read it. */
   text: string | null;
   /** Sorts the list but shows no preview: remembered from last session, or hidden on this device. */
   cached?: boolean;

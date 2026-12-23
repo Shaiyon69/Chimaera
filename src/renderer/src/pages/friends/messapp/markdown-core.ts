@@ -29,3 +29,34 @@ export const codeLanguage = (className: unknown): string | null => {
   }
   return null;
 };
+
+/** The parts of a markdown tree the chat's own plugins read and write. */
+export interface TextTreeNode {
+  type: string;
+  value?: string;
+  url?: string;
+  data?: { hName: string; hProperties: Record<string, unknown> };
+  children?: TextTreeNode[];
+}
+
+// These own their text: an email or a code sample must not turn into a mention or an effect.
+const OPAQUE_NODES = new Set([
+  "code",
+  "inlineCode",
+  "link",
+  "linkReference",
+  "definition",
+  "html",
+]);
+
+/** Swaps each piece of text for the nodes `split` returns; null leaves it as it is. */
+export const splitTextNodes = (
+  node: TextTreeNode,
+  split: (value: string) => TextTreeNode[] | null
+) => {
+  node.children = node.children?.flatMap((child) => {
+    if (child.type === "text") return split(child.value ?? "") ?? [child];
+    if (!OPAQUE_NODES.has(child.type)) splitTextNodes(child, split);
+    return [child];
+  });
+};

@@ -1,33 +1,31 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  CopyIcon,
-  EyeClosedIcon,
   KebabHorizontalIcon,
-  PencilIcon,
   ReplyIcon,
   SmileyIcon,
-  TrashIcon,
   XIcon,
 } from "@primer/octicons-react";
 
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { QUICK_REACTIONS } from "./messapp/reactions-core";
 
+export interface MessageAction {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+}
+
 interface MessageToolbarProps {
-  mine: boolean;
-  /** Nothing readable to copy or edit in an image without a caption, or an undecryptable message. */
-  hasText: boolean;
-  hasImage: boolean;
-  unreadable: boolean;
+  /** When it was sent. */
+  time: React.ReactNode;
   myReaction?: string;
   onReply: () => void;
   onReact: (emoji: string) => void;
-  onCopy: () => void;
-  onEdit: () => void;
-  /** Left out where hiding or unsending is not supported yet (the new chat format). */
-  onHide?: () => void;
-  onUnsend?: () => void;
+  /** The rest of what this message allows, shared with the right-click menu. */
+  actions: MessageAction[];
 }
 
 // Outside the component: an inline ref would take the focus again on every render.
@@ -35,21 +33,15 @@ const focusOnMount = (el: HTMLButtonElement | null) => el?.focus();
 
 /** What can be done with one message; shown while it is hovered or focused. */
 export function MessageToolbar({
-  mine,
-  hasText,
-  hasImage,
-  unreadable,
+  time,
   myReaction,
   onReply,
   onReact,
-  onCopy,
-  onEdit,
-  onHide,
-  onUnsend,
+  actions,
 }: Readonly<MessageToolbarProps>) {
   const { t } = useTranslation("messapp");
   const [picking, setPicking] = useState(false);
-  const editOnCloseRef = useRef(false);
+  const afterCloseRef = useRef<(() => void) | null>(null);
 
   if (picking) {
     const closeOnEscape = (event: React.KeyboardEvent) => {
@@ -93,12 +85,9 @@ export function MessageToolbar({
     );
   }
 
-  const editLabel = hasImage
-    ? t(hasText ? "edit_caption" : "add_caption")
-    : t("edit");
-
   return (
     <div className="friends__tools">
+      {time}
       <button
         type="button"
         className="friends__tool"
@@ -121,39 +110,20 @@ export function MessageToolbar({
         align="end"
         // An open menu holds the focus, so the composer can only take it after.
         onCloseAutoFocus={(event) => {
-          if (!editOnCloseRef.current) return;
-          editOnCloseRef.current = false;
+          const run = afterCloseRef.current;
+          if (!run) return;
+          afterCloseRef.current = null;
           event.preventDefault();
-          onEdit();
+          run();
         }}
-        items={[
-          {
-            label: t("copy"),
-            icon: <CopyIcon size={16} />,
-            show: hasText,
-            onClick: onCopy,
+        items={actions.map(({ id, label, icon, onClick }) => ({
+          label,
+          icon,
+          onClick: () => {
+            if (id === "edit") afterCloseRef.current = onClick;
+            else onClick();
           },
-          {
-            label: editLabel,
-            icon: <PencilIcon size={16} />,
-            show: mine && !unreadable,
-            onClick: () => {
-              editOnCloseRef.current = true;
-            },
-          },
-          {
-            label: t("hide_message"),
-            icon: <EyeClosedIcon size={16} />,
-            show: Boolean(onHide),
-            onClick: () => onHide?.(),
-          },
-          {
-            label: t("unsend"),
-            icon: <TrashIcon size={16} />,
-            show: mine && Boolean(onUnsend),
-            onClick: () => onUnsend?.(),
-          },
-        ]}
+        }))}
       >
         <button
           type="button"

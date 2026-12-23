@@ -34,3 +34,12 @@ describe("unread", () => {
     assert.equal(unreadPeers(latest, seedReadMarks(latest)).size, 0);
   });
 });
+
+describe("marked unread by hand", () => {
+  it("a chat marked unread by hand stays unread even when I wrote last", () => {
+    const mine = { createdAt: "2026-12-20T10:00:00Z", mine: true };
+    assert.equal(isUnread(mine, ""), true);
+    assert.equal(isUnread(mine, undefined), false);
+    assert.equal(isUnread(undefined, ""), false);
+  });
+});

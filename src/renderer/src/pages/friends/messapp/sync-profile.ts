@@ -31,9 +31,12 @@ const toFile = async (localUrl: string) => {
 /**
  * Pushes the local profile (name, bio, avatar, banner) to the Friends server so
  * friends see what the user edits in Chimaera. No-op when not signed in to Friends.
- * `status` is Friends-only; omit it to keep the saved one.
+ * `status` is Friends-only; omit it to keep the saved one and its expiry.
  */
-export const syncLocalProfileToFriends = async (status?: string) => {
+export const syncLocalProfileToFriends = async (status?: {
+  text: string;
+  expiresAt: string | null;
+}) => {
   const userId = (await messapp.auth.getSession()).data.session?.user.id;
   if (!userId) return;
 
@@ -60,11 +63,17 @@ export const syncLocalProfileToFriends = async (status?: string) => {
     return url;
   };
 
+  const statusText =
+    (status ? status.text : current?.status_text)?.trim() || null;
+
   // shortcut: clamps to the server's column limits, so a longer local bio is cut for friends; upgrade by raising the limits server-side.
   await saveMyChimaeraProfile(userId, {
     display_name: me.displayName.slice(0, PROFILE_LIMITS.display_name),
     bio: me.bio?.slice(0, PROFILE_LIMITS.bio) || null,
-    status_text: (status ?? current?.status_text)?.trim() || null,
+    status_text: statusText,
+    status_expires_at: statusText
+      ? ((status ? status.expiresAt : current?.status_expires_at) ?? null)
+      : null,
     avatar_url: await image("avatar", me.profileImageUrl),
     banner_url: await image("banner", me.backgroundImageUrl),
   });

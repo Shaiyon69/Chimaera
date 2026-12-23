@@ -1,6 +1,7 @@
 //! Group chats (plan 2026-12-19, milestone 2): one Megolm session per sending device, its key
 //! handed to every member device over Olm, messages stored once on the server.
 
+use super::body::Body;
 use super::history;
 use super::restore::NOT_SET_UP;
 use super::send::{Sent, encrypt_and_deliver, keep_sent, review_members};
@@ -34,17 +35,18 @@ pub async fn send<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &st
 }
 
 /// `message`: the ID to send under, as in `send::send_as`.
-pub async fn send_as<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: Content) -> Result<Sent, String> {
+pub async fn send_as<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: impl Into<Body>) -> Result<Sent, String> {
     send_tracked(server, store, uid, room, message, content, &mut false).await
 }
 
 /// As `send_as`; `delivered` is set once the server holds the message, so a local error after
 /// that is not mistaken for a refusal.
-pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: Content, delivered: &mut bool) -> Result<Sent, String> {
+pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: impl Into<Body>, delivered: &mut bool) -> Result<Sent, String> {
+    let content = history::with_expiry(store, room, content.into())?;
     if store.get("self", "done")?.is_none() {
         return Err(NOT_SET_UP.into());
     }
-    if matches!(content, Content::Unknown | Content::RoomKey(_)) {
+    if matches!(content.content, Content::Unknown | Content::RoomKey(_)) {
         return Err("Unknown message type".into());
     }
     let backup: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
@@ -72,7 +74,8 @@ pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, r
             from_device: me,
             session: sent.session_id,
             body: sent.body,
-            visible: matches!(content, Content::Message { .. }),
+            visible: matches!(content.content, Content::Message { .. }),
+            expires: content.extras.expires_at,
         })
         .await;
     match answer {
@@ -137,7 +140,7 @@ pub async fn flush_sessions<S: Server>(server: &S, store: &ChatStore) -> Result<
 /// Sends the session key to every member device that lacks it, `ENVELOPE_BATCH` at a time.
 async fn share_key<S: Server>(server: &S, store: &ChatStore, room: &str, members: &[String], out: &mut OutboundGroup, devices: &[TrustedDevice], me: &str) -> Result<(), String> {
     let unshared: Vec<String> = out.unshared(devices).iter().filter(|d| d.id() != me).map(|d| d.id().to_string()).collect();
-    let content = Content::RoomKey(out.room_key());
+    let content = Body::from(Content::RoomKey(out.room_key()));
     let body = content.to_bytes();
     for batch in unshared.chunks(ENVELOPE_BATCH) {
         let mut mail = Outgoing {
@@ -148,6 +151,7 @@ async fn share_key<S: Server>(server: &S, store: &ChatStore, room: &str, members
             envelopes: Vec::new(),
             backup: None,
             visible: false,
+            expires: None,
         };
         encrypt_and_deliver(server, store, members, &mut mail, &body, Some(batch)).await?;
         keep_sent(store, room, &mail, &content)?;
@@ -316,15 +320,8 @@ async fn sync_system<S: Server>(server: &S, store: &ChatStore, room: &str) -> Re
                 id: line.id.clone(),
                 from_user: line.profile_id.clone(),
                 at: history::server_ms(&line.created_at),
-                text: String::new(),
-                reply_to: None,
-                files: vec![],
-                spoiler: false,
-                edited: false,
-                failed: false,
-                reactions: Default::default(),
-                old_photos: 0,
                 system: Some(line.system.clone()),
+                ..Default::default()
             };
             changed |= history::insert(store, room, &message)?;
             cursor = Some((line.created_at.clone(), line.id.clone()));
@@ -360,8 +357,8 @@ fn open_row(store: &ChatStore, room: &str, row: &GroupRow) -> Result<bool, Strin
         return Ok(true);
     };
     // A room key belongs in Olm mail only; one inside a group message is ignored.
-    let content = match Content::from_bytes(&plain) {
-        Ok(Content::RoomKey(_)) | Err(_) => Content::Unknown,
+    let content = match Body::from_bytes(&plain) {
+        Ok(Body { content: Content::RoomKey(_), .. }) | Err(_) => Content::Unknown.into(),
         Ok(c) => c,
     };
     history::apply(store, room, &row.id, &row.profile_id, history::server_ms(&row.created_at), &content)?;

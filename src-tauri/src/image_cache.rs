@@ -191,6 +191,37 @@ pub async fn serve(dir: &Path, url: &str, user_agent: Option<&str>) -> Response<
     respond(StatusCode::OK, &content_type, bytes.to_vec())
 }
 
+const ICON_SIZE: u32 = 128;
+
+/// A picture cut to a circle, as a PNG file any notification service can draw.
+pub async fn round_icon(dir: &Path, url: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(url).ok().filter(|u| u.scheme() == "https")?;
+    let key = cache_key(&format!("{url}#round"));
+    if let Some(file) = find_cached(dir, &key) {
+        return Some(file);
+    }
+    let picture = serve(dir, url.as_str(), None).await;
+    let dir = dir.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || {
+        store(&dir, &key, "png", &round(picture.body())?).ok()?;
+        find_cached(&dir, &key)
+    })
+    .await
+    .ok()?
+}
+
+fn round(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut icon = image::load_from_memory(bytes).ok()?.resize_to_fill(ICON_SIZE, ICON_SIZE, FilterType::CatmullRom).into_rgba8();
+    let radius = ICON_SIZE as f32 / 2.0;
+    for (x, y, pixel) in icon.enumerate_pixels_mut() {
+        let from_center = (x as f32 + 0.5 - radius).hypot(y as f32 + 0.5 - radius);
+        pixel.0[3] = (f32::from(pixel.0[3]) * (radius - from_center + 0.5).clamp(0.0, 1.0)) as u8;
+    }
+    let mut encoded = Vec::new();
+    icon.write_to(&mut Cursor::new(&mut encoded), ImageFormat::Png).ok()?;
+    Some(encoded)
+}
+
 /// Files to delete so the cache fits `max_bytes`, least recently used first.
 fn files_to_evict(mut files: Vec<(PathBuf, u64, SystemTime)>, max_bytes: u64) -> Vec<PathBuf> {
     let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
@@ -280,6 +311,17 @@ mod tests {
         std::fs::remove_file(dir.join(format!("{}.jpg", cache_key(url)))).unwrap();
         assert_eq!(ask().body(), first.body());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn round_icons_are_square_with_clear_corners() {
+        let mut photo = Vec::new();
+        image::RgbImage::from_pixel(300, 200, image::Rgb([255; 3])).write_to(&mut Cursor::new(&mut photo), ImageFormat::Jpeg).unwrap();
+        let icon = image::load_from_memory(&round(&photo).unwrap()).unwrap().into_rgba8();
+        assert_eq!(icon.dimensions(), (ICON_SIZE, ICON_SIZE));
+        assert_eq!(icon.get_pixel(0, 0).0[3], 0);
+        assert_eq!(icon.get_pixel(64, 64).0[3], 255);
+        assert!(round(b"not an image").is_none());
     }
 
     #[test]

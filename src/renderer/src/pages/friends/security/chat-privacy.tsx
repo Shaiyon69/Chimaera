@@ -1,14 +1,37 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@renderer/components";
+import { Button, CheckboxField } from "@renderer/components";
 import { logger } from "@renderer/logger";
 
 import { chatToken, restoreE2ee, useE2eePhase } from "../messapp/e2ee-chat";
+import {
+  sendsReadReceipts,
+  setSendsReadReceipts,
+} from "../messapp/read-receipts";
 import { Devices } from "./devices";
 import { LinkDevice } from "./link-device";
 import { RecoveryCodeModal } from "./recovery-code-modal";
 import "./security.scss";
+
+/** Settings > Privacy: whether friends see that you read their messages. */
+export function ReadReceiptsSetting() {
+  const { t } = useTranslation("messapp");
+  const [on, setOn] = useState(sendsReadReceipts);
+  return (
+    <section className="settings-context-panel__group">
+      <CheckboxField
+        label={t("read_receipts")}
+        checked={on}
+        onChange={() => {
+          setSendsReadReceipts(!on);
+          setOn(!on);
+        }}
+      />
+      <p>{t("read_receipts_hint")}</p>
+    </section>
+  );
+}
 
 /** Settings > Privacy: the devices that read your chats, and the recovery code. */
 export function ChatPrivacy() {

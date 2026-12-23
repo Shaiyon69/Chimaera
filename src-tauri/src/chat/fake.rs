@@ -35,8 +35,14 @@ pub struct World {
     pub stale_sends: AtomicUsize,
     /// The next send goes through, but the sender never hears back.
     pub lose_next_reply: AtomicBool,
+    /// File deletes fail while set.
+    pub fail_removes: AtomicBool,
+    /// The next DM send is turned away because the access token ran out.
+    pub expire_next_send: AtomicBool,
     /// Storage path to bytes.
     pub files: Mutex<HashMap<String, Vec<u8>>>,
+    /// The expiry each message was delivered with.
+    pub expiries: Mutex<Vec<(String, Option<i64>)>>,
     /// Old-format DMs by room, oldest first.
     pub old: Mutex<HashMap<String, Vec<OldRow>>>,
     /// Old P-256 public key JSON by user.
@@ -256,6 +262,9 @@ impl Server for Fake {
     }
 
     async fn deliver(&self, out: &Outgoing) -> Result<(), String> {
+        if self.world.expire_next_send.swap(false, Ordering::SeqCst) {
+            return Err("PGRST303: JWT expired".into());
+        }
         let members = self.world.rooms.lock().unwrap().get(&out.room).cloned().unwrap_or_default();
         if !members.contains(&self.user) {
             return Err("P0001: not a member of this chat".into());
@@ -289,6 +298,7 @@ impl Server for Fake {
             from_device: out.from_device.clone(),
             envelope: e.clone(),
         }));
+        self.world.expiries.lock().unwrap().push((out.message.clone(), out.expires));
         if let Some(backup) = &out.backup {
             self.world.backups.lock().unwrap().push((self.user.clone(), out.message.clone(), out.room.clone(), backup.clone()));
         }
@@ -310,7 +320,7 @@ impl Server for Fake {
         Ok(())
     }
 
-    async fn put_backup(&self, room: &str, message: &str, body: &str) -> Result<(), String> {
+    async fn put_backup(&self, room: &str, message: &str, body: &str, _expires: Option<i64>) -> Result<(), String> {
         if !self.world.rooms.lock().unwrap().get(room).is_some_and(|m| m.contains(&self.user)) {
             return Err("42501: row-level security".into());
         }
@@ -360,6 +370,9 @@ impl Server for Fake {
     }
 
     async fn remove_file(&self, path: &str) -> Result<(), String> {
+        if self.world.fail_removes.load(Ordering::SeqCst) {
+            return Err("network: timed out".into());
+        }
         self.world.files.lock().unwrap().remove(path);
         Ok(())
     }

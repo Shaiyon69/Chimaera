@@ -37,14 +37,13 @@ export const fetchMyChimaeraProfile = async (myId: string) =>
 
 export const saveMyChimaeraProfile = async (
   myId: string,
-  fields: Omit<ChimaeraProfile, "status_expires_at">
+  fields: ChimaeraProfile
 ) => {
   const { error } = await messapp.from("app_profiles").upsert(
     {
       profile_id: myId,
       app: APP,
       ...fields,
-      status_expires_at: null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "profile_id,app" }

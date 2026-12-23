@@ -4,7 +4,10 @@ import { useNavigate } from "react-router-dom";
 
 import { Avatar, Button, TextField } from "@renderer/components";
 import { useToast, useUserDetails } from "@renderer/hooks";
-import { ChatPrivacy } from "@renderer/pages/friends/security/chat-privacy";
+import {
+  ChatPrivacy,
+  ReadReceiptsSetting,
+} from "@renderer/pages/friends/security/chat-privacy";
 
 import "./settings-profile-data.scss";
 
@@ -125,6 +128,7 @@ export function SettingsProfileData() {
         </div>
       </section>
 
+      <ReadReceiptsSetting />
       <ChatPrivacy />
 
       <section className="settings-context-panel__group">

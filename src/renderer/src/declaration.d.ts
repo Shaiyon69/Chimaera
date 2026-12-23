@@ -123,9 +123,33 @@ declare global {
 
   /** Mirrors shaiyon-ratchet's `Content`; Rust validates it. */
   type ChatContent =
-    | { type: "message"; text: string; reply_to?: string; spoiler?: boolean }
+    | {
+        type: "message";
+        text: string;
+        reply_to?: string;
+        spoiler?: boolean;
+        /** Milliseconds since the Unix epoch. */
+        expires_at?: number;
+        preview?: ChatLinkPreview;
+      }
     | { type: "edit"; target: string; text: string }
     | { type: "reaction"; target: string; emoji: string; remove?: boolean };
+
+  /** What the sender's app read from a link in the text; the reader's app fetches nothing. */
+  interface ChatLinkPreview {
+    /** As typed in the text. */
+    url: string;
+    title: string;
+    description: string;
+    site: string;
+    /** Base64 of a small JPEG. */
+    image?: string;
+  }
+
+  interface ChatPreview {
+    text: string;
+    kind: "message" | "photo" | "gif" | "file" | "attachment";
+  }
 
   interface ChatMessage {
     id: string;
@@ -146,6 +170,9 @@ declare global {
     oldPhotos?: number;
     /** A group's membership line; the server writes it in plain text. */
     system?: ChatSystemLine;
+    /** When it disappears, milliseconds since the Unix epoch. */
+    expiresAt?: number;
+    preview?: ChatLinkPreview;
   }
 
   interface ChatSystemLine {
@@ -154,13 +181,17 @@ declare global {
     target: string | null;
   }
 
-  interface ChatImage {
-    /** Base64 of the prepared image. */
+  interface ChatFileUpload {
+    /** Base64 of the file. */
     data: string;
     mime: string;
     name: string;
     caption: string;
     replyTo?: string;
+    /** Kept across retries, so a file is never posted twice. */
+    messageId?: string;
+    /** When it disappears, milliseconds since the Unix epoch. */
+    expiresAt?: number;
   }
 
   interface ChatFileInfo {
@@ -583,12 +614,23 @@ declare global {
       before?: number,
       beforeId?: string
     ) => Promise<ChatMessage[]>;
-    /** A synced message's text from this PC's store; null when it has none. */
+    /** A synced message from this PC's store; null when it cannot be read. */
     chatPreview: (
       accessToken: string,
       roomId: string,
       messageId: string
-    ) => Promise<string | null>;
+    ) => Promise<ChatPreview | null>;
+    /** A toast for a chat message; `picture` is the https address of the sender's picture. */
+    showChatNotification: (
+      title: string,
+      body: string,
+      picture?: string
+    ) => Promise<void>;
+    chatSearch: (
+      accessToken: string,
+      query: string,
+      roomId?: string
+    ) => Promise<{ room: string; message: ChatMessage }[]>;
     /** Rooms a sync outside the open chat (the chats list) brought messages into. */
     onChatRoomsChanged: (cb: (rooms: string[]) => void) => () => void;
     chatPeerReady: (accessToken: string, peerId: string) => Promise<ChatPeer>;
@@ -600,11 +642,11 @@ declare global {
       number: string | null
     ) => Promise<void>;
     chatAcceptKey: (accessToken: string, peerId: string) => Promise<void>;
-    /** Rust encrypts and uploads the image; its key never comes back here. */
-    chatSendImage: (
+    /** Rust encrypts and uploads the file; its key never comes back here. */
+    chatSendFile: (
       accessToken: string,
       roomId: string,
-      image: ChatImage
+      file: ChatFileUpload
     ) => Promise<{ messageId: string; keyChanged: boolean }>;
     /** Returns the new group's room id. An empty name leaves it unnamed. */
     chatGroupCreate: (
@@ -618,10 +660,10 @@ declare global {
       content: ChatContent,
       messageId?: string
     ) => Promise<{ messageId: string; keyChanged: boolean }>;
-    chatGroupSendImage: (
+    chatGroupSendFile: (
       accessToken: string,
       roomId: string,
-      image: ChatImage
+      file: ChatFileUpload
     ) => Promise<{ messageId: string; keyChanged: boolean }>;
     /** True when the group's history changed. */
     chatGroupSync: (accessToken: string, roomId: string) => Promise<boolean>;
@@ -643,6 +685,15 @@ declare global {
       messageId: string,
       index: number
     ) => Promise<{ mime: string; data: string }>;
+    /** Title, text and picture of a web page; null when it has none. */
+    chatLinkPreview: (url: string) => Promise<ChatLinkPreview | null>;
+    /** Asks where to save the file and writes it there. False when cancelled. */
+    chatSaveFile: (
+      accessToken: string,
+      roomId: string,
+      messageId: string,
+      index: number
+    ) => Promise<boolean>;
     getGraphicsOverview: (
       games: { shop: GameShop; objectId: string }[]
     ) => Promise<
