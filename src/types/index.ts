@@ -695,6 +695,8 @@ export type CatalogueSearchResult = {
   developers?: string[];
   publishers?: string[];
   skus?: string[];
+  /** "Overwhelmingly Positive" on Steam. */
+  acclaimed?: boolean;
 } & Pick<ShopAssets, "libraryImageUrl" | "downloadSources">;
 
 export type LibraryGame = Game &

@@ -30,12 +30,25 @@ const SEARCH_CACHE_MAX: usize = 200;
 static ROW_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<a\s[^>]*?data-ds-appid="(\d+)"[^>]*>.*?</a>"#).unwrap());
 static TAG_IDS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"data-ds-tagids="\[([\d,]*)\]""#).unwrap());
 static TITLE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<span class="title">(.*?)</span>"#).unwrap());
+static REVIEWS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)% of the ([\d,]+) user reviews").unwrap());
+/// Steam's own bar for "Overwhelmingly Positive".
+const ACCLAIMED_PERCENT: u64 = 95;
+const ACCLAIMED_REVIEWS: u64 = 500;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
     app_id: String,
     title: String,
     tags: Vec<u64>,
+    acclaimed: bool,
+}
+
+/// The search asks for English, so the review summary always reads the same.
+fn is_acclaimed(row: &str) -> bool {
+    REVIEWS_RE.captures(row).is_some_and(|c| {
+        let number = |i: usize| c[i].replace(',', "").parse::<u64>().unwrap_or(0);
+        number(1) >= ACCLAIMED_PERCENT && number(2) >= ACCLAIMED_REVIEWS
+    })
 }
 
 fn strings(value: &Value) -> impl Iterator<Item = &str> {
@@ -102,7 +115,7 @@ fn parse_rows(html: &str) -> Vec<Row> {
                 return None;
             }
             let tags = TAG_IDS_RE.captures(&row[0]).map(|c| c[1].split(',').filter_map(|id| id.parse().ok()).collect()).unwrap_or_default();
-            Some(Row { app_id: row[1].to_string(), title, tags })
+            Some(Row { app_id: row[1].to_string(), title, tags, acclaimed: is_acclaimed(&row[0]) })
         })
         .collect()
 }
@@ -122,6 +135,7 @@ fn edge(row: &Row, details: &Value) -> Value {
         "developers": names(&details["developers"]),
         "publishers": names(&details["publishers"]),
         "downloadSources": [],
+        "acclaimed": row.acclaimed,
     })
 }
 
@@ -287,6 +301,16 @@ mod tests {
     }
 
     #[test]
+    fn acclaimed_needs_both_score_and_reviews() {
+        let row = |text: &str| is_acclaimed(&format!("data-tooltip-html=\"X&lt;br&gt;{text} user reviews for this game are positive.\""));
+        assert!(row("96% of the 456,975"));
+        assert!(row("95% of the 500"));
+        assert!(!row("94% of the 441,361"));
+        assert!(!row("100% of the 499"));
+        assert!(!is_acclaimed("no reviews yet"));
+    }
+
+    #[test]
     fn genres_keep_their_order_and_fall_back_to_english() {
         let lists = tag_lists(&json!([{ "tagid": 21, "name": "Abenteuer" }, { "tagid": 1663, "name": "FPS" }]));
         assert_eq!(lists["tags"]["FPS"], 1663);
@@ -299,7 +323,7 @@ mod tests {
     fn search_cache_expires_and_stays_small() {
         let mut cache = SearchCache::default();
         let now = Instant::now();
-        let row = Row { app_id: "70".into(), title: "Half-Life".into(), tags: vec![] };
+        let row = Row { app_id: "70".into(), title: "Half-Life".into(), tags: vec![], acclaimed: false };
         cache.put("a".into(), vec![row.clone()], 9, now);
         assert_eq!(cache.get("a", now), Some((vec![row], 9)));
         assert_eq!(cache.get("b", now), None);

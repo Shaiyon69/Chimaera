@@ -8,6 +8,9 @@
   padding: 16px;
   // The list is briefly empty on a mode switch; a shorter page would lose its scroll position.
   min-height: 100vh;
+  // With a min-height set, the scroll area would shrink this to it, and the end of the list
+  // would spill over the room kept for the phone's dock.
+  flex-shrink: 0;
   // The header bar overlaps the page top; keep the filter bar clear of it.
   scroll-margin-top: 64px;
 
@@ -191,6 +194,22 @@
     align-items: center;
     justify-content: flex-end;
     margin-top: 16px;
+  }
+
+  // Phone only: loading, failed or finished, where the PC has page numbers.
+  &__more {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 56px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  &__more-spinner {
+    animation: catalogue-more-spin 0.9s linear infinite;
   }
 
   &__result-count {
@@ -408,5 +427,26 @@
     align-items: center;
     justify-content: center;
     background: rgb(0 0 0 / 0.55);
+  }
+}
+
+// Acclaimed games on the phone take both columns.
+.catalogue .game-item--wide {
+  grid-column: 1 / -1;
+
+  .game-item__details {
+    padding: 12px 16px 14px;
+  }
+
+  .game-item__title {
+    font-size: 19px;
+    line-height: 25px;
+    font-weight: 600;
+  }
+}
+
+@keyframes catalogue-more-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

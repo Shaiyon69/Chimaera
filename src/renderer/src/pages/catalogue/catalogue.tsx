@@ -11,6 +11,7 @@ import {
   useAppSelector,
   useFormat,
   useEnterOnScroll,
+  useFillScrollTarget,
 } from "@renderer/hooks";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
@@ -18,13 +19,16 @@ import "./catalogue.scss";
 
 import { Button } from "@renderer/components/button/button";
 import { setFilters, setPage } from "@renderer/features";
+import { isMobile } from "@renderer/helpers";
 import { logger } from "@renderer/logger";
 import { useCatalogue } from "@renderer/hooks/use-catalogue";
 import { useLaunchboxFilters } from "@renderer/hooks/use-launchbox-filters";
 import { useTranslation } from "react-i18next";
 import { SkeletonTheme } from "react-loading-skeleton";
 import cn from "classnames";
+import { LoaderCircle } from "lucide-react";
 import { BUNDLED_GAMES } from "@shared";
+import { appendGames, pickWideCards } from "./catalogue-core";
 import { CatalogueModeToggle } from "./catalogue-mode-toggle";
 import { getClassicsPlatformGroup } from "./classics-platform-group";
 import { FilterItem } from "./filter-item";
@@ -64,6 +68,9 @@ const classicsPlatformGroups = [
 ] as const;
 
 const PAGE_SIZE = 48;
+
+// The PC specs filter can empty whole pages. After this many in a row the phone asks before going on.
+const MAX_EMPTY_PAGES = 5;
 
 // Typing waits for a pause; a filter click only waits for state to settle.
 const TYPING_DELAY_MS = 250;
@@ -173,6 +180,15 @@ export default function Catalogue() {
     ).then((cards) => setBundledCards(cards.flat()));
   }, []);
   const [isFetching, setIsFetching] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadedPages, setLoadedPages] = useState(0);
+  const [emptyPages, setEmptyPages] = useState(0);
+  const lastLoadedRef = useRef<{
+    filters: object;
+    mode: string;
+    page: number;
+  }>();
 
   const [results, setResults] = useState<CatalogueSearchResult[]>([]);
   const [resultsMode, setResultsMode] = useState(mode);
@@ -187,7 +203,7 @@ export default function Catalogue() {
       !filters.pcSpecs;
     const title = filters.title.trim().toLowerCase();
     // They are launchers, not popular games: found by name, never while browsing.
-    if (mode !== "modern" || page !== 1 || !unfiltered || !title)
+    if (mode !== "modern" || (page !== 1 && !isMobile) || !unfiltered || !title)
       return results;
 
     const cards = bundledCards.filter((card) =>
@@ -196,6 +212,11 @@ export default function Catalogue() {
     const ids = new Set(cards.map((card) => card.id));
     return [...cards, ...results.filter((r) => !ids.has(r.id))];
   }, [bundledCards, results, filters, mode, page]);
+
+  const wideCards = useMemo(
+    () => (isMobile ? pickWideCards(visibleResults) : new Set<string>()),
+    [visibleResults]
+  );
 
   const [itemsCount, setItemsCount] = useState(0);
   const [pcCheck, setPcCheck] = useState<CataloguePcCheck | null>(null);
@@ -230,6 +251,8 @@ export default function Catalogue() {
       mode: "modern" | "classics"
     ) => {
       const pageRequest = { ...filters, take: pageSize, skip: offset };
+      // The phone has no page numbers: a later page goes under the ones already shown.
+      const append = isMobile && offset > 0;
 
       try {
         // Steam has no retro games, so classics come from the Hydra API.
@@ -256,7 +279,17 @@ export default function Catalogue() {
 
         // A malformed answer must not reach `results.filter` and crash the page.
         const edges = Array.isArray(response?.edges) ? response.edges : [];
-        setResults(edges);
+        // Steam sometimes answers a later page with nothing, not even a total: a failed load, not the end.
+        if (append && !edges.length && !response?.count) {
+          throw new Error("Empty answer for a later page");
+        }
+        lastLoadedRef.current = { filters, mode, page: offset / pageSize + 1 };
+        setLoadedPages((count) => count + 1);
+        setEmptyPages((count) => {
+          if (edges.length) return 0;
+          return append ? count + 1 : 1;
+        });
+        setResults((shown) => (append ? appendGames(shown, edges) : edges));
         if (mode === "modern") {
           setSteamDevelopers((known) =>
             mergeNames(
@@ -273,11 +306,17 @@ export default function Catalogue() {
         }
         setResultsMode(mode);
         setItemsCount(response?.count ?? 0);
-        setPcCheck(response?.pc ?? null);
+        const pc = response?.pc ?? null;
+        setPcCheck((shown) =>
+          append && pc && shown
+            ? { ...pc, unchecked: shown.unchecked + pc.unchecked }
+            : pc
+        );
       } catch (error) {
         if (requestId !== requestSequenceRef.current) return;
 
         logger.error("Catalogue search failed", error);
+        setLoadFailed(true);
         // Keep the previous results; otherwise the skeleton would never clear.
         setResultsMode(mode);
       } finally {
@@ -306,6 +345,7 @@ export default function Catalogue() {
       setIsLoading(true);
     }
     setIsFetching(true);
+    setLoadFailed(false);
 
     const isTyping = searchedTitleRef.current !== effectiveFilters.title;
     const timer = setTimeout(
@@ -324,7 +364,32 @@ export default function Catalogue() {
     );
 
     return () => clearTimeout(timer);
-  }, [effectiveFilters, downloadSources, page, runSearch, mode]);
+  }, [effectiveFilters, downloadSources, page, runSearch, mode, attempt]);
+
+  const hasMore = page * PAGE_SIZE < itemsCount;
+  const pausedOnEmpty = hasMore && emptyPages >= MAX_EMPTY_PAGES;
+  // Two triggers can come before the first one's load starts; the second must not skip a page.
+  const loadNextPage = () => {
+    const last = lastLoadedRef.current;
+    if (
+      last?.page === page &&
+      last.filters === effectiveFilters &&
+      last.mode === mode
+    ) {
+      dispatch(setPage(page + 1));
+    }
+  };
+  useFillScrollTarget(
+    "scrollableDiv",
+    // Not the card count: a page that added no cards must still lead to the next one.
+    loadedPages,
+    isMobile && hasMore && !pausedOnEmpty,
+    () => {
+      // Other pages scroll the same element while Home is kept hidden.
+      if (cataloguePageRef.current?.offsetParent) loadNextPage();
+    },
+    isFetching || loadFailed
+  );
 
   const language = i18n.language.split("-")[0];
 
@@ -873,7 +938,8 @@ export default function Catalogue() {
           ref={gamesGridRef}
           className={cn("catalogue__games-container", {
             "catalogue__games-container--classics": mode === "classics",
-            "catalogue__games-container--fetching": isFetching && !showSkeleton,
+            "catalogue__games-container--fetching":
+              isFetching && !showSkeleton && !(isMobile && page > 1),
           })}
         >
           {showSkeleton ? (
@@ -891,21 +957,69 @@ export default function Catalogue() {
               <GameItemClassics key={game.id} game={game} />
             ))
           ) : (
-            visibleResults.map((game) => <GameItem key={game.id} game={game} />)
+            visibleResults.map((game) => (
+              <GameItem
+                key={game.id}
+                game={game}
+                wide={wideCards.has(game.id)}
+              />
+            ))
           )}
 
-          <div className="catalogue__pagination-container">
-            <Pagination
-              page={page}
-              totalPages={Math.ceil(itemsCount / PAGE_SIZE)}
-              onPageChange={(page) => {
-                dispatch(setPage(page));
-                cataloguePageRef.current?.scrollIntoView({
-                  block: "start",
-                });
-              }}
-            />
-          </div>
+          {isMobile ? (
+            <div className="catalogue__more" role="status">
+              {loadFailed && (
+                <>
+                  <span>{t("load_failed")}</span>
+                  <Button
+                    theme="outline"
+                    onClick={() => setAttempt((count) => count + 1)}
+                  >
+                    {t("retry")}
+                  </Button>
+                </>
+              )}
+              {isFetching && page > 1 && (
+                <>
+                  <LoaderCircle
+                    className="catalogue__more-spinner"
+                    size={20}
+                    aria-hidden
+                  />
+                  <span>{t("loading_more")}</span>
+                </>
+              )}
+              {!isFetching && !loadFailed && pausedOnEmpty && (
+                <Button
+                  theme="outline"
+                  onClick={() => {
+                    setEmptyPages(0);
+                    loadNextPage();
+                  }}
+                >
+                  {t("keep_looking")}
+                </Button>
+              )}
+              {!isFetching && !loadFailed && !hasMore && (
+                <span>
+                  {t(visibleResults.length > 0 ? "all_shown" : "none_found")}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="catalogue__pagination-container">
+              <Pagination
+                page={page}
+                totalPages={Math.ceil(itemsCount / PAGE_SIZE)}
+                onPageChange={(page) => {
+                  dispatch(setPage(page));
+                  cataloguePageRef.current?.scrollIntoView({
+                    block: "start",
+                  });
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
     </section>

@@ -25,10 +25,11 @@ import {
 
 export interface GameItemProps {
   game: CatalogueSearchResult;
+  wide?: boolean;
 }
 
 // Memoised: a filter click re-renders the page while the old results still show.
-export const GameItem = memo(function GameItem({ game }: GameItemProps) {
+export const GameItem = memo(function GameItem({ game, wide }: GameItemProps) {
   const { i18n, t } = useTranslation("game_details");
 
   const language = i18n.language.split("-")[0];
@@ -127,7 +128,10 @@ export const GameItem = memo(function GameItem({ game }: GameItemProps) {
   const protonBadge = searchTier ?? toProtonTier(lookedUp.data?.tier);
 
   return (
-    <article className="game-item" data-art-tint>
+    <article
+      className={cn("game-item", { "game-item--wide": wide })}
+      data-art-tint
+    >
       {game.libraryImageUrl && (
         <img
           className="game-item__backdrop"
