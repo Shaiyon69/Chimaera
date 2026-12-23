@@ -1417,7 +1417,10 @@ mod disappearing {
         // The edit holds the text, so its copies expire with the message.
         assert!(world.expiries.lock().unwrap().contains(&(edit.clone(), Some(at))));
 
-        tokio::time::sleep(Duration::from_millis((at - now_ms()).max(0) as u64 + 50)).await;
+        // Not one sleep: tests running beside this one push `now_ms` ahead of the real clock.
+        while now_ms() <= at {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         for (pc, uid) in [(&desktop, "ana"), (&bob, "bob")] {
             assert_eq!(page(&pc.store, "r1", None, 50).unwrap().iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["stays"]);
             assert!(!sweep(&pc.store, uid).unwrap().is_empty());
