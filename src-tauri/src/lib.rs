@@ -331,6 +331,14 @@ pub fn run() {
                     tauri::async_runtime::spawn(umu_updater::check_for_updates(dir));
                 }
             }
+            if cfg!(all(target_os = "android", not(debug_assertions))) {
+                let app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = updater::notice_apk(&app).await {
+                        eprintln!("[updater] update check failed: {error}");
+                    }
+                });
+            }
             {
                 // After the window is up, so the renderer hears the sync progress.
                 let app = app.handle().clone();

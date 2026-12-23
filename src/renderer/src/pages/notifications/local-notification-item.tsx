@@ -36,7 +36,9 @@ export function LocalNotificationItem({
       onMarkAsRead(notification.id);
     }
 
-    if (notification.url) {
+    if (notification.url?.startsWith("https://")) {
+      window.electron.openExternal(notification.url);
+    } else if (notification.url) {
       navigate(notification.url);
     }
   }, [notification, onMarkAsRead, navigate]);

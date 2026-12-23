@@ -9,10 +9,15 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::store::Store;
+use crate::umu_updater::compare_versions;
 
 /// The downloaded package, kept until the user restarts to install it.
 static PENDING: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
 static CHECKING: AtomicBool = AtomicBool::new(false);
+
+/// The site's release list. latest.json only covers the PC builds, and an APK can come later.
+const RELEASES: &str = "https://shaiyon69.github.io/Skibidevs/data/releases.json";
+const DOWNLOAD_PAGE: &str = "https://shaiyon69.github.io/Skibidevs/apptic/?app=chimaera";
 
 /// Auto-install where the updater can replace the app: the NSIS build on Windows and the
 /// AppImage on Linux (the runtime sets APPIMAGE). Anything else stays opt-in.
@@ -35,6 +40,38 @@ pub fn check(app: &AppHandle) -> Value {
         });
     }
     json!(auto)
+}
+
+/// Android cannot replace the app by itself: tells the user once per version where to get it.
+pub async fn notice_apk(app: &AppHandle) -> Result<(), String> {
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let response = client.get(RELEASES).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let releases: Value = response.json().await.map_err(|e| e.to_string())?;
+    let Some(version) = newer_apk(&releases, &app.package_info().version.to_string()) else {
+        return Ok(());
+    };
+    let store = app.state::<Store>();
+    if store.get("", "noticedUpdate")? == json!(version) {
+        return Ok(());
+    }
+    let title = crate::i18n::t(&store, "notifications", "new_update_available", &[("version", &version)]);
+    let body = crate::i18n::t(&store, "notifications", "download_update", &[]);
+    crate::notifications::create(app, "UPDATE_AVAILABLE", &title, &body, None, Some(DOWNLOAD_PAGE))?;
+    store.put("", "noticedUpdate", &json!(version))?;
+    crate::notifications::toast(app, &title, &body);
+    Ok(())
+}
+
+/// The newest release with an APK, when it is newer than `current`.
+fn newer_apk(releases: &Value, current: &str) -> Option<String> {
+    releases["releases"]["Shaiyon69/Skibidevs:chimaera-"]
+        .as_array()?
+        .iter()
+        .filter(|r| r["assets"].as_array().is_some_and(|assets| assets.iter().any(|a| a["name"].as_str().is_some_and(|n| n.ends_with(".apk")))))
+        .filter_map(|r| r["tag"].as_str()?.strip_prefix('v'))
+        .max_by(|a, b| compare_versions(a, b))
+        .filter(|v| compare_versions(v, current).is_gt())
+        .map(str::to_string)
 }
 
 async fn run(app: &AppHandle, auto: bool) -> Result<(), String> {
@@ -86,6 +123,28 @@ pub fn restart_and_install(app: &AppHandle) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_only_a_newer_release_that_has_an_apk() {
+        let release = |tag: &str, file: &str| json!({ "tag": tag, "assets": [{ "name": file }] });
+        let list = json!({ "releases": { "Shaiyon69/Skibidevs:chimaera-": [
+            release("v3.2.0", "chimaera-3.2.0-setup.exe"),
+            release("v3.0.9", "chimaera-3.0.9.apk"),
+            release("v3.0.10", "chimaera-3.0.10.apk"),
+        ] } });
+        assert_eq!(newer_apk(&list, "3.0.0").as_deref(), Some("3.0.10"));
+        assert_eq!(newer_apk(&list, "3.0.10"), None);
+        assert_eq!(newer_apk(&list, "3.1.0"), None);
+        assert_eq!(newer_apk(&json!({}), "3.0.0"), None);
+    }
+
+    /// Reads the real site: `cargo test live_release_list -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_release_list_offers_an_apk() {
+        let list: Value = reqwest::get(RELEASES).await.unwrap().json().await.unwrap();
+        assert!(newer_apk(&list, "2.9.0").is_some());
+    }
 
     #[test]
     fn auto_install_follows_platform_and_preference() {

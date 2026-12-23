@@ -2263,6 +2263,7 @@
     "repack_count_other": "{{count}} repacks added",
     "new_update_available": "Version {{version}} available",
     "restart_to_install_update": "Restart Chimaera to install the update",
+    "download_update": "Open this in Chimaera's notifications to download it",
     "notification_achievement_unlocked_title": "Achievement unlocked for {{game}}",
     "notification_achievement_unlocked_body": "{{achievement}} and {{count}} others were unlocked",
     "new_friend_request_description": "{{displayName}} sent you a friend request",
