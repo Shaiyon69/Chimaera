@@ -154,8 +154,25 @@ fn is_logged_in_url(url: &url::Url) -> bool {
     url.host_str() == Some("store.steampowered.com") && !url.path().starts_with("/login")
 }
 
+/// The phone version of `read_cookies` below: the same two pages, never on screen.
+#[cfg(target_os = "android")]
+async fn read_cookies(app: &AppHandle, cancel: &AtomicBool) -> Result<(String, Vec<tauri::webview::Cookie<'static>>, Vec<tauri::webview::Cookie<'static>>), Error> {
+    let page = crate::phone_web::HiddenPage::new(app, SESSION_LABEL, USER_AGENT);
+    let store = page.load(EXPLORE_URL, cancel, |u| u.host_str() == Some("store.steampowered.com")).await.map_err(Error::Transport)?;
+    check(cancel)?;
+    let final_url = store.map_or_else(|| EXPLORE_URL.to_string(), |u| u.to_string());
+    if !final_url.contains("/login") {
+        page.load(&format!("{COMMUNITY}/my/"), cancel, |u| u.host_str() == Some("steamcommunity.com")).await.map_err(Error::Transport)?;
+        check(cancel)?;
+    }
+    let store_cookies = crate::phone_web::cookies(app, STORE_URL).await.map_err(Error::Transport)?;
+    let community_cookies = crate::phone_web::cookies(app, COMMUNITY).await.map_err(Error::Transport)?;
+    Ok((final_url, store_cookies, community_cookies))
+}
+
 /// Opens the Steam profile in a hidden webview and reads its cookies (readSteamCommunitySession
 /// plus getSteamWebApiToken's window). Loading the store page lets Steam refresh an old login.
+#[cfg(not(target_os = "android"))]
 async fn read_cookies(app: &AppHandle, cancel: &AtomicBool) -> Result<(String, Vec<tauri::webview::Cookie<'static>>, Vec<tauri::webview::Cookie<'static>>), Error> {
     if let Some(old) = app.get_webview_window(SESSION_LABEL) {
         let _ = old.destroy();
@@ -423,8 +440,12 @@ pub fn start_login(app: &AppHandle) -> Result<(), String> {
                     return;
                 }
                 eprintln!("[steam] login completed");
+                #[cfg(target_os = "android")]
+                crate::phone_web::close_sign_in(&window);
+                #[cfg(not(target_os = "android"))]
                 let _ = window.hide();
                 let result = save_connected_account(&app).await;
+                #[cfg(not(target_os = "android"))]
                 let _ = window.destroy();
                 match result {
                     Ok(()) => {
@@ -639,12 +660,13 @@ fn add_playtime(map: &mut HashMap<String, Playtime>, id: String, playtime: Playt
     map.insert(id, merged);
 }
 
-/// parseSteamFamilyPlaytimeByAppId: entries of other family members are skipped.
+/// The user's own entries only. `entries_by_owner` is left out: it holds what the whole family
+/// played on copies this user owns, so a relative's hours would show as the user's.
 fn parse_family_playtime(payload: &Value, steam_id: &str) -> HashMap<String, Playtime> {
     let mut map = HashMap::new();
-    for item in named_array(payload, "entries").iter().chain(named_array(payload, "entries_by_owner")) {
-        let owner = item.get("steamid").or_else(|| item.get("steam_id")).and_then(Value::as_str).filter(|s| !s.is_empty());
-        if owner.is_some_and(|o| o != steam_id) {
+    for item in named_array(payload, "entries") {
+        let player = item.get("steamid").or_else(|| item.get("steam_id")).and_then(id_string);
+        if player.as_deref() != Some(steam_id) {
             continue;
         }
         let Some(id) = item_app_id(item) else { continue };
@@ -1060,9 +1082,11 @@ fn merge_library(store: &Store, games: &[LibraryGame], art: &HashMap<String, Sto
                 if fields.get("isDeleted").and_then(Value::as_bool) == Some(true) {
                     added += 1;
                 }
-                let last = later_iso(fields.get("lastTimePlayed").unwrap_or(&Value::Null), game.last_played);
-                fields.insert("lastTimePlayed".into(), last);
                 let hydra_ms = fields.get("playTimeInMilliseconds").and_then(Value::as_u64).unwrap_or(0);
+                // Never played through Chimaera: the stored date came from Steam, so Steam's answer replaces
+                // it. This also clears dates that were a family member's.
+                let last = if hydra_ms == 0 { json!(game.last_played.map(iso_from_ms)) } else { later_iso(fields.get("lastTimePlayed").unwrap_or(&Value::Null), game.last_played) };
+                fields.insert("lastTimePlayed".into(), last);
                 fields.insert("playTimeInMilliseconds".into(), json!(hydra_ms));
                 fields.insert("steamPlayTimeInMilliseconds".into(), json!(steam_ms));
                 let source = if fields.get("source").and_then(Value::as_str) == Some("hydra") { "hydra" } else { "steam" };
@@ -1619,8 +1643,7 @@ pub fn install_on_steam(app: &AppHandle, app_id: &str) -> Result<(), String> {
     if !is_app_id(app_id) {
         return Ok(());
     }
-    use tauri_plugin_opener::OpenerExt;
-    app.opener().open_url(format!("steam://install/{app_id}"), None::<&str>).map_err(|e| e.to_string())?;
+    crate::proton::open_url(app, &format!("steam://install/{app_id}"))?;
     let (app, id) = (app.clone(), app_id.to_string());
     tauri::async_runtime::spawn(async move {
         for delay in [3, 27] {
@@ -1720,6 +1743,7 @@ pub async fn disconnect(app: &AppHandle, delete_imported: bool) -> Result<(), St
 }
 
 /// session.clearStorageData for the Steam profile.
+#[cfg(not(target_os = "android"))]
 async fn clear_webview_data(app: &AppHandle) {
     let Ok(dir) = webview_dir(app) else { return };
     if !dir.exists() {
@@ -1740,6 +1764,11 @@ async fn clear_webview_data(app: &AppHandle) {
         }
         Err(e) => eprintln!("[steam] failed to open the Steam webview to clear it: {e}"),
     }
+}
+
+#[cfg(target_os = "android")]
+async fn clear_webview_data(app: &AppHandle) {
+    crate::phone_web::clear_cookies(app, &[STORE_URL, COMMUNITY, "https://login.steampowered.com/"]).await;
 }
 
 #[cfg(test)]
@@ -1818,6 +1847,9 @@ mod tests {
         for (id, p) in parse_family_playtime(&json!({ "response": { "entries": [
             { "appid": 20, "steamid": "me", "seconds": 600, "latest_played": 1_600_000_000 },
             { "appid": 20, "steamid": "someone else", "seconds": 99_999 },
+            { "appid": 10, "steamid": 42, "seconds": 99_999 },
+        ], "entries_by_owner": [
+            { "appid": 10, "steamid": "me", "seconds": 99_999, "latest_played": 1_900_000_000 },
         ] } }), "me") {
             add_playtime(&mut playtime, id, p);
         }
@@ -1933,7 +1965,9 @@ mod tests {
         let store = Store::memory().unwrap();
         store.put("games", "steam:10", &json!({ "shop": "steam", "objectId": "10", "title": "Local", "favorite": true, "playTimeInMilliseconds": 5000, "source": "hydra", "isDeleted": false, "lastTimePlayed": "2030-01-01T00:00:00.000Z" })).unwrap();
         store.put("games", "steam:99", &json!({ "shop": "steam", "objectId": "99", "hasActiveSteamImport": true, "isDeleted": false })).unwrap();
+        store.put("games", "steam:30", &json!({ "shop": "steam", "objectId": "30", "isDeleted": false, "playTimeInMilliseconds": 0, "steamPlayTimeInMilliseconds": 1_850_000, "lastTimePlayed": "2030-01-01T00:00:00.000Z" })).unwrap();
         let games = vec![
+            LibraryGame { app_id: "30".into(), name: "Played by family".into(), play_seconds: 0, last_played: None },
             LibraryGame { app_id: "10".into(), name: "Remote".into(), play_seconds: 60, last_played: Some(1_000) },
             LibraryGame { app_id: "20".into(), name: "New".into(), play_seconds: 0, last_played: None },
         ];
@@ -1950,6 +1984,8 @@ mod tests {
         assert_eq!((local["title"].as_str(), local["favorite"].as_bool(), local["source"].as_str()), (Some("Local"), Some(true), Some("hydra")));
         assert_eq!((local["playTimeInMilliseconds"].as_u64(), local["steamPlayTimeInMilliseconds"].as_u64()), (Some(5000), Some(60_000)));
         assert_eq!(local["lastTimePlayed"], "2030-01-01T00:00:00.000Z");
+        let family = store.get("games", "steam:30").unwrap();
+        assert_eq!((family["steamPlayTimeInMilliseconds"].as_u64(), family["lastTimePlayed"].is_null()), (Some(0), true));
         let new = store.get("games", "steam:20").unwrap();
         assert_eq!((new["source"].as_str(), new["hasActiveSteamImport"].as_bool()), (Some("steam"), Some(true)));
         assert_eq!(store.get("gameShopAssets", "steam:20").unwrap()["title"], "New");
