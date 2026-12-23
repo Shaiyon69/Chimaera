@@ -18,6 +18,17 @@ pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 49 * 1024 * 1024;
 /// Store kind: the upload of a file whose message has not gone out yet, by message ID.
 const UPLOADED: &str = "image_uploaded";
+/// Store kind: sealed bytes of images already sent or seen, by storage path, so they show again
+/// without a download. `history::sweep` deletes them with their message.
+pub const CACHED: &str = "file_cache";
+const MAX_CACHE_BYTES: usize = 150 * 1024 * 1024;
+
+/// Best effort: without a copy the image is only downloaded again.
+fn keep_copy(store: &ChatStore, path: &str, sealed: &[u8]) {
+    if let Err(e) = store.put(CACHED, path, sealed).and_then(|()| store.keep_newest(CACHED, MAX_CACHE_BYTES)) {
+        eprintln!("[Chat] An image was not kept on this device: {e}");
+    }
+}
 
 pub struct Upload {
     pub bytes: Vec<u8>,
@@ -77,7 +88,11 @@ pub async fn upload<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &
     let size = file.bytes.len() as u64;
     let (key, sealed) = encrypt_file(&file.bytes).map_err(|e| e.to_string())?;
     let path = format!("{uid}/{room}/{}", uuid::Uuid::new_v4());
+    let copy = image.then(|| sealed.clone());
     server.upload_file(&path, sealed).await?;
+    if let Some(copy) = copy {
+        keep_copy(store, &path, &copy);
+    }
     let done = FilePointer { path, key, name, mime, size, spoiler: image };
     save(store, UPLOADED, message, &done)?;
     Ok(done)
@@ -109,6 +124,7 @@ pub async fn send_file<S: Server>(server: &S, store: &ChatStore, uid: &str, room
             // message may be out, and then the others still need the file.
             if !delivered && refused(&e) {
                 let _ = server.remove_file(&path).await;
+                store.delete(CACHED, &path)?;
                 store.delete(UPLOADED, &message)?;
             }
             Err(e)
@@ -131,8 +147,16 @@ pub async fn open_file<S: Server, B>(busy: B, server: &S, store: &ChatStore, roo
         return Err("Unknown file".into());
     }
     drop(busy);
+    // A copy that will not open is downloaded again.
+    if let Some(plain) = store.get(CACHED, &file.path).ok().flatten().and_then(|sealed| decrypt_file(&file.key, &sealed).ok()) {
+        return Ok((file.mime.clone(), plain));
+    }
     let sealed = server.download_file(&file.path).await?;
     let plain = decrypt_file(&file.key, &sealed).map_err(|_| "The file would not open".to_string())?;
+    // The type is the sender's word, so the size is checked too. The message can expire during the download.
+    if is_image(&file.mime) && plain.len() <= MAX_IMAGE_BYTES && history::one(store, room, message)?.is_some() {
+        keep_copy(store, &file.path, &sealed);
+    }
     Ok((file.mime.clone(), plain))
 }
 

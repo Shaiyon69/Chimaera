@@ -23,6 +23,21 @@ fn key_name(uid: &str) -> String {
     format!("chat-db:{uid}")
 }
 
+/// Deletes one user's chat storage for good. The key goes first: without it, a file that
+/// can't be removed is only noise.
+pub fn wipe(path: &Path, uid: &str, secrets: &dyn SecretStore) -> Result<(), String> {
+    let key = secrets.delete(&key_name(uid)).map_err(|e| e.to_string());
+    let files = ["", "-wal", "-shm"].map(|end| {
+        let mut file = path.as_os_str().to_owned();
+        file.push(end);
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    });
+    files.into_iter().fold(key, Result::and)
+}
+
 impl ChatStore {
     pub fn open(path: &Path, uid: &str, secrets: &dyn SecretStore) -> Result<Self, String> {
         Self::init(Connection::open(path).map_err(|e| e.to_string())?, uid, secrets)
@@ -88,6 +103,22 @@ impl ChatStore {
             .map_err(|e| e.to_string())
     }
 
+    /// Deletes the oldest rows of one kind until the rest fit in `max_bytes`.
+    pub fn keep_newest(&self, kind: &str, max_bytes: usize) -> Result<(), String> {
+        self.conn
+            .lock()
+            .map_err(|_| "Chat storage lock poisoned")?
+            .execute(
+                "DELETE FROM sealed WHERE rowid IN (
+                   SELECT id FROM (SELECT rowid AS id, SUM(length(value)) OVER (ORDER BY rowid DESC) AS total FROM sealed WHERE kind = ?1)
+                   WHERE total > ?2
+                 )",
+                params![kind, max_bytes as i64],
+            )
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
     /// Every value of one kind, in no particular order.
     /// Every kind that starts with `prefix`.
     pub fn kinds(&self, prefix: &str) -> Result<Vec<String>, String> {
@@ -146,6 +177,21 @@ mod tests {
     }
 
     #[test]
+    fn keep_newest_drops_the_oldest_rows_of_that_kind_only() {
+        let (_dir, path) = file();
+        let store = ChatStore::open(&path, "u1", &MemoryStore::default()).unwrap();
+        store.put("room", "old", &[0; 1000]).unwrap();
+        for key in ["a", "b", "c"] {
+            store.put("cache", key, &[0; 1000]).unwrap();
+        }
+        // Sealing adds a few bytes, so two rows need a little over 2000.
+        store.keep_newest("cache", 2500).unwrap();
+        assert!(store.get("cache", "a").unwrap().is_none());
+        assert!(store.get("cache", "b").unwrap().is_some() && store.get("cache", "c").unwrap().is_some());
+        assert!(store.get("room", "old").unwrap().is_some());
+    }
+
+    #[test]
     fn moved_or_altered_rows_fail() {
         let (_dir, path) = file();
         let secrets = MemoryStore::default();
@@ -157,6 +203,23 @@ mod tests {
         drop(conn);
         assert!(store.get("contact", "b").is_err());
         assert!(store.get("contact", "a").is_err());
+    }
+
+    #[test]
+    fn wipe_removes_one_users_files_and_key_only() {
+        let (dir, path) = file();
+        let other = dir.0.join("other.db");
+        let secrets = MemoryStore::default();
+        ChatStore::open(&other, "u2", &secrets).unwrap().put("device", "state", b"y").unwrap();
+        // Still open, so the -wal and -shm files exist.
+        #[cfg(unix)]
+        let _open = ChatStore::open(&path, "u1", &secrets).unwrap();
+        wipe(&path, "u1", &secrets).unwrap();
+        assert!(["chat.db", "chat.db-wal", "chat.db-shm"].iter().all(|f| !dir.0.join(f).exists()));
+        assert_eq!(secrets.get(&key_name("u1")).unwrap(), None);
+        assert_eq!(ChatStore::open(&other, "u2", &secrets).unwrap().get("device", "state").unwrap().unwrap(), b"y");
+        // Nothing left to delete is fine.
+        wipe(&path, "u1", &secrets).unwrap();
     }
 
     #[test]

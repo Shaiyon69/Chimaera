@@ -109,6 +109,18 @@ pub async fn clear(access_token: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Drops every DM key of a deleted account, the shared vault included, and its verified token,
+/// so a late chat call can't open new storage for it.
+pub(crate) fn forget(uid: &str) {
+    *VERIFIED.lock().unwrap() = None;
+    if let Some(e) = old_entry(uid) {
+        let _ = e.delete_credential();
+    }
+    if let Err(e) = KeyVault::new(crate::secrets::Secrets).clear(uid) {
+        eprintln!("[Chat] The keys of a deleted account were not removed: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

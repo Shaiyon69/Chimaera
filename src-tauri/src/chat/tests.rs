@@ -216,6 +216,7 @@ mod restore {
 
 mod send {
     use super::*;
+    use crate::chat::body::{Body, Extras};
     use crate::chat::history::{self, Message};
     use crate::chat::restore::restore;
     use crate::chat::send::{KEY_CHANGED, Sent, send};
@@ -304,6 +305,30 @@ mod send {
         assert_eq!(got, [text("helo"), edit, react]);
         let Message { text, edited, reactions, .. } = history::get(&desktop.store, "r1", &first.message_id).unwrap().unwrap();
         assert_eq!((text.as_str(), edited, reactions["👍"].clone()), ("hello", true, vec!["ana".to_string()]));
+    }
+
+    #[tokio::test]
+    async fn anyone_pins_and_unpins_a_message_for_the_whole_chat() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let first = send(&ana, &desktop.store, "ana", "r1", text("the plan")).await.unwrap().message_id;
+        send(&ana, &desktop.store, "ana", "r1", text("chatter")).await.unwrap();
+        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+
+        let pin = |remove| Body {
+            content: Content::Reaction { target: first.clone(), emoji: "📌".into(), remove },
+            extras: Extras { pin: Some(true), ..Default::default() },
+        };
+        let pinned = |pc: &Pc| history::collection(&pc.store, "r1", |m| m.pinned).unwrap().into_iter().map(|m| (m.id, m.reactions.len())).collect::<Vec<_>>();
+        crate::chat::send::send_as(&bob_server, &bob.store, "bob", "r1", uuid::Uuid::new_v4().to_string(), pin(false)).await.unwrap();
+        crate::chat::receive::sync(&ana, &desktop.store).await.unwrap();
+        // A pin is not a reaction.
+        assert_eq!((pinned(&desktop), pinned(&bob)), (vec![(first.clone(), 0)], vec![(first.clone(), 0)]));
+
+        crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", uuid::Uuid::new_v4().to_string(), pin(true)).await.unwrap();
+        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        assert_eq!((pinned(&desktop), pinned(&bob)), (vec![], vec![]));
     }
 
     #[tokio::test]
@@ -494,7 +519,7 @@ mod receive {
 mod backup {
     use super::send::{people, text};
     use super::*;
-    use crate::chat::history::{backfill, page};
+    use crate::chat::history::{backfill, page, ready_page};
     use crate::chat::receive::sync;
     use crate::chat::send::send;
     use crate::chat::setup::{load, save};
@@ -551,6 +576,23 @@ mod backup {
         sync(&bob_server, &bob.store).await.unwrap();
         assert!(world.backups.lock().unwrap().iter().any(|b| b.0 == "bob"));
         assert!(bob.store.list("backup_due").unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_page_is_ready_once_the_room_is_copied_and_filled_in() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let ready = |limit, old_keys| ready_page(&desktop.store, "r1", None, limit, old_keys).unwrap().map(|page| page.len());
+        for words in ["one", "two"] {
+            send(&ana, &desktop.store, "ana", "r1", text(words)).await.unwrap();
+        }
+        // A full page needs no backup; a short one may be missing older messages.
+        assert_eq!((ready(2, false), ready(50, false)), (Some(2), None));
+        backfill(&ana, &desktop.store, "r1").await.unwrap();
+        assert_eq!((ready(50, false), ready(50, true)), (Some(2), None));
+        desktop.store.put("imported", "r1", b"1").unwrap();
+        assert_eq!(ready(50, true), Some(2));
     }
 }
 
@@ -676,6 +718,27 @@ mod files {
         let shown = for_renderer(&message);
         assert_eq!(shown["files"][0]["name"], "cat.png");
         assert!(shown["files"][0].get("key").is_none() && shown["files"][0].get("path").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_image_is_downloaded_once_and_other_files_every_time() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
+        let voice = Upload { bytes: b"opus".to_vec(), mime: "audio/webm".into(), name: "voice.webm".into() };
+        let photo = send_image(&ana, &desktop.store, "ana", "r1", false, new_id(), png(), String::new(), None).await.unwrap().message_id;
+        let voice = send_image(&ana, &desktop.store, "ana", "r1", false, new_id(), voice, String::new(), None).await.unwrap().message_id;
+        sync(&bob_server, &bob.store).await.unwrap();
+        for id in [&photo, &voice] {
+            open_file((), &bob_server, &bob.store, "r1", id, 0).await.unwrap();
+        }
+
+        // Offline from here on: the sender kept the photo too.
+        world.files.lock().unwrap().clear();
+        for (server, pc) in [(&ana, &desktop), (&bob_server, &bob)] {
+            assert_eq!(open_file((), server, &pc.store, "r1", &photo, 0).await.unwrap().1, png().bytes);
+            assert!(open_file((), server, &pc.store, "r1", &voice, 0).await.is_err());
+        }
     }
 
     #[tokio::test]
@@ -1259,7 +1322,7 @@ mod peek {
         let second = crate::chat::send::send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap().message_id;
         let (first, second) = (push(&world, &bob, "bob", "ana", "r1", &first), push(&world, &bob, "bob", "ana", "r1", &second));
 
-        let timed = crate::chat::body::Body { content: text("brief"), extras: crate::chat::body::Extras { expires_at: Some(9_000_000_000_000), preview: None } };
+        let timed = crate::chat::body::Body { content: text("brief"), extras: crate::chat::body::Extras { expires_at: Some(9_000_000_000_000), ..Default::default() } };
         let brief = crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", uuid::Uuid::new_v4().to_string(), timed).await.unwrap().message_id;
         assert_eq!(peek(&bob.store, &push(&world, &bob, "bob", "ana", "r1", &brief)).unwrap().unwrap().expires_at, Some(9_000_000_000_000));
 
@@ -1326,7 +1389,7 @@ mod disappearing {
     }
 
     fn until(content: Content, at: i64) -> Body {
-        Body { content, extras: Extras { expires_at: Some(at), preview: None } }
+        Body { content, extras: Extras { expires_at: Some(at), ..Default::default() } }
     }
 
     #[tokio::test]
@@ -1340,11 +1403,15 @@ mod disappearing {
         let photo = id();
         let up = Upload { bytes: b"fake png".to_vec(), mime: "image/png".into(), name: "cat.png".into() };
         let pointer = files::upload(&ana, &desktop.store, "ana", "r1", &photo, up).await.unwrap();
-        files::send_file(&ana, &desktop.store, "ana", "r1", false, photo.clone(), pointer, String::new(), None, Extras { expires_at: Some(at), preview: None }).await.unwrap();
+        files::send_file(&ana, &desktop.store, "ana", "r1", false, photo.clone(), pointer, String::new(), None, Extras { expires_at: Some(at), ..Default::default() }).await.unwrap();
         send(&ana, &desktop.store, "ana", "r1", text("stays")).await.unwrap();
 
         sync(&bob_server, &bob.store).await.unwrap();
         assert_eq!(page(&bob.store, "r1", None, 50).unwrap().len(), 3);
+        files::open_file((), &bob_server, &bob.store, "r1", &photo, 0).await.unwrap();
+        for pc in [&desktop, &bob] {
+            assert_eq!(pc.store.list(files::CACHED).unwrap().len(), 1);
+        }
         assert_eq!(get(&bob.store, "r1", &first).unwrap().unwrap().expires_at, Some(at));
         assert!(sweep(&desktop.store, "ana").unwrap().is_empty());
         // The edit holds the text, so its copies expire with the message.
@@ -1354,6 +1421,7 @@ mod disappearing {
         for (pc, uid) in [(&desktop, "ana"), (&bob, "bob")] {
             assert_eq!(page(&pc.store, "r1", None, 50).unwrap().iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["stays"]);
             assert!(!sweep(&pc.store, uid).unwrap().is_empty());
+            assert!(pc.store.list(files::CACHED).unwrap().is_empty());
             for gone in [&first, &edit, &photo] {
                 assert!(get(&pc.store, "r1", gone).unwrap().is_none());
                 assert!(pc.store.get("sent", gone).unwrap().is_none());

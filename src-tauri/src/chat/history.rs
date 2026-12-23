@@ -41,6 +41,8 @@ pub struct Message {
     pub expires_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<LinkPreview>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl Message {
@@ -185,6 +187,7 @@ pub fn sweep(store: &ChatStore, uid: &str) -> Result<Vec<String>, String> {
         }
         for file in get(store, &room, &id)?.map(|m| m.files).unwrap_or_default() {
             store.delete(super::import::LOCAL_FILES, &file.path)?;
+            store.delete(super::files::CACHED, &file.path)?;
             if file.path.starts_with(&format!("{uid}/")) {
                 store.put(DEAD_FILES, &file.path, file.path.as_bytes())?;
             }
@@ -223,6 +226,17 @@ pub fn page(store: &ChatStore, room: &str, before: Option<(i64, &str)>, limit: u
     Ok(all.split_off(all.len().saturating_sub(limit)))
 }
 
+/// `page`, when this device already holds everything it should show. None means the room must
+/// first be copied from the old format (`has_old_keys`) or filled in from the backup.
+pub fn ready_page(store: &ChatStore, room: &str, before: Option<(i64, &str)>, limit: usize, has_old_keys: bool) -> Result<Option<Vec<Message>>, String> {
+    if before.is_none() && has_old_keys && store.get("imported", room)?.is_none() {
+        return Ok(None);
+    }
+    let messages = page(store, room, before, limit)?;
+    let whole = messages.len() == limit || store.get("backfilled", room)?.is_some();
+    Ok(whole.then_some(messages))
+}
+
 /// Messages whose text holds `query`, ignoring case, newest first, at most `limit`, each with its
 /// room. Looks in `room`, or in every room this device holds.
 /// shortcut: opens every message each call; add a search index if long histories feel slow.
@@ -245,6 +259,14 @@ pub fn search(store: &ChatStore, room: Option<&str>, query: &str, limit: usize) 
     }
     found.sort_by(|(_, a), (_, b)| (b.at, &b.id).cmp(&(a.at, &a.id)));
     found.truncate(limit);
+    Ok(found)
+}
+
+/// The room's readable messages that `keep` picks, newest first.
+pub fn collection(store: &ChatStore, room: &str, keep: impl Fn(&Message) -> bool) -> Result<Vec<Message>, String> {
+    let mut found = page(store, room, None, usize::MAX)?;
+    found.retain(|m| !m.failed && keep(m));
+    found.reverse();
     Ok(found)
 }
 
@@ -315,6 +337,10 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
         }
         Content::Reaction { target, emoji, remove } => {
             let Some(mut m) = get(store, room, target)? else { return Ok(()) };
+            if body.extras.pin == Some(true) {
+                m.pinned = !remove;
+                return save(store, &kind, target, &m);
+            }
             let users = m.reactions.entry(emoji.clone()).or_default();
             users.retain(|u| u != from_user);
             if !remove {

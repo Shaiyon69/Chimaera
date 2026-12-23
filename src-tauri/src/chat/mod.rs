@@ -59,6 +59,19 @@ pub async fn setup(data_dir: &Path, token: &str, device_name: &str) -> Result<Va
     setup::setup(&server, &store, &server.user, name, old_keys(&server.user)?).await.map(Value::String)
 }
 
+/// Deletes the account online, then this device's keys and history. Once the account is gone
+/// a local leftover is only logged: an error would say that the account still exists.
+pub async fn delete_account(data_dir: &Path, token: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let server = Rest::new(token).await?;
+    server.delete_account().await?;
+    crate::messapp_keys::forget(&server.user);
+    if let Err(e) = store::wipe(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &Secrets) {
+        eprintln!("[Chat] Local chat data was not fully deleted: {e}");
+    }
+    Ok(Value::Null)
+}
+
 /// The old P-256 keys go into the recovery backup so DMs from before stay readable.
 fn old_keys(uid: &str) -> Result<Vec<String>, String> {
     let old = KeyVault::new(Secrets).load(uid).map_err(|e| e.to_string())?;
@@ -248,12 +261,18 @@ const PAGE: usize = 100;
 pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Option<i64>, before_id: &str) -> Result<Value, String> {
     let room = room_id(room)?;
     let before = before.map(|at| (at, before_id));
-    let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
+    let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
+    let rows = |messages: &[history::Message]| Value::Array(messages.iter().map(files::for_renderer).collect());
+    // Without the chat lock, so opening a chat never waits for another chat's send or sync: this
+    // only reads history. Every sync sweeps, and an expired message never shows.
+    if let Some(messages) = history::ready_page(&store, &room, before, PAGE, keys.private.is_some())? {
+        return Ok(rows(&messages));
+    }
+    let _busy = BUSY.lock().await;
     if before.is_none() {
         history::sweep(&store, &server.user)?;
         // First open in the new format: bring the old DMs over, once.
-        let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
         import::import(&server, &store, &server.user, &room, &keys).await?;
     }
     let mut messages = history::page(&store, &room, before, PAGE)?;
@@ -262,7 +281,7 @@ pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Opti
         history::backfill(&server, &store, &room).await?;
         messages = history::page(&store, &room, before, PAGE)?;
     }
-    Ok(Value::Array(messages.iter().map(files::for_renderer).collect()))
+    Ok(rows(&messages))
 }
 
 const SEARCH_LIMIT: usize = 100;
@@ -270,10 +289,22 @@ const SEARCH_LIMIT: usize = 100;
 /// Stored messages that hold `query`, as `{ room, message }`, newest first. An empty `room` means every chat.
 pub async fn search(data_dir: &Path, token: &str, query: &str, room: &str) -> Result<Value, String> {
     let room = if room.is_empty() { None } else { Some(room_id(room)?) };
-    let _busy = BUSY.lock().await;
     let (_, store) = open(data_dir, token).await?;
     let found = history::search(&store, room.as_deref(), query, SEARCH_LIMIT)?;
     Ok(found.iter().map(|(room, m)| json!({ "room": room, "message": files::for_renderer(m) })).collect())
+}
+
+/// The chat's pinned messages, or with `files` those that hold files, newest first.
+pub async fn collection(data_dir: &Path, token: &str, room: &str, files: bool) -> Result<Value, String> {
+    let room = room_id(room)?;
+    let (server, store) = open(data_dir, token).await?;
+    if store.get("backfilled", &room)?.is_none() {
+        // The list covers the whole chat, so what only the backup holds comes over first.
+        let _busy = BUSY.lock().await;
+        history::backfill(&server, &store, &room).await?;
+    }
+    let found = history::collection(&store, &room, |m| if files { !m.files.is_empty() } else { m.pinned })?;
+    Ok(found.iter().map(files::for_renderer).collect())
 }
 
 /// Messages `preview` already synced for: one that will never decrypt must not sync on every refresh.
@@ -283,9 +314,13 @@ static PREVIEW_TRIED: std::sync::Mutex<std::collections::BTreeSet<String>> = std
 pub async fn preview(app: &tauri::AppHandle, data_dir: &Path, token: &str, room: &str, id: &str) -> Result<Value, String> {
     use tauri::Emitter;
     let room = room_id(room)?;
-    let _busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
     let read = |store: &ChatStore| Ok::<_, String>(history::one(store, &room, id)?.filter(|m| !m.failed).map(|m| json!({ "text": m.text, "kind": files::kind(&m.files) })));
+    if let Some(message) = read(&store)? {
+        return Ok(message);
+    }
+    // Only a message not stored yet waits for the chat lock; a sync may bring it meanwhile.
+    let _busy = BUSY.lock().await;
     if let Some(message) = read(&store)? {
         return Ok(message);
     }
@@ -319,7 +354,7 @@ pub async fn send_file(data_dir: &Path, token: &str, room: &str, in_group: bool,
         return Err("File is too large".into());
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(field("data")).map_err(|_| "Malformed file")?;
-    let extras = body::Extras { expires_at: file["expiresAt"].as_i64(), preview: None };
+    let extras = body::Extras { expires_at: file["expiresAt"].as_i64(), ..Default::default() };
     let reply_to = file["replyTo"].as_str().map(String::from);
     let message = message_id(file["messageId"].as_str())?;
     let start = std::time::Instant::now();

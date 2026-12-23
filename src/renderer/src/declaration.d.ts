@@ -133,7 +133,14 @@ declare global {
         preview?: ChatLinkPreview;
       }
     | { type: "edit"; target: string; text: string }
-    | { type: "reaction"; target: string; emoji: string; remove?: boolean };
+    | {
+        type: "reaction";
+        target: string;
+        emoji: string;
+        remove?: boolean;
+        /** Pins the message for everyone instead (with `remove`, unpins it). */
+        pin?: true;
+      };
 
   /** What the sender's app read from a link in the text; the reader's app fetches nothing. */
   interface ChatLinkPreview {
@@ -173,6 +180,7 @@ declare global {
     /** When it disappears, milliseconds since the Unix epoch. */
     expiresAt?: number;
     preview?: ChatLinkPreview;
+    pinned?: boolean;
   }
 
   interface ChatSystemLine {
@@ -588,6 +596,7 @@ declare global {
       accessToken: string
     ) => Promise<{ private: JsonWebKey; legacy: JsonWebKey[] } | null>;
     clearMessappKey: (accessToken: string) => Promise<void>;
+    chatDeleteAccount: (accessToken: string) => Promise<void>;
     chatStatus: (accessToken: string) => Promise<ChatStatus>;
     /** Returns the recovery code, shown once and never stored. */
     chatSetup: (accessToken: string, deviceName: string) => Promise<string>;
@@ -637,6 +646,12 @@ declare global {
       query: string,
       roomId?: string
     ) => Promise<{ room: string; message: ChatMessage }[]>;
+    /** The chat's pinned messages, or those with files, newest first. */
+    chatCollection: (
+      accessToken: string,
+      roomId: string,
+      which: "pinned" | "files"
+    ) => Promise<ChatMessage[]>;
     /** Rooms a sync outside the open chat (the chats list) brought messages into. */
     onChatRoomsChanged: (cb: (rooms: string[]) => void) => () => void;
     chatPeerReady: (accessToken: string, peerId: string) => Promise<ChatPeer>;

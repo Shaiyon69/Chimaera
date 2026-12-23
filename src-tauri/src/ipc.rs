@@ -116,6 +116,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "saveMessappKey" => messapp_keys::save(arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await.map(Value::Bool),
         "loadMessappKey" => messapp_keys::load(arg_str(args, 0).unwrap_or_default()).await.map(|k| json!(k)),
         "clearMessappKey" => messapp_keys::clear(arg_str(args, 0).unwrap_or_default()).await.map(|_| Value::Null),
+        "chatDeleteAccount" => chat::delete_account(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatStatus" => chat::status(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
         "chatSetup" => chat::setup(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatNewRecoveryCode" => chat::new_code(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default()).await,
@@ -143,6 +144,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             Ok(Value::Null)
         }
         "chatSearch" => chat::search(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
+        "chatCollection" => chat::collection(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2) == Some("files")).await,
         "chatPeerReady" => chat::peer_ready(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatSafetyNumber" => chat::safety_number(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default()).await,
         "chatVerify" => chat::verify(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).await,
@@ -363,7 +365,11 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             let (download, root) = download_of(app, args)?;
             tauri::async_runtime::spawn_blocking(move || json!(installer::download_installer(&download, &root).is_some())).await.map_err(|e| e.to_string())
         }
-        "startSteamOAuth" => steam::start_login(app).map(|_| Value::Null),
+        "startSteamOAuth" => {
+            #[cfg(target_os = "android")]
+            steam::clear_half_login(app).await;
+            steam::start_login(app).map(|_| Value::Null)
+        }
         "getSteamIntegrationStatus" => Ok(steam::integration_status(&app.state::<Store>())),
         "disconnectSteam" => {
             let delete_imported = args.first().and_then(Value::as_bool).unwrap_or(false);

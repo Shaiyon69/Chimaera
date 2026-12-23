@@ -893,6 +893,8 @@ contextBridge.exposeInMainWorld("electron", {
   clearMessappKey: (accessToken: string) =>
     ipcRenderer.invoke("clearMessappKey", accessToken),
   /* Chat encryption (new format): Rust holds every key; only plain text crosses. */
+  chatDeleteAccount: (accessToken: string) =>
+    ipcRenderer.invoke("chatDeleteAccount", accessToken),
   chatStatus: (accessToken: string) =>
     ipcRenderer.invoke("chatStatus", accessToken),
   chatSetup: (accessToken: string, deviceName: string) =>
@@ -930,6 +932,11 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("showChatNotification", title, body, picture),
   chatSearch: (accessToken: string, query: string, roomId?: string) =>
     ipcRenderer.invoke("chatSearch", accessToken, query, roomId),
+  chatCollection: (
+    accessToken: string,
+    roomId: string,
+    which: "pinned" | "files"
+  ) => ipcRenderer.invoke("chatCollection", accessToken, roomId, which),
   onChatRoomsChanged: (cb: (rooms: string[]) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, rooms: string[]) =>
       cb(rooms);

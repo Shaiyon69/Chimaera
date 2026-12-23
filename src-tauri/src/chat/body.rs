@@ -19,6 +19,10 @@ pub struct Extras {
     pub expires_at: Option<i64>,
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub preview: Option<LinkPreview>,
+    /// Makes a reaction pin its message for everyone in the chat, or with `remove` unpin it. An
+    /// older app just shows the emoji.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub pin: Option<bool>,
 }
 
 /// A link card. The sender fetched it, so reading a message never contacts the site.
@@ -68,7 +72,7 @@ mod tests {
     fn an_older_app_reads_the_content_and_this_one_reads_older_messages() {
         let content = Content::Message { text: "hi".into(), reply_to: Some("m1".into()), files: vec![], spoiler: false };
         let preview = LinkPreview { url: "https://a.b".into(), title: "A".into(), ..Default::default() };
-        let body = Body { content: content.clone(), extras: Extras { expires_at: Some(5), preview: Some(preview) } };
+        let body = Body { content: content.clone(), extras: Extras { expires_at: Some(5), preview: Some(preview), pin: None } };
         assert_eq!(Content::from_bytes(&body.to_bytes()).unwrap(), content);
         assert_eq!(Body::from_bytes(&body.to_bytes()).unwrap(), body);
         assert_eq!(Body::from_bytes(&content.to_bytes()).unwrap(), content.into());
@@ -77,7 +81,7 @@ mod tests {
     #[test]
     fn a_broken_extra_or_a_newer_type_does_not_lose_the_message() {
         let body = Body::from_bytes(br#"{"type":"message","text":"hi","expires_at":7,"preview":{"url":3}}"#).unwrap();
-        assert_eq!(body.extras, Extras { expires_at: Some(7), preview: None });
+        assert_eq!(body.extras, Extras { expires_at: Some(7), ..Default::default() });
         assert_eq!(Body::from_bytes(br#"{"type":"poll","x":1}"#).unwrap().content, Content::Unknown);
     }
 }

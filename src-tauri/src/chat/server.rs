@@ -285,6 +285,13 @@ impl Rest {
     async fn rpc(&self, function: &str, args: Value) -> Result<Value, String> {
         self.send(self.request(reqwest::Method::POST, &format!("rpc/{function}")).json(&args)).await
     }
+
+    /// The data goes first: the account row alone can't be deleted while the user owns a server.
+    /// Both steps can run again if the second one fails.
+    pub async fn delete_account(&self) -> Result<(), String> {
+        self.rpc("delete_user_data", json!({})).await?;
+        self.rpc("delete_user_account", json!({})).await.map(drop)
+    }
 }
 
 impl Server for Rest {
