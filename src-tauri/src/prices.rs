@@ -84,8 +84,10 @@ fn item_entry(item: &Value) -> Option<(String, Value)> {
     let info = &item["basic_info"];
     let names = |field: &str| -> Vec<Value> { info[field].as_array().into_iter().flatten().map(|n| n["name"].clone()).filter(Value::is_string).collect() };
     let option = purchase_option(item);
+    let is_free = item["is_free"].as_bool().unwrap_or(false);
     let price = match (cents(&option["original_price_in_cents"]), cents(&option["final_price_in_cents"])) {
-        (initial, Some(final_cents)) => {
+        // A free game can still sell paid editions; their sale is not the game's.
+        (initial, Some(final_cents)) if !is_free => {
             let ends = option["active_discounts"].as_array().into_iter().flatten().filter_map(|d| d["discount_end_date"].as_u64()).max();
             json!({
                 "initial": initial.unwrap_or(final_cents),
@@ -102,7 +104,7 @@ fn item_entry(item: &Value) -> Option<(String, Value)> {
         "objectId": app_id,
         "title": item["name"],
         "kind": item["type"].as_u64().unwrap_or(KIND_GAME),
-        "isFree": item["is_free"].as_bool().unwrap_or(false),
+        "isFree": is_free,
         "isComingSoon": item["is_coming_soon"].as_bool().unwrap_or(false),
         "headerImage": asset("header"),
         "heroImage": asset("library_hero"),
@@ -423,6 +425,16 @@ mod tests {
         let dota = &items["570"];
         assert_eq!(dota["isFree"], true);
         assert!(dota["price"].is_null());
+    }
+
+    #[test]
+    fn a_free_game_ignores_the_sale_of_its_paid_edition() {
+        let mut item = fixture()["response"]["store_items"].as_array().unwrap().iter().find(|i| i["appid"] == 1091500).unwrap().clone();
+        assert_eq!(item_entry(&item).unwrap().1["price"]["discountPercent"], 70);
+        item["is_free"] = json!(true);
+        let entry = item_entry(&item).unwrap().1;
+        assert_eq!(entry["isFree"], true);
+        assert!(entry["price"].is_null());
     }
 
     #[test]
