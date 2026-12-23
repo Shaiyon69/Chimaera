@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -45,6 +46,8 @@ class SignInActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     page = webView
+    // Steam's store login sets the steamcommunity.com cookie cross-site, which Android blocks by default.
+    CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
       val room = insets.getInsets(
         WindowInsetsCompat.Type.systemBars() or

@@ -26,6 +26,8 @@ object HiddenPages {
         page.view.settings.javaScriptEnabled = true
         page.view.settings.domStorageEnabled = true
         page.view.settings.userAgentString = userAgent
+        // Logins renew across a store's sites, which Android blocks by default.
+        CookieManager.getInstance().setAcceptThirdPartyCookies(page.view, true)
         page.view.webViewClient = object : WebViewClient() {
           override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             page.loaded = ""

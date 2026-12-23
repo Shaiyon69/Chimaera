@@ -414,6 +414,15 @@ fn show_integrations(app: &AppHandle) {
     }
 }
 
+/// A store login without the community one passes sign-in at once and then fails every sync.
+/// Signing it out makes the login page set both.
+#[cfg(target_os = "android")]
+pub async fn clear_half_login(app: &AppHandle) {
+    if crate::phone_web::cookies(app, COMMUNITY).await.is_ok_and(|c| !has_login_cookie(&c)) {
+        clear_webview_data(app).await;
+    }
+}
+
 /// startSteamOAuth: the Steam store login; the account is saved once Steam sets its login cookie.
 pub fn start_login(app: &AppHandle) -> Result<(), String> {
     if let Some(old) = app.get_webview_window(LOGIN_LABEL) {
@@ -1523,6 +1532,7 @@ async fn run(app: &AppHandle, run_id: &str, cancel: &Arc<AtomicBool>) -> Result<
     let session = linked_session(app, cancel).await?;
     check(cancel)?;
     if !session.has_community_login {
+        eprintln!("[steam] the store login has no community login");
         return Err(Error::Message(SESSION_REQUIRED));
     }
     let (games, complete) = fetch_library(&session, cancel).await?;

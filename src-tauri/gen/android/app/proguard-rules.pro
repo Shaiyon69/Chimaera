@@ -25,3 +25,9 @@
 
 # Rust calls these by name (src-tauri/src/phone_web.rs).
 -keep class com.shaiyon.messapp.HiddenPages { public static <methods>; }
+
+# wry calls these by name but its own rules leave them out. Without them, a store sign-in crashes the app.
+-keep class com.shaiyon.messapp.RustWebView {
+  java.lang.String getCookies(java.lang.String);
+  void clearAllBrowsingData();
+}
