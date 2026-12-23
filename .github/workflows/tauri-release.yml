@@ -53,6 +53,7 @@ jobs:
       MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ vars.MAIN_VITE_GOOGLE_CLIENT_SECRET }}
       RENDERER_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
       RENDERER_VITE_TORBOX_REFERRAL_CODE: ${{ vars.RENDERER_VITE_TORBOX_REFERRAL_CODE }}
+      RENDERER_VITE_KLIPY_API_KEY: ${{ vars.RENDERER_VITE_KLIPY_API_KEY }}
       # scripts/fetch-companions.mjs builds the companions from this checkout.
       CHIMAERA_COMPANIONS_DIR: ${{ github.workspace }}/brood
     defaults:
@@ -166,6 +167,7 @@ jobs:
       MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ vars.MAIN_VITE_GOOGLE_CLIENT_SECRET }}
       RENDERER_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
       RENDERER_VITE_TORBOX_REFERRAL_CODE: ${{ vars.RENDERER_VITE_TORBOX_REFERRAL_CODE }}
+      RENDERER_VITE_KLIPY_API_KEY: ${{ vars.RENDERER_VITE_KLIPY_API_KEY }}
       # scripts/fetch-companions.mjs builds the companions from this checkout.
       CHIMAERA_COMPANIONS_DIR: ${{ github.workspace }}/brood
     defaults:
