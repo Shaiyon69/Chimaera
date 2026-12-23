@@ -35,20 +35,38 @@ export const fetchChimaeraProfiles = async (ids: string[]) => {
 export const fetchMyChimaeraProfile = async (myId: string) =>
   (await fetchChimaeraProfiles([myId])).get(myId) ?? null;
 
+/** When the saved profile last changed; null when there is none. */
+export const fetchMyProfileVersion = async (myId: string) => {
+  const { data, error } = await messapp
+    .from("app_profiles")
+    .select("updated_at")
+    .eq("app", APP)
+    .eq("profile_id", myId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data?.updated_at as string | undefined) ?? null;
+};
+
+/** Returns the saved row's version. */
 export const saveMyChimaeraProfile = async (
   myId: string,
   fields: ChimaeraProfile
 ) => {
-  const { error } = await messapp.from("app_profiles").upsert(
-    {
-      profile_id: myId,
-      app: APP,
-      ...fields,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "profile_id,app" }
-  );
+  const { data, error } = await messapp
+    .from("app_profiles")
+    .upsert(
+      {
+        profile_id: myId,
+        app: APP,
+        ...fields,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "profile_id,app" }
+    )
+    .select("updated_at")
+    .single();
   if (error) throw new Error(error.message);
+  return data.updated_at as string;
 };
 
 /**

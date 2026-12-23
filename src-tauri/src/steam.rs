@@ -1018,7 +1018,7 @@ pub(crate) fn parse_iso_ms(iso: &str) -> Option<u64> {
 /// Real library art URLs from the store. Newer apps keep their art under hashed folders,
 /// so the fixed `<id>/library_600x900_2x.jpg` path 404s for them.
 #[derive(Debug, Default, PartialEq)]
-struct StoreArt {
+pub(crate) struct StoreArt {
     cover: Option<String>,
     hero: Option<String>,
 }
@@ -1079,6 +1079,7 @@ fn merge_library(store: &Store, games: &[LibraryGame], art: &HashMap<String, Sto
         let fixed_hero = format!("{STEAM_ASSETS}/{}/library_hero.jpg", game.app_id);
         let merged = match local {
             Value::Object(mut fields) => {
+                crate::library_restore::absorb(&mut fields, steam_ms as f64);
                 if fields.get("isDeleted").and_then(Value::as_bool) == Some(true) {
                     added += 1;
                 }
@@ -1089,6 +1090,9 @@ fn merge_library(store: &Store, games: &[LibraryGame], art: &HashMap<String, Sto
                 fields.insert("lastTimePlayed".into(), last);
                 fields.insert("playTimeInMilliseconds".into(), json!(hydra_ms));
                 fields.insert("steamPlayTimeInMilliseconds".into(), json!(steam_ms));
+                if fields.remove("restored") == Some(json!(true)) {
+                    fields.insert("source".into(), json!("steam"));
+                }
                 let source = if fields.get("source").and_then(Value::as_str) == Some("hydra") { "hydra" } else { "steam" };
                 fields.insert("source".into(), json!(source));
                 fields.insert("hasActiveSteamImport".into(), json!(true));
@@ -1148,7 +1152,7 @@ fn merge_library(store: &Store, games: &[LibraryGame], art: &HashMap<String, Sto
 }
 
 /// Store art wins; without it, art the cache already has stays and the fixed path only fills gaps.
-fn put_art(assets: &mut serde_json::Map<String, Value>, app_id: &str, art: Option<&StoreArt>) {
+pub(crate) fn put_art(assets: &mut serde_json::Map<String, Value>, app_id: &str, art: Option<&StoreArt>) {
     let cover = art.and_then(|a| a.cover.clone());
     let hero = art.and_then(|a| a.hero.clone());
     for (field, real, fixed) in [

@@ -36,7 +36,7 @@ const ICON_MAX = 1000;
 const count = (n: number | undefined) =>
   typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 
-const isoDate = (value: Date | string | null | undefined) => {
+export const isoDate = (value: Date | string | null | undefined) => {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();

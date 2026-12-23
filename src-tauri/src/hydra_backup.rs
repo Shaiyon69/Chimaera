@@ -142,6 +142,7 @@ fn merge_game(local: Option<Map<String, Value>>, remote: &Value) -> Value {
         (Some(l), Some(r)) if r > l => remote_last.clone(),
         _ => local_last,
     };
+    crate::library_restore::absorb(&mut game, steam_ms);
     let local_hydra = num(&get(&game, "playTimeInMilliseconds")).unwrap_or(0.0);
     let updates = [
         ("remoteId", if remote["id"].is_string() { remote["id"].clone() } else { get(&game, "remoteId") }),

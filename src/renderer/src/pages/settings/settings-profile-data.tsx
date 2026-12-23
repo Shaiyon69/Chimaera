@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 
 import { Avatar, Button, TextField } from "@renderer/components";
 import { useToast, useUserDetails } from "@renderer/hooks";
+import { logger } from "@renderer/logger";
+import { syncLocalProfileToFriends } from "@renderer/pages/friends/messapp/sync-profile";
 import {
   ChatPrivacy,
   ReadReceiptsSetting,
@@ -41,6 +43,9 @@ export function SettingsProfileData() {
     try {
       await patchUser(values);
       showSuccessToast(t("changes_saved"));
+      syncLocalProfileToFriends().catch((err) =>
+        logger.error("Failed to sync profile to Friends", err)
+      );
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : String(err));
     } finally {

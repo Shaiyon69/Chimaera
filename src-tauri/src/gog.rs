@@ -506,6 +506,7 @@ fn galaxy_launch(product_id: &str) -> Value {
 fn apply_sync_fields(game: &mut Map<String, Value>, library: &LibraryGame) {
     let last = later_iso(game.get("lastTimePlayed").unwrap_or(&Value::Null), library.last_played);
     game.insert("lastTimePlayed".into(), last);
+    crate::library_restore::absorb(game, library.play_ms as f64);
     game.insert("gogPlayTimeInMilliseconds".into(), json!(library.play_ms));
     game.insert("launcher".into(), json!("gog"));
     game.insert("launcherGameId".into(), json!(library.id));
@@ -520,7 +521,8 @@ fn apply_sync_fields(game: &mut Map<String, Value>, library: &LibraryGame) {
 fn missing(store: &Store, games: &[LibraryGame]) -> Result<Vec<String>, String> {
     let mut ids = Vec::new();
     for game in games {
-        if store.get("games", &key_of(&game.id))?.is_null() {
+        let known = store.get("games", &key_of(&game.id))?;
+        if known.is_null() || known["restored"] == json!(true) {
             ids.push(game.id.clone());
         }
     }
@@ -531,15 +533,17 @@ fn merge_library(store: &Store, games: &[LibraryGame], art: &HashMap<String, Art
     let mut added = 0;
     for game in games {
         let key = key_of(&game.id);
-        if store.get("games", &key)?.is_null() {
+        let existing = store.get("games", &key)?;
+        if existing.is_null() || existing["restored"] == json!(true) {
             let found = art.get(&game.id);
             let value = |pick: fn(&Art) -> &Option<String>| found.and_then(|a| pick(a).clone()).map(Value::String);
             crate::artwork::create_custom_game(store, &object_id(&game.id), &game.title, None, value(|a| &a.cover).as_ref(), value(|a| &a.logo).as_ref(), value(|a| &a.hero).as_ref())?;
+            crate::library_restore::claim(store, &key, &existing)?;
             update(store, &key, |g| {
                 g.insert("gogImported".into(), json!(true));
             })?;
             added += 1;
-        } else if store.get("games", &key)?["isDeleted"] == json!(true) {
+        } else if existing["isDeleted"] == json!(true) {
             added += 1;
         }
         update(store, &key, |g| apply_sync_fields(g, game))?;

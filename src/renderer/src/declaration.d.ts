@@ -429,6 +429,12 @@ declare global {
     ) => Promise<string | null>;
     isMangohudAvailable: () => Promise<boolean>;
     isWinetricksAvailable: () => Promise<boolean>;
+    /** Puts the library saved on the Friends server into the local one; returns how many games changed. */
+    restoreLibrary: (
+      userId: string,
+      rows: unknown[],
+      mirror: boolean
+    ) => Promise<number>;
     addGameToLibrary: (
       shop: GameShop,
       objectId: string,

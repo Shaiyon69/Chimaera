@@ -498,6 +498,7 @@ fn launcher_launch(game: &LibraryGame) -> Value {
 /// Fields every synced record gets; local edits and the local install stay.
 fn apply_sync_fields(record: &mut Map<String, Value>, game: &LibraryGame) {
     if let Some(play_ms) = game.play_ms {
+        crate::library_restore::absorb(record, play_ms as f64);
         record.insert("epicPlayTimeInMilliseconds".into(), json!(play_ms));
     }
     record.insert("launcher".into(), json!("epic"));
@@ -514,9 +515,10 @@ fn merge_library(store: &Store, games: &[LibraryGame]) -> Result<usize, String> 
     for game in games {
         let key = key_of(&game.app_name);
         let existing = store.get("games", &key)?;
-        if existing.is_null() {
+        if existing.is_null() || existing["restored"] == json!(true) {
             let image = |url: &Option<String>| url.clone().map(Value::String);
             crate::artwork::create_custom_game(store, &object_id(&game.app_name), &game.title, None, image(&game.cover).as_ref(), image(&game.logo).as_ref(), image(&game.hero).as_ref())?;
+            crate::library_restore::claim(store, &key, &existing)?;
             update(store, &key, |g| {
                 g.insert("epicImported".into(), json!(true));
             })?;

@@ -84,7 +84,12 @@ import { levelDBService } from "./services/leveldb.service";
 import { useMessappUserId } from "./pages/friends/messapp/use-messapp";
 import { useChatSetup } from "./pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "./pages/friends/messapp/presence";
-import { useLibrarySync } from "./pages/friends/messapp/library-sync";
+import { logger } from "@renderer/logger";
+import {
+  useLibraryMirror,
+  useLibrarySync,
+} from "./pages/friends/messapp/library-sync";
+import { restoreProfileFromFriends } from "./pages/friends/messapp/sync-profile";
 import { useRemoteHost } from "./pages/friends/messapp/device-remote";
 import { PcRemoteProvider } from "./pages/library/pc-remote-provider";
 import { useRichPresence } from "./rich-presence";
@@ -169,8 +174,25 @@ export function App() {
   usePresenceBroadcast(messappUserId, presenceLines);
   // Only the PC owns the synced library: a phone's own list would delete the PC's rows.
   useLibrarySync(isMobile ? null : messappUserId);
+  useLibraryMirror(isMobile ? messappUserId : null);
   useRemoteHost(isMobile ? null : messappUserId);
   useChatSetup(messappUserId);
+
+  useEffect(() => {
+    if (!messappUserId) return;
+    const restore = () =>
+      restoreProfileFromFriends(messappUserId)
+        .then(async (changed) => {
+          const me = changed ? await fetchUserDetails() : null;
+          if (me) await updateUserDetails(me);
+        })
+        .catch((err) => logger.error("Profile restore failed", err));
+
+    void restore();
+    // Picks up an edit made on another device before one here can overwrite it.
+    window.addEventListener("focus", restore);
+    return () => window.removeEventListener("focus", restore);
+  }, [messappUserId, fetchUserDetails, updateUserDetails]);
 
   const clearDownload = useCallback(
     () => dispatch(clearDownloadAction()),

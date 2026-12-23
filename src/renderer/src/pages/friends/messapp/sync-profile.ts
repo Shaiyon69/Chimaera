@@ -1,11 +1,13 @@
 import { messapp } from "./client";
 import {
   fetchMyChimaeraProfile,
+  fetchMyProfileVersion,
   saveMyChimaeraProfile,
   uploadProfileImage,
   type ProfileImageKind,
 } from "./profile";
 import { PROFILE_LIMITS } from "./profile-merge";
+import { profileToRestore } from "./profile-restore-core";
 
 type SyncedImages = Partial<Record<ProfileImageKind, string>>;
 
@@ -28,6 +30,39 @@ const toFile = async (localUrl: string) => {
   });
 };
 
+const versionKey = (userId: string) => `messapp:profile-version:${userId}`;
+
+/**
+ * Brings the saved profile (name, bio, avatar, banner) to this device after sign-in or an
+ * edit made on another one. Returns whether the local profile changed.
+ */
+export const restoreProfileFromFriends = async (userId: string) => {
+  const [me, saved, version] = await Promise.all([
+    window.electron.getMe(),
+    fetchMyChimaeraProfile(userId),
+    fetchMyProfileVersion(userId),
+  ]);
+  if (!me || !saved || !version) return false;
+
+  const patch = profileToRestore(
+    {
+      displayName: me.displayName,
+      bio: me.bio ?? "",
+      profileImageUrl: me.profileImageUrl,
+      backgroundImageUrl: me.backgroundImageUrl,
+    },
+    saved,
+    version,
+    localStorage.getItem(versionKey(userId))
+  );
+  const changed = Object.keys(patch).length > 0;
+  // Not updateProfile: that one reads its images from files on this device.
+  if (changed)
+    await window.electron.hydraApi.patch("/profile", { data: patch });
+  localStorage.setItem(versionKey(userId), version);
+  return changed;
+};
+
 /**
  * Pushes the local profile (name, bio, avatar, banner) to the Friends server so
  * friends see what the user edits in Chimaera. No-op when not signed in to Friends.
@@ -39,6 +74,11 @@ export const syncLocalProfileToFriends = async (status?: {
 }) => {
   const userId = (await messapp.auth.getSession()).data.session?.user.id;
   if (!userId) return;
+
+  // A device that never read the saved profile would overwrite it with its own blanks.
+  if (!localStorage.getItem(versionKey(userId))) {
+    await restoreProfileFromFriends(userId);
+  }
 
   const [me, current] = await Promise.all([
     window.electron.getMe(),
@@ -67,7 +107,7 @@ export const syncLocalProfileToFriends = async (status?: {
     (status ? status.text : current?.status_text)?.trim() || null;
 
   // shortcut: clamps to the server's column limits, so a longer local bio is cut for friends; upgrade by raising the limits server-side.
-  await saveMyChimaeraProfile(userId, {
+  const version = await saveMyChimaeraProfile(userId, {
     display_name: me.displayName.slice(0, PROFILE_LIMITS.display_name),
     bio: me.bio?.slice(0, PROFILE_LIMITS.bio) || null,
     status_text: statusText,
@@ -79,6 +119,7 @@ export const syncLocalProfileToFriends = async (status?: {
   });
 
   try {
+    localStorage.setItem(versionKey(userId), version);
     localStorage.setItem(syncedKey(userId), JSON.stringify(nextSynced));
   } catch {
     // Worst case the next save re-uploads the images.

@@ -673,6 +673,8 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("runRemoteCommand", action, shop, objectId),
   isMangohudAvailable: () => ipcRenderer.invoke("isMangohudAvailable"),
   isWinetricksAvailable: () => ipcRenderer.invoke("isWinetricksAvailable"),
+  restoreLibrary: (userId: string, rows: unknown[], mirror: boolean) =>
+    ipcRenderer.invoke("restoreLibrary", userId, rows, mirror),
   addGameToLibrary: (
     shop: GameShop,
     objectId: string,

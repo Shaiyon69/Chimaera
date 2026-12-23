@@ -48,6 +48,7 @@ mod launcher_import;
 #[cfg(test)]
 mod live_games;
 mod library;
+mod library_restore;
 mod memcard_saves;
 mod memory_card;
 mod chat;

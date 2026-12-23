@@ -549,7 +549,15 @@ export function UserProfileContextProvider({
   useEffect(() => {
     getUserProfile();
     getBadges();
-  }, [getUserProfile, getBadges, authUserId, userId]);
+  }, [
+    getUserProfile,
+    getBadges,
+    authUserId,
+    userId,
+    // A restore after sign-in can land while the page is open.
+    userDetails?.profileImageUrl,
+    userDetails?.backgroundImageUrl,
+  ]);
 
   return (
     <Provider

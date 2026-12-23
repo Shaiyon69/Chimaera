@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use crate::library::iso_now;
+use crate::library_restore::RESTORED;
 use crate::store::Store;
 
 pub fn game_key(shop: &str, object_id: &str) -> String {
@@ -302,6 +303,7 @@ fn clear_linked_playtime(store: &Store, key: &str) -> Result<(), String> {
     for id in view["linkedGames"].as_array().into_iter().flatten().filter_map(|copy| copy["id"].as_str()) {
         update(store, id, |copy| {
             copy.insert("playTimeInMilliseconds".into(), json!(0));
+            copy.remove(RESTORED);
         })?;
     }
     Ok(())
@@ -311,6 +313,7 @@ pub fn change_playtime(store: &Store, shop: &str, object_id: &str, seconds: f64)
     clear_linked_playtime(store, &game_key(shop, object_id))?;
     update(store, &game_key(shop, object_id), |game| {
         game.insert("playTimeInMilliseconds".into(), json!(seconds * 1000.0));
+        game.remove(RESTORED);
         game.insert("hasManuallyUpdatedPlaytime".into(), json!(true));
     })
     .map(|_| ())
@@ -320,6 +323,7 @@ pub fn reset_playtime(store: &Store, shop: &str, object_id: &str) -> Result<(), 
     clear_linked_playtime(store, &game_key(shop, object_id))?;
     update(store, &game_key(shop, object_id), |game| {
         game.insert("playTimeInMilliseconds".into(), json!(0));
+        game.remove(RESTORED);
         game.insert("lastTimePlayed".into(), Value::Null);
         game.insert("hasManuallyUpdatedPlaytime".into(), json!(false));
     })

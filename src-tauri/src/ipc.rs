@@ -12,7 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::launch::LauncherStatuses;
 use crate::store::{assert_renderer_access, Store};
 use crate::watcher::Sessions;
-use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, memcard_saves, messapp_keys, misc, notifications, optiscaler, prices, processed_image, profile, proton, remote, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_catalogue, steam_news, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
+use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, library_restore, memcard_saves, messapp_keys, misc, notifications, optiscaler, prices, processed_image, profile, proton, remote, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_catalogue, steam_news, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
 use crate::data_location::DataDir;
 
 /// Changes on every launch; the renderer clears session-scoped localStorage when it does.
@@ -251,6 +251,11 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "getLibrary" => {
             let include_concealed = args.first().and_then(Value::as_bool).unwrap_or(false);
             library::get_library(&app.state::<Store>(), include_concealed)
+        }
+        "restoreLibrary" => {
+            let rows = args.get(1).and_then(Value::as_array).ok_or("restoreLibrary needs rows")?;
+            let mirror = args.get(2).and_then(Value::as_bool).unwrap_or(false);
+            library_restore::restore(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), rows, mirror).map(|n| json!(n))
         }
         // HydraApi.isLoggedIn() is always false in Chimaera, so Electron returns [] too.
         "getHiddenLibrary" => Ok(json!([])),

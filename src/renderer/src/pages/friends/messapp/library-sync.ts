@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 
-import { useAppSelector } from "@renderer/hooks";
+import { useAppSelector, useLibrary } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
-import { diff, toRows, type LibraryRow } from "./library-sync-core";
+import { diff, isoDate, toRows, type LibraryRow } from "./library-sync-core";
 
 const TABLE = "chimaera_library";
 const COLUMNS =
@@ -65,6 +65,40 @@ const push = async (
   }
 };
 
+/** Local store first: a new PC has to get the saved games back before it may push its own list. */
+const restore = (userId: string, rows: LibraryRow[], mirror: boolean) =>
+  window.electron.restoreLibrary(
+    userId,
+    rows.map((row) => ({
+      ...row,
+      last_played_at: isoDate(row.last_played_at),
+    })),
+    mirror
+  );
+
+/** The phone's side: the PC's saved library, with playtimes, copied into the phone's own. */
+export function useLibraryMirror(userId: string | null) {
+  const { updateLibrary } = useLibrary();
+
+  useEffect(() => {
+    if (!userId) return;
+
+    const run = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const rows = await fetchServerRows(userId);
+        if (await restore(userId, rows, true)) await updateLibrary();
+      } catch (err) {
+        logger.error("Library restore failed", err);
+      }
+    };
+
+    void run();
+    document.addEventListener("visibilitychange", run);
+    return () => document.removeEventListener("visibilitychange", run);
+  }, [userId, updateLibrary]);
+}
+
 /**
  * Keeps MESSAPP's chimaera_library in step with this library, so friends see it
  * (link plan milestone 4). Only games friends may see are sent; mount once, app-wide.
@@ -72,6 +106,7 @@ const push = async (
 export function useLibrarySync(userId: string | null) {
   const games = useAppSelector((state) => state.library.value);
   const hasLoaded = useAppSelector((state) => state.library.hasLoaded);
+  const { updateLibrary } = useLibrary();
   // What the server holds after the last good sync; null means read it again first.
   const synced = useRef<{ userId: string; rows: LibraryRow[] } | null>(null);
   // One sync at a time, so two writes never race.
@@ -82,11 +117,15 @@ export function useLibrarySync(userId: string | null) {
 
     const run = async () => {
       try {
-        const local = toRows(games, userId);
-        const server =
-          synced.current?.userId === userId
-            ? synced.current.rows
-            : await fetchServerRows(userId);
+        let server = synced.current?.rows;
+        if (!server || synced.current?.userId !== userId) {
+          server = await fetchServerRows(userId);
+          if (await restore(userId, server, false)) {
+            await updateLibrary();
+          }
+        }
+        // Read now, not from the render: a list from before the restore would delete saved rows.
+        const local = toRows(await window.electron.getLibrary(true), userId);
         await push(userId, server, local);
         synced.current = { userId, rows: local };
       } catch (err) {
@@ -103,5 +142,5 @@ export function useLibrarySync(userId: string | null) {
       synced.current?.userId === userId ? DEBOUNCE_MS : FIRST_SYNC_MS
     );
     return () => clearTimeout(timer);
-  }, [userId, hasLoaded, games]);
+  }, [userId, hasLoaded, games, updateLibrary]);
 }
