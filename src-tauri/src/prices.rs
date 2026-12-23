@@ -313,7 +313,7 @@ fn watched(store: &Store) -> Result<Vec<String>, String> {
     }
     if preference_on(store, "ownedDiscountNotificationsEnabled") {
         ids.extend(
-            store.entries("games")?.into_iter().map(|(_, g)| g).filter(|g| g["shop"] == "steam" && !g["isDeleted"].as_bool().unwrap_or(false)).filter_map(|g| g["objectId"].as_str().map(str::to_string)),
+            store.entries("games")?.into_iter().map(|(_, g)| g).filter(|g| g["shop"] == "steam" && g["isDeleted"] != true && g["isConcealed"] != true).filter_map(|g| g["objectId"].as_str().map(str::to_string)),
         );
     }
     let mut seen = HashSet::new();
@@ -507,6 +507,7 @@ mod tests {
         s.put("games", "steam:10", &json!({ "shop": "steam", "objectId": "10" })).unwrap();
         s.put("games", "steam:20", &json!({ "shop": "steam", "objectId": "20" })).unwrap();
         s.put("games", "steam:30", &json!({ "shop": "steam", "objectId": "30", "isDeleted": true })).unwrap();
+        s.put("games", "steam:40", &json!({ "shop": "steam", "objectId": "40", "isConcealed": true })).unwrap();
         assert_eq!(watched(&s).unwrap(), vec!["10", "20"]);
         s.put("", "userPreferences", &json!({ "ownedDiscountNotificationsEnabled": false })).unwrap();
         assert_eq!(watched(&s).unwrap(), vec!["10"]);
