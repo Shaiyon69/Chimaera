@@ -21,7 +21,10 @@ import {
 } from "@primer/octicons-react";
 import { useAppSelector, useUserDetails } from "@renderer/hooks";
 import { useDmInbox } from "@renderer/pages/friends/messapp/use-dm-inbox";
+import { useMutedChats } from "@renderer/pages/friends/messapp/muted-chats";
+import { hasLoudUnread } from "@renderer/pages/friends/messapp/muted-core";
 import { useUnreadPeers } from "@renderer/pages/friends/messapp/unread";
+import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { isMobile } from "@renderer/helpers";
 import { routes } from "../sidebar/routes";
 import { dockDownloadState } from "./download-state";
@@ -49,7 +52,10 @@ export function NavDock() {
   const tooltipId = useId();
   const { t: tMessapp } = useTranslation("messapp");
   const { userDetails } = useUserDetails();
-  const hasUnread = useUnreadPeers().size > 0;
+  const hasUnread = hasLoudUnread(
+    useUnreadPeers(),
+    useMutedChats(useMessappUserId())
+  );
   const { lastPacket, extraction } = useAppSelector((state) => state.download);
   const downloadLibrary = useAppSelector(
     (state) => state.library.downloadLibrary

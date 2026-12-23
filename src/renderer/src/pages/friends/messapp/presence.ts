@@ -6,6 +6,7 @@ import { cachedImage } from "@shared";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { messapp } from "./client";
+import { useMyStatus } from "./my-status";
 import {
   accentHex,
   OFFLINE,
@@ -141,6 +142,7 @@ export function usePresenceBroadcast(
     return () => window.removeEventListener(SHARE_EVENT, sync);
   }, []);
 
+  const status = useMyStatus();
   const startedAt = useSessionStart(gameRunning);
 
   // Read through the image cache, which allows canvas reads; local files stay without one.
@@ -166,7 +168,8 @@ export function usePresenceBroadcast(
 
     const payload = toPayload(
       playingKey ? (JSON.parse(playingKey) as PlayingNow) : null,
-      share
+      share,
+      status
     );
     const entry = joinPresence(userId);
     const track = () => void entry.channel.track(payload);
@@ -177,7 +180,7 @@ export function usePresenceBroadcast(
       entry.onSubscribed.delete(track);
       leavePresence(userId, entry);
     };
-  }, [userId, playingKey, share]);
+  }, [userId, playingKey, share, status]);
 }
 
 /** Live presence of the given friends, keyed by their user id. */

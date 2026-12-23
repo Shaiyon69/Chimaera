@@ -34,7 +34,7 @@ export function SpoilerImage({
   const openRef = useRef<HTMLButtonElement>(null);
   const blurred = isBlurred(attachment.file_type, attachment.file_name);
   const [revealed, setRevealed] = useState(!blurred);
-  const near = useNear(frameRef);
+  const near = useNear(frameRef, "1000px");
   const { url, failed, retry } = useChatFile(attachment, mine, load, near);
 
   if (failed) {

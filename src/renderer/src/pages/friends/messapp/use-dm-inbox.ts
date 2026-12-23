@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { isMobile } from "@renderer/helpers";
 import { logger } from "@renderer/logger";
 
 import {
@@ -8,13 +9,18 @@ import {
   fetchFriends,
   fetchGroups,
   fetchLastMessage,
+  isBlocked,
   subscribeToInbox,
   type DmMessage,
   type MessappProfile,
 } from "./api";
+import { playReceived } from "./chat-sounds";
 import { chatToken } from "./e2ee-chat";
 import { groupTitle } from "./groups-core";
 import { mentions } from "./mentions-core";
+import { readMuted } from "./muted-chats";
+import { announces } from "./muted-core";
+import { getMyStatus } from "./my-status";
 import { shownName } from "./profile-merge";
 import { isPushRegistered, showChatToast, useChatPush } from "./push";
 import { dmPeerRooms } from "./recency";
@@ -22,6 +28,7 @@ import { announceRooms } from "./synced-rooms";
 import { useMessappUserId } from "./use-messapp";
 import {
   initUnread,
+  isWatching,
   markViewedRead,
   recordMessage,
   resetUnread,
@@ -128,8 +135,10 @@ export function useDmInbox() {
     };
 
     const notify = async (peer: string, message: InboxMessage) => {
+      if (getMyStatus() === "dnd") return;
       const action = await describe(peer, message);
       if (cancelled) return;
+      if (!announces(readMuted(userId).includes(peer), action)) return;
       const translate = latestRef.current;
       const chat = chats.get(peer);
       const sender = people.get(message.profile_id);
@@ -147,6 +156,8 @@ export function useDmInbox() {
             action: translate(action),
           }),
         });
+        // Windows and Android play their own sound with a notification.
+        if (window.electron.platform === "linux" && !isMobile) playReceived();
       } catch (err) {
         logger.error("Failed to show message notification", err);
       }
@@ -175,9 +186,21 @@ export function useDmInbox() {
           createdAt: message.created_at,
           mine: message.profile_id === userId,
         });
+        // Someone blocked can still write in a shared group.
+        if (isBlocked(message.profile_id)) return;
         // In the background Android already shows the push.
         if (isNew && !(document.hidden && isPushRegistered())) {
           await notify(peer, message);
+        } else if (
+          message.profile_id !== userId &&
+          isWatching(peer) &&
+          getMyStatus() !== "dnd" &&
+          !readMuted(userId).includes(peer)
+        ) {
+          // No notification for the chat on screen, only its sound.
+          // Only real messages get here: reactions, edits and pins make no `messages` row, and
+          // membership lines are not of Chimaera's origin.
+          playReceived();
         }
       });
 

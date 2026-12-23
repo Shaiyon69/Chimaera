@@ -272,3 +272,48 @@ export const loadAttachmentImage = async (
 
   return new Blob([bytes], { type });
 };
+
+const LIST_PAGE = 1000;
+
+const listFiles = async (bucket: string, folder: string, search?: string) => {
+  const names: string[] = [];
+  for (;;) {
+    const { data, error } = await messapp.storage
+      .from(bucket)
+      .list(folder, { limit: LIST_PAGE, offset: names.length, search });
+    if (error) throw new Error(error.message);
+    names.push(...data.map((file) => file.name));
+    if (data.length < LIST_PAGE) return names;
+  }
+};
+
+const removeFiles = async (bucket: string, paths: string[]) => {
+  for (let at = 0; at < paths.length; at += LIST_PAGE) {
+    const { error } = await messapp.storage
+      .from(bucket)
+      .remove(paths.slice(at, at + LIST_PAGE));
+    if (error) throw new Error(error.message);
+  }
+};
+
+/**
+ * Deletes what this user uploaded; deleting the account itself leaves files behind.
+ * shortcut: files in chats the user already left stay, still encrypted, because the
+ * storage rules hide them; clean those up on the server if it ever matters.
+ */
+export const removeMyFiles = async (userId: string) => {
+  for (const room of await listFiles(BUCKET, userId)) {
+    const folder = `${userId}/${room}`;
+    const names = await listFiles(BUCKET, folder);
+    await removeFiles(
+      BUCKET,
+      names.map((name) => `${folder}/${name}`)
+    );
+  }
+  const mine = `${userId}-avatar-`;
+  const pictures = await listFiles("avatars", "", mine);
+  await removeFiles(
+    "avatars",
+    pictures.filter((name) => name.startsWith(mine))
+  );
+};

@@ -2,6 +2,8 @@ import { iconImage } from "@shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  BellIcon,
+  BellSlashIcon,
   CheckIcon,
   DotFillIcon,
   PinIcon,
@@ -38,6 +40,7 @@ import {
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
 import { chatTime, pinnedFirst } from "./messapp/chat-feel-core";
+import { toggleMuted, useMutedChats } from "./messapp/muted-chats";
 import { readPinned, togglePinned } from "./messapp/pinned-chats";
 import {
   markRead,
@@ -49,6 +52,8 @@ import type { FriendsStatus } from "./messapp/use-messapp";
 import { MessageHits } from "./message-search";
 import { NewGroupModal } from "./new-group-modal";
 import { PersonAvatar } from "./person-avatar";
+import { PresenceDot } from "./presence-dot";
+import { StatusMenu } from "./status-menu";
 import { useTouchGestures } from "./use-touch-gestures";
 
 type Tab = "chats" | "groups" | "friends";
@@ -81,6 +86,7 @@ function PersonLabel({
   previewFirst,
   lastAt,
   pinned,
+  muted,
 }: Readonly<{
   profile: MessappProfile;
   preview?: string;
@@ -92,6 +98,7 @@ function PersonLabel({
   /** When the chat's newest message came. */
   lastAt?: string;
   pinned?: boolean;
+  muted?: boolean;
 }>) {
   const isPlaying = !!presence?.playing;
   const { t } = useTranslation("messapp");
@@ -108,7 +115,7 @@ function PersonLabel({
     playing ??
     preview ??
     profile.status_text ??
-    (presence ? t(presence.online ? "online" : "offline") : undefined);
+    (presence ? t(presence.status) : undefined);
 
   return (
     <>
@@ -117,8 +124,9 @@ function PersonLabel({
         className={`friends__avatar${isPlaying ? " friends__avatar--playing" : ""}`}
       >
         <PersonAvatar profile={profile} initials={initials} />
-        {presence?.online && !isPlaying && (
-          <span className="friends__online" title={t("online")} />
+        {/* The ring already says "playing"; only Do Not Disturb adds to it. */}
+        {presence && (!isPlaying || presence.status === "dnd") && (
+          <PresenceDot status={presence.status} />
         )}
       </span>
       <span className="friends__person">
@@ -139,7 +147,7 @@ function PersonLabel({
           </span>
         )}
       </span>
-      {(lastAt || pinned || unread) && (
+      {(lastAt || pinned || muted || unread) && (
         <span className="friends__meta">
           {lastAt && (
             <time
@@ -151,6 +159,16 @@ function PersonLabel({
             </time>
           )}
           <span className="friends__marks">
+            {muted && (
+              <span
+                className="friends__pin"
+                role="img"
+                aria-label={t("muted")}
+                title={t("muted")}
+              >
+                <BellSlashIcon size={12} />
+              </span>
+            )}
             {pinned && (
               <span
                 className="friends__pin"
@@ -203,6 +221,7 @@ export function FriendsList({
   const unread = useUnreadPeers();
   const latest = useLatestMessages();
   const [pinned, setPinned] = useState(() => readPinned(userId));
+  const muted = useMutedChats(userId);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
     null
   );
@@ -371,6 +390,7 @@ export function FriendsList({
                 : undefined
             }
             pinned={inChats && pinned.includes(friend.profile.id)}
+            muted={inChats && muted.includes(friend.profile.id)}
           />
         </button>
       </li>
@@ -402,6 +422,7 @@ export function FriendsList({
           unread={unread.has(group.id)}
           lastAt={latest.get(group.id)?.createdAt}
           pinned={pinned.includes(group.id)}
+          muted={muted.includes(group.id)}
         />
       </button>
     </li>
@@ -488,6 +509,7 @@ export function FriendsList({
             if (event.key === "Escape") clearSearch();
           }}
         />
+        <StatusMenu />
       </form>
 
       <div className="friends__tabs" role="tablist">
@@ -768,6 +790,16 @@ export function FriendsList({
               label: t(pinned.includes(menu.id) ? "unpin_chat" : "pin_chat"),
               icon: <PinIcon size={16} />,
               onClick: () => setPinned(togglePinned(userId, menu.id)),
+            },
+            {
+              id: "mute",
+              label: t(muted.includes(menu.id) ? "unmute_chat" : "mute_chat"),
+              icon: muted.includes(menu.id) ? (
+                <BellIcon size={16} />
+              ) : (
+                <BellSlashIcon size={16} />
+              ),
+              onClick: () => toggleMuted(userId, menu.id),
             },
             ...(latest.has(menu.id)
               ? [

@@ -62,7 +62,9 @@ const loadReadMarks = (userId: string): ReadMarks | null => {
   }
 };
 
-const isWatching = (peer: string) => viewing === peer && document.hasFocus();
+/** The chat is open in a focused window, so its messages are read as they land. */
+export const isWatching = (peer: string) =>
+  viewing === peer && document.hasFocus();
 
 export const markRead = (peer: string) => {
   const message = latest.get(peer);

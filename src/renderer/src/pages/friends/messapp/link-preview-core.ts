@@ -35,6 +35,10 @@ const linksIn = (text: string) =>
 export const firstLink = (text: string): string | null =>
   linksIn(text)[0]?.url ?? null;
 
+/** The text is one link and nothing else, so its preview can stand in for it. */
+export const isOnlyLink = (text: string): boolean =>
+  linksIn(text)[0]?.typed === text.trim();
+
 /** remark plugin: "github.com/x" opens like "https://github.com/x", which GFM alone leaves as text. */
 export function remarkBareLinks() {
   return (tree: TextTreeNode) =>

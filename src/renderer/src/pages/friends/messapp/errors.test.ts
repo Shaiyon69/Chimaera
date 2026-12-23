@@ -20,6 +20,30 @@ describe("classifyAuthError", () => {
     assert.equal(classifyAuthError(new Error("Failed to fetch")), "network");
   });
 
+  it("tells a reused password from a weak one", () => {
+    assert.equal(
+      classifyAuthError(
+        new Error("New password should be different from the old password.")
+      ),
+      "same_password"
+    );
+    assert.equal(
+      classifyAuthError(new Error("Password should be at least 6 characters.")),
+      "weak_password"
+    );
+  });
+
+  it("knows the wait between two emails", () => {
+    assert.equal(
+      classifyAuthError(
+        new Error(
+          "For security purposes, you can only request this after 40 seconds."
+        )
+      ),
+      "rate_limited"
+    );
+  });
+
   it("falls back to unknown", () => {
     assert.equal(classifyAuthError(new Error("boom")), "unknown");
     assert.equal(classifyAuthError("boom"), "unknown");

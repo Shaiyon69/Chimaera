@@ -13,6 +13,7 @@ import { pairRooms } from "./dm-rooms-core";
 import { shareInFlight } from "./in-flight-core";
 import { parseMessageChange, parseMessageInsert } from "./realtime-core";
 import type { MessageReaction } from "./reactions-core";
+import { reportRow, type ReportReason, type ReportTarget } from "./report-core";
 
 export interface MessappProfile {
   id: string;
@@ -107,6 +108,29 @@ export const signUp = async (
   return { needsConfirmation: !data.session };
 };
 
+/** Same as the project's own limit. */
+export const MIN_PASSWORD_LENGTH = 6;
+
+/** Emails a link. It opens the Messapp website, where the new password is set. */
+export const sendPasswordReset = async (email: string) => {
+  const { error } = await messapp.auth.resetPasswordForEmail(email);
+  if (error) throw new Error(error.message);
+};
+
+/** Signs in again, so an unlocked PC alone can't change or delete the account. */
+export const provePassword = async (password: string) => {
+  const { data } = await messapp.auth.getSession();
+  const email = data.session?.user.email;
+  if (!email) throw new Error("Not signed in");
+  await signIn(email, password);
+};
+
+export const changePassword = async (current: string, next: string) => {
+  await provePassword(current);
+  const { error } = await messapp.auth.updateUser({ password: next });
+  if (error) throw new Error(error.message);
+};
+
 // supabase-js returns its error instead of throwing, and offline the session stays.
 export const signOut = async () => {
   await disablePush();
@@ -128,18 +152,127 @@ const withChimaeraProfiles = async (
   return profiles.map((p) => applyChimaeraProfile(p, overrides.get(p.id)));
 };
 
+// Kept from the last friends load, so the inbox can stay quiet about them in groups too.
+let blockedIds: ReadonlySet<string> = new Set();
+// Counts my blocks and unblocks, so a list read before one is not kept.
+let blockChanges = 0;
+export const isBlocked = (id: string) => blockedIds.has(id);
+
+/** Whom I blocked. The table also shows who blocked me; the app never tells that. */
+const fetchBlockedIds = async (myId: string): Promise<ReadonlySet<string>> => {
+  const before = blockChanges;
+  const rows = orThrow<{ blocked_id: string }[]>(
+    await messapp
+      .from("user_relationships")
+      .select("blocked_id")
+      .eq("blocker_id", myId)
+  );
+  if (before !== blockChanges) return fetchBlockedIds(myId);
+  blockedIds = new Set(rows.map((row) => row.blocked_id));
+  return blockedIds;
+};
+
+/** Everyone I blocked. A person whose profile I may no longer read has an empty name. */
+export const fetchBlockedPeople = async (
+  myId: string
+): Promise<MessappProfile[]> => {
+  const ids = [...(await fetchBlockedIds(myId))];
+  if (!ids.length) return [];
+  const byId = new Map((await fetchProfiles(ids)).map((p) => [p.id, p]));
+  return ids.map(
+    (id) =>
+      byId.get(id) ?? { id, username: "", unique_tag: null, public_key: null }
+  );
+};
+
+/** The server then refuses direct messages both ways. The friendship stays, for an unblock. */
+export const blockUser = async (myId: string, targetId: string) => {
+  orThrow(
+    await messapp
+      .from("user_relationships")
+      .upsert(
+        { blocker_id: myId, blocked_id: targetId },
+        { onConflict: "blocker_id,blocked_id", ignoreDuplicates: true }
+      )
+  );
+  blockChanges += 1;
+  blockedIds = new Set([...blockedIds, targetId]);
+};
+
+export const unblockUser = async (myId: string, targetId: string) => {
+  orThrow(
+    await messapp
+      .from("user_relationships")
+      .delete()
+      .match({ blocker_id: myId, blocked_id: targetId })
+  );
+  blockChanges += 1;
+  blockedIds = new Set([...blockedIds].filter((id) => id !== targetId));
+};
+
+/** Who may reach me. The server enforces both. */
+export interface ReachSettings {
+  allow_dms: boolean;
+  allow_friend_requests: boolean;
+}
+
+export const fetchReachSettings = async (myId: string) => {
+  const row = orThrow<Record<keyof ReachSettings, boolean | null>>(
+    await messapp
+      .from("profiles")
+      .select("allow_dms, allow_friend_requests")
+      .eq("id", myId)
+      .single()
+  );
+  // Never set reads as allowed on the server too.
+  return {
+    allow_dms: row.allow_dms ?? true,
+    allow_friend_requests: row.allow_friend_requests ?? true,
+  };
+};
+
+// Asks for the row back: an update that matched nothing is not an error by itself.
+export const saveReachSettings = async (
+  myId: string,
+  change: Partial<ReachSettings>
+) =>
+  orThrow(
+    await messapp
+      .from("profiles")
+      .update(change)
+      .eq("id", myId)
+      .select("id")
+      .single()
+  );
+
+/** False when the same report is already waiting for a moderator. */
+export const sendReport = async (
+  myId: string,
+  target: ReportTarget,
+  reason: ReportReason,
+  details: string
+) => {
+  const { error } = await messapp
+    .from("content_reports")
+    .insert(reportRow(myId, target, reason, details));
+  if (error?.code === "23505") return false;
+  if (error) throw new Error(error.message);
+  return true;
+};
+
+// Blocked people are left out here, so no list, badge or picker shows them.
 // The nav dock, the Friends tab and Home all ask at sign-in; one request serves them.
 export const fetchFriends = shareInFlight(
   async (myId: string): Promise<FriendRow[]> => {
-    const friendships = orThrow<Friendship[]>(
-      await messapp
-        .from("friendships")
-        .select("id, sender_id, receiver_id, status")
-    );
-    if (!friendships.length) return [];
-
     const otherId = (f: Friendship) =>
       f.sender_id === myId ? f.receiver_id : f.sender_id;
+
+    const [rows] = await Promise.all([
+      messapp.from("friendships").select("id, sender_id, receiver_id, status"),
+      fetchBlockedIds(myId),
+    ]);
+    const friendships = orThrow<Friendship[]>(rows);
+    if (!friendships.length) return [];
 
     const profiles = orThrow<MessappProfile[]>(
       await messapp
@@ -153,7 +286,8 @@ export const fetchFriends = shareInFlight(
 
     return friendships.flatMap((friendship) => {
       const profile = byId.get(otherId(friendship));
-      return profile ? [{ friendship, profile }] : [];
+      // Checked last: a block made during this load counts too.
+      return profile && !isBlocked(profile.id) ? [{ friendship, profile }] : [];
     });
   },
   (myId) => myId
@@ -187,7 +321,30 @@ export const removeFriendship = async (friendshipId: string) =>
 /* A pair's room never changes, so opening a chat skips the create_or_get_dm round
    trip once the room is known: seeded from fetchDmMembers, filled by the RPC.
    Keyed by the signed-in user so another account never reuses these rooms. */
-const knownRooms = new Map<string, string>();
+const ROOMS_KEY = "messapp-dm-rooms";
+const readRooms = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ROOMS_KEY) ?? "{}");
+    return new Map<string, string>(Object.entries(saved));
+  } catch {
+    // Storage off or damaged: the server says which room it is, as before.
+    return new Map<string, string>();
+  }
+};
+const knownRooms = readRooms();
+/** Kept between sessions, ids only, so the first open of a chat is quick too. */
+const rememberRoom = (key: string, room: string) => {
+  if (knownRooms.get(key) === room) return;
+  knownRooms.set(key, room);
+  try {
+    localStorage.setItem(
+      ROOMS_KEY,
+      JSON.stringify(Object.fromEntries(knownRooms))
+    );
+  } catch {
+    // Storage off: only the next session's first open is slower.
+  }
+};
 const signedInUserId = async () =>
   (await messapp.auth.getSession()).data.session?.user.id ?? "";
 
@@ -198,7 +355,7 @@ export const openDm = async (peerId: string) => {
   const room = orThrow<{ id: string }>(
     await messapp.rpc("create_or_get_dm", { peer_id: peerId })
   ).id;
-  knownRooms.set(key, room);
+  rememberRoom(key, room);
   return room;
 };
 
@@ -365,9 +522,11 @@ export const fetchDmMembers = shareInFlight(async () => {
   );
   const userId = await signedInUserId();
   if (userId) {
+    const rooms = new Set(members.map((member) => member.dm_room_id));
     for (const [peer, room] of pairRooms(members, userId)) {
-      if (!knownRooms.has(`${userId}:${peer}`))
-        knownRooms.set(`${userId}:${peer}`, room);
+      const known = knownRooms.get(`${userId}:${peer}`);
+      // A remembered room the server no longer has gives way.
+      if (!known || !rooms.has(known)) rememberRoom(`${userId}:${peer}`, room);
     }
   }
   return members;

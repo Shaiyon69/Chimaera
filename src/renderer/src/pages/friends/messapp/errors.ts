@@ -7,15 +7,37 @@ export type AuthErrorKind =
   | "invalid_credentials"
   | "already_registered"
   | "rate_limited"
+  | "same_password"
+  | "weak_password"
   | "network"
   | "unknown";
+
+/** The `messapp` string for each kind. */
+export const AUTH_ERROR_KEYS = {
+  invalid_credentials: "sign_in_failed",
+  already_registered: "already_registered",
+  rate_limited: "rate_limited",
+  same_password: "same_password",
+  weak_password: "weak_password",
+  network: "network_error",
+  unknown: "action_failed",
+} as const satisfies Record<AuthErrorKind, string>;
 
 export const classifyAuthError = (err: unknown): AuthErrorKind => {
   if (isNetworkError(err)) return "network";
   if (!(err instanceof Error)) return "unknown";
   if (err.message === "Invalid login credentials") return "invalid_credentials";
   if (/already registered/i.test(err.message)) return "already_registered";
-  if (/rate limit|too many/i.test(err.message)) return "rate_limited";
+  // "For security purposes, you can only request this after 40 seconds."
+  if (/rate limit|too many|security purposes/i.test(err.message)) {
+    return "rate_limited";
+  }
+  if (/different from the old password/i.test(err.message)) {
+    return "same_password";
+  }
+  if (/password should|weak password/i.test(err.message)) {
+    return "weak_password";
+  }
   return "unknown";
 };
 

@@ -8,8 +8,12 @@ import { logger } from "@renderer/logger";
 import { syncLocalProfileToFriends } from "@renderer/pages/friends/messapp/sync-profile";
 import {
   ChatPrivacy,
+  MessageSoundsSetting,
+  ReachSetting,
   ReadReceiptsSetting,
 } from "@renderer/pages/friends/security/chat-privacy";
+import { AccountSettings } from "@renderer/pages/friends/security/account";
+import { BlockedPeople } from "@renderer/pages/friends/security/blocked-people";
 
 import "./settings-profile-data.scss";
 
@@ -133,7 +137,10 @@ export function SettingsProfileData() {
         </div>
       </section>
 
+      <ReachSetting />
       <ReadReceiptsSetting />
+      <MessageSoundsSetting />
+      <BlockedPeople />
       <ChatPrivacy />
 
       <section className="settings-context-panel__group">
@@ -182,6 +189,8 @@ export function SettingsProfileData() {
           </Button>
         </div>
       </section>
+
+      <AccountSettings />
     </div>
   );
 }

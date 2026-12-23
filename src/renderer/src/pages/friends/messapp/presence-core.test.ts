@@ -17,14 +17,29 @@ const game = {
 
 describe("toFriendPresence", () => {
   it("is offline with no entries", () => {
-    assert.deepEqual(toFriendPresence([]), { online: false, playing: null });
+    assert.deepEqual(toFriendPresence([]), {
+      online: false,
+      status: "offline",
+      playing: null,
+    });
   });
 
   it("is online and not playing when the entry has no game", () => {
     assert.deepEqual(toFriendPresence([{ playing: null, since: 1 }]), {
       online: true,
+      status: "online",
       playing: null,
     });
+  });
+
+  it("shows the quietest status of several devices and ignores junk", () => {
+    const statusOf = (...statuses: unknown[]) =>
+      toFriendPresence(
+        statuses.map((status, since) => ({ status: status as never, since }))
+      ).status;
+    assert.equal(statusOf("dnd", "online"), "dnd");
+    assert.equal(statusOf("online", "idle"), "idle");
+    assert.equal(statusOf("nonsense", 3), "online");
   });
 
   it("takes the newest entry across several windows", () => {
@@ -39,14 +54,22 @@ describe("toFriendPresence", () => {
     const result = toFriendPresence([
       { playing: { title: 3 } as never, since: 1 },
     ]);
-    assert.deepEqual(result, { online: true, playing: null });
+    assert.deepEqual(result, {
+      online: true,
+      status: "online",
+      playing: null,
+    });
   });
 });
 
 describe("toPayload", () => {
   it("hides the game when sharing is off", () => {
-    assert.equal(toPayload(game, false, 1).playing, null);
-    assert.deepEqual(toPayload(game, true, 1), { playing: game, since: 1 });
+    assert.equal(toPayload(game, false, "online", 1).playing, null);
+    assert.deepEqual(toPayload(game, true, "dnd", 1), {
+      status: "dnd",
+      playing: game,
+      since: 1,
+    });
   });
 });
 

@@ -11,9 +11,13 @@ import { isMobile } from "@renderer/helpers";
 import { logger } from "@renderer/logger";
 import { messapp } from "./client";
 import { chatToken, useE2eePhase } from "./e2ee-chat";
+import { useMutedChats } from "./muted-chats";
+import { useMyStatus } from "./my-status";
 import { pushPath } from "./push-core";
 
 const PLUGIN = "chat-push";
+/** Do Not Disturb, as ChatNotification.kt knows it. */
+const EVERY_CHAT = "*";
 const INSTALLATION_KEY = "chat_push_installation_id";
 
 let registered = false;
@@ -108,6 +112,16 @@ export function useChatPush(userId: string | null) {
   const navigate = useNavigate();
   const { t } = useTranslation("messapp");
   const phase = useE2eePhase();
+  const muted = useMutedChats(userId);
+  const quiet = useMyStatus() === "dnd";
+
+  // Pushes arrive without the web page, so the phone keeps its own copy.
+  useEffect(() => {
+    if (!isMobile || !userId) return;
+    call("set_muted", { chats: quiet ? [EVERY_CHAT] : muted }).catch((err) =>
+      logger.error("Failed to save muted chats for push", err)
+    );
+  }, [userId, muted, quiet]);
 
   const latest = useRef({ navigate, t });
   useEffect(() => {

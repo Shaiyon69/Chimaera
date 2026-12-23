@@ -12,12 +12,14 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowDownIcon,
+  BellIcon,
+  BellSlashIcon,
+  BlockedIcon,
   ClockIcon,
   CopyIcon,
   EyeClosedIcon,
   EyeIcon,
   FileIcon,
-  ChevronRightIcon,
   DeviceCameraIcon,
   ImageIcon,
   PlusIcon,
@@ -26,18 +28,20 @@ import {
   KebabHorizontalIcon,
   PencilIcon,
   PersonIcon,
+  PinIcon,
   ReplyIcon,
   SearchIcon,
   SmileyIcon,
   SparkleFillIcon,
   XIcon,
   LockIcon,
+  ReportIcon,
   PaperAirplaneIcon,
   ShieldCheckIcon,
   InfoIcon,
   PeopleIcon,
   ArrowLeftIcon,
-  ThumbsupIcon,
+  AlertIcon,
   TrashIcon,
 } from "@primer/octicons-react";
 import { ImagePlay, Mic } from "lucide-react";
@@ -60,6 +64,7 @@ import {
   fetchProfiles,
   onChatEvent,
   openDm,
+  blockUser,
   removeFriendship,
   sendMessage,
   setReaction,
@@ -71,6 +76,8 @@ import {
 } from "./messapp/api";
 import { decryptDm, encryptDm, type DmKeyring } from "./messapp/dm-crypto";
 import { classifyUnlockError, isNetworkError } from "./messapp/errors";
+import { toggleMuted, useMutedChats } from "./messapp/muted-chats";
+import { markRead } from "./messapp/unread";
 import { GIFS_ENABLED, GifModal } from "./gif-modal";
 import { groupInitials } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
@@ -96,6 +103,9 @@ import {
 import { useChatLook } from "./messapp/chat-look";
 import { themeVars, wallpaperStyle } from "./messapp/chat-look-core";
 import { ChatLookModal } from "./chat-look-modal";
+import { MediaModal, PinnedModal } from "./chat-collections";
+import type { Forward } from "./forward-modal";
+import { quoteOf } from "./messapp/forward-core";
 import {
   useMessageTimes,
   useReads,
@@ -124,7 +134,7 @@ import {
   saveDisappear,
 } from "./messapp/disappearing-core";
 import { chatFiles } from "./messapp/file-cache";
-import { firstLink } from "./messapp/link-preview-core";
+import { firstLink, isOnlyLink } from "./messapp/link-preview-core";
 import { hideMessage, readHidden } from "./messapp/hidden-messages";
 import {
   QUICK_REACTIONS,
@@ -154,6 +164,10 @@ import { LinkDevice } from "./security/link-device";
 import { SafetyNumber } from "./security/safety-number";
 import "./security/security.scss";
 import { PersonAvatar } from "./person-avatar";
+import { PresenceDot } from "./presence-dot";
+import { ReportModal } from "./report-modal";
+import { reportedContent, type ReportTarget } from "./messapp/report-core";
+import { playSent } from "./messapp/chat-sounds";
 import { MessageToolbar, type MessageAction } from "./message-toolbar";
 import { useTouchGestures } from "./use-touch-gestures";
 import { SpoilerImage } from "./spoiler-image";
@@ -171,7 +185,7 @@ import { FileViewer } from "./file-viewer";
 import { PhotoViewer } from "./photo-viewer";
 import { LinkCard } from "./link-card";
 import { MediaEditor } from "./media-editor";
-import { previewOf, useLinkPreview } from "./use-link-preview";
+import { previewOf, previewWanted, useLinkPreview } from "./use-link-preview";
 import { useVoiceRecorder } from "./use-voice-recorder";
 import {
   KEYBOARD_NAME,
@@ -201,9 +215,9 @@ const SHOW_JUMP_PX = 300;
 
 const DOUBLE_TAP_MS = 300;
 
-// The thumbs-up takes the send button's place right after a send, so a second tap must not hit it.
-const THUMB_GUARD_MS = 600;
-const THUMB = "👍";
+// The GG takes the send button's place right after a send, so a second tap must not hit it.
+const GG_GUARD_MS = 600;
+const GG = ":gg:";
 
 const PREVIEW_KEYS = {
   image: "preview_image",
@@ -213,7 +227,7 @@ const PREVIEW_KEYS = {
 } as const;
 
 // How long a message sent right after its link waits for the preview.
-const PREVIEW_WAIT_MS = 2500;
+const PREVIEW_WAIT_MS = 5000;
 
 // How often a chat with disappearing messages looks for ones whose time is up.
 const EXPIRY_CHECK_MS = 15_000;
@@ -251,6 +265,8 @@ interface RowActions {
   showMessage: (id: string) => void;
   loadOlder: (target?: string) => Promise<void>;
   retrySend: (line: ChatLine) => void;
+  togglePin: (line: ChatLine) => Promise<boolean>;
+  forward: (line: ChatLine) => Promise<void>;
   tapMessage: (event: React.MouseEvent, line: ChatLine) => void;
 }
 
@@ -298,6 +314,11 @@ interface ChatPanelProps {
   /** A message to show once the chat has loaded, from the list's search. */
   jumpTo?: string;
   onJumped?: () => void;
+  /** Asks which chat a message goes to. */
+  onForward: (forward: Forward) => void;
+  /** Forwarded here: goes into the composer once the chat can send. */
+  forwarded?: Forward;
+  onForwarded: () => void;
   /** Phone only: the chat fills the screen, so its header leads with a way back to the list. */
   onBack?: () => void;
 }
@@ -365,6 +386,9 @@ export function ChatPanel({
   onActivity,
   jumpTo,
   onJumped,
+  onForward,
+  forwarded,
+  onForwarded,
   onBack,
 }: Readonly<ChatPanelProps>) {
   const { t } = useTranslation("messapp");
@@ -383,6 +407,7 @@ export function ChatPanel({
   const [choosingTimer, setChoosingTimer] = useState(false);
   const [searching, setSearching] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [collection, setCollection] = useState<"pinned" | "files" | null>(null);
   const [choosingEffect, setChoosingEffect] = useState(false);
   const [screenEffect, setScreenEffect] = useState<{
     effect: ScreenEffectName;
@@ -454,6 +479,12 @@ export function ChatPanel({
     return () => observer.disconnect();
   }, [thread]);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
+  const [reporting, setReporting] = useState<{
+    target: ReportTarget;
+    name: string;
+  } | null>(null);
+  const muted = useMutedChats(userId).includes(peer.id);
   // The new format takes over once both people have a device, and stays (spec decision 10):
   // a server that hides the friend's devices then locks the composer instead of downgrading.
   // The new format reads and sends through Rust, which holds every key.
@@ -625,9 +656,10 @@ export function ChatPanel({
             attachment.message_id,
             fileIndex(attachment)
           );
-          const bytes = Uint8Array.from(atob(file.data), (c) =>
-            c.charCodeAt(0)
-          );
+          // A plain loop: a callback per byte takes far longer on a phone.
+          const raw = atob(file.data);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
           return new Blob([bytes], { type: file.mime });
         });
       }
@@ -798,14 +830,16 @@ export function ChatPanel({
           history = page.map((m) => toChatLine(m, userId));
           full = page.length === MESSAGE_PAGE_SIZE;
           void (async () => {
+            // Asked for first: new messages must not wait for the check below.
+            const synced = syncRoom(room);
             // The composer stays locked without this check, so say so and offer a retry.
-            await loadPeer().catch((err) => {
+            loadPeer().catch((err) => {
               logger.error("Failed to check the other person's devices", err);
               if (cancelled) return;
               peerFailedRef.current = true;
               setError(t("action_failed"));
             });
-            if (!(await syncRoom(room)) || cancelled) return;
+            if (!(await synced) || cancelled) return;
             await loadLatest(room);
           })().catch((err) => logger.error("Chat sync failed", err));
         } else {
@@ -896,8 +930,10 @@ export function ChatPanel({
         );
         sendTypingRef.current = channel.sendTyping;
         unsubscribe = channel.close;
-      } catch {
-        if (!cancelled) setError(t("action_failed"));
+      } catch (err) {
+        const refused =
+          err instanceof Error && /not accepting/.test(err.message);
+        if (!cancelled) setError(t(refused ? "dms_closed" : "action_failed"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -1223,6 +1259,20 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canJump, jumpTo]);
 
+  const attachFileRef = useRef<(file: File) => Promise<void>>(async () => {});
+  const canTakeForward =
+    Boolean(forwarded && roomId) &&
+    !loading &&
+    unlocked &&
+    (!e2ee || Boolean(peerState?.ready && !peerState.blocked));
+  useEffect(() => {
+    if (!canTakeForward || !forwarded) return;
+    setDraft((current) => quoteOf(forwarded.text) + current);
+    if (forwarded.file) void attachFileRef.current(forwarded.file);
+    draftRef.current?.focus();
+    onForwarded();
+  }, [canTakeForward, forwarded, onForwarded]);
+
   // Removes the friend, or leaves the group.
   const removeChat = async () => {
     setConfirmingRemove(false);
@@ -1231,6 +1281,19 @@ export function ChatPanel({
       else await window.electron.chatGroupLeave(await chatToken(), peer.id);
       await onRemoved();
     } catch (err) {
+      setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
+    }
+  };
+
+  const blockPeer = async () => {
+    setConfirmingBlock(false);
+    try {
+      await blockUser(userId, peer.id);
+      // The chat leaves the list, so nothing else could clear its unread mark.
+      markRead(peer.id);
+      await onRemoved();
+    } catch (err) {
+      logger.error("Failed to block", err);
       setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
     }
   };
@@ -1262,8 +1325,8 @@ export function ChatPanel({
 
   const [attaching, setAttaching] = useState<"kinds" | "emoji" | null>(null);
   const [filming, setFilming] = useState(false);
-  // Phone: typing tucks the composer's buttons behind an arrow, which sets this.
-  const [toolsOpen, setToolsOpen] = useState(false);
+  // Typing or moving through the chat closes the plus button's panel; the buttons stay.
+  const closeTools = () => setAttaching(null);
   const [choosingGif, setChoosingGif] = useState(false);
   useEffect(() => {
     if (!attaching) return;
@@ -1456,6 +1519,8 @@ export function ChatPanel({
     }
   };
 
+  attachFileRef.current = attachFile;
+
   onKeyboardImageRef.current = (type, data) => {
     if (document.activeElement !== draftRef.current || !roomId || sending) {
       return;
@@ -1517,8 +1582,20 @@ export function ChatPanel({
           },
         ]
       : []),
+    // The phone's bar has no room for this one beside the text.
+    ...(isMobile && draft.trim()
+      ? [
+          {
+            key: "effects",
+            icon: <SparkleFillIcon size={20} />,
+            open: () => {
+              setAttaching(null);
+              setChoosingEffect(true);
+            },
+          },
+        ]
+      : []),
   ];
-  const toolsTucked = isMobile && draft.trim() !== "" && !toolsOpen;
   const cannotAttach =
     sending || !roomId || composerLocked || composing?.mode === "edit";
 
@@ -1600,6 +1677,48 @@ export function ChatPanel({
       setMine(before);
       logger.error("Failed to save reaction", err);
       setError(t("reaction_failed"));
+    }
+  };
+
+  /** Pins or unpins for everyone in the chat; false when it failed. */
+  const togglePin = async (line: ChatLine) => {
+    const pinned = !line.pinned;
+    patchLine(line.id, { pinned });
+    setError(null);
+    try {
+      await sendContent({
+        type: "reaction",
+        target: line.id,
+        // What an app without pins shows.
+        emoji: "📌",
+        remove: !pinned,
+        pin: true,
+      });
+      return true;
+    } catch (err) {
+      patchLine(line.id, { pinned: !pinned });
+      logger.error("Failed to pin message", err);
+      setError(t("pin_failed"));
+      return false;
+    }
+  };
+
+  // shortcut: only the first file goes along; every message sent from here has at most one.
+  const forward = async (line: ChatLine) => {
+    setError(null);
+    try {
+      const [attachment] = line.attachments;
+      const blob = attachment && (await loadFile(attachment, line.mine));
+      if (attachment && !blob) throw new Error("The file could not be read");
+      onForward({
+        text: stripEffects(line.text ?? ""),
+        file: blob
+          ? new File([blob], attachment.file_name, { type: blob.type })
+          : null,
+      });
+    } catch (err) {
+      logger.error("Failed to forward message", err);
+      setError(t("forward_failed"));
     }
   };
 
@@ -1717,6 +1836,26 @@ export function ChatPanel({
           },
         ]
       : []),
+    ...(line.text || line.attachments.length
+      ? [
+          {
+            id: "forward",
+            label: t("forward"),
+            icon: <PaperAirplaneIcon size={16} />,
+            onClick: () => void rowRef.current.forward(line),
+          },
+        ]
+      : []),
+    ...(e2ee && line.text !== null
+      ? [
+          {
+            id: "pin",
+            label: t(line.pinned ? "unpin" : "pin_message"),
+            icon: <PinIcon size={16} />,
+            onClick: () => void rowRef.current.togglePin(line),
+          },
+        ]
+      : []),
     {
       id: "hide",
       label: t("hide_message"),
@@ -1730,6 +1869,24 @@ export function ChatPanel({
           icon: <DownloadIcon size={16} />,
           onClick: () => void saveFile(attachment),
         }))
+      : []),
+    ...(!line.mine && !line.system
+      ? [
+          {
+            id: "report",
+            label: t("report"),
+            icon: <ReportIcon size={16} />,
+            onClick: () =>
+              setReporting({
+                target: {
+                  type: "message",
+                  id: line.id,
+                  content: reportedContent(line.text, line.attachments),
+                },
+                name: nameOf(line.sender),
+              }),
+          },
+        ]
       : []),
     // shortcut: the new format has no unsend yet; hide still works. Add a
     // Content::Delete when the old format goes away.
@@ -1802,6 +1959,8 @@ export function ChatPanel({
               ),
             ]);
             preview = found ?? undefined;
+            // The link turns into its preview while the message is still going out.
+            if (preview) patchLine(tempId, { preview });
           }
           await sendContent(
             {
@@ -1824,6 +1983,7 @@ export function ChatPanel({
                 l.id === tempId ? { ...l, id, preview, status: undefined } : l
               )
         );
+        playSent();
         onActivity?.();
         // Sent already; the reload only swaps in the stored copy.
         loadLatest(room).catch((err) =>
@@ -1839,6 +1999,7 @@ export function ChatPanel({
         line.replyToId,
         line.expiresAt
       );
+      playSent();
       const sent = await toLine(row);
 
       // The realtime echo can land first, in which case the confirmed row is already listed.
@@ -1864,6 +2025,7 @@ export function ChatPanel({
     const tempId = localId();
     const messageId = messageIdOf(tempId);
     const link = file ? null : linkPreview.link;
+    if (link) previewWanted.add(messageId);
     const line: ChatLine = {
       id: tempId,
       sender: userId,
@@ -1951,10 +2113,10 @@ export function ChatPanel({
     moveCaret(next.length);
   };
 
-  const canThumb = !draft.trim() && !pending && composing?.mode !== "edit";
-  const sendThumb = () => {
-    if (!roomId || Date.now() - lastSentAtRef.current < THUMB_GUARD_MS) return;
-    postLine(roomId, THUMB);
+  const canGg = !draft.trim() && !pending && composing?.mode !== "edit";
+  const sendGg = () => {
+    if (!roomId || Date.now() - lastSentAtRef.current < GG_GUARD_MS) return;
+    postLine(roomId, GG);
   };
 
   const send = async (event: React.FormEvent) => {
@@ -2083,6 +2245,8 @@ export function ChatPanel({
     startReply,
     startEdit,
     showMessage,
+    togglePin,
+    forward,
     loadOlder,
     retrySend,
     tapMessage,
@@ -2106,9 +2270,7 @@ export function ChatPanel({
           large
           initials={group && groupInitials(group, userId)}
         />
-        {presence.online && (
-          <span className="friends__online" title={t("online")} />
-        )}
+        <PresenceDot status={presence.status} />
       </span>
       <div className="friends__header-main">
         <h3 className="friends__title">{shownName(peer)}</h3>
@@ -2141,7 +2303,7 @@ export function ChatPanel({
         ) : (
           (peer.status_text || presence.online) && (
             <span className="friends__status">
-              {peer.status_text || t("online")}
+              {peer.status_text || t(presence.status)}
             </span>
           )
         )}
@@ -2202,6 +2364,18 @@ export function ChatPanel({
             onClick: () => setSearching(true),
           },
           {
+            label: t("pinned_messages"),
+            icon: <PinIcon size={16} />,
+            show: e2eeReady && roomId !== null,
+            onClick: () => setCollection("pinned"),
+          },
+          {
+            label: t("media_files"),
+            icon: <ImageIcon size={16} />,
+            show: e2eeReady && roomId !== null,
+            onClick: () => setCollection("files"),
+          },
+          {
             label: t("chat_look"),
             icon: <PaintbrushIcon size={16} />,
             show: roomId !== null,
@@ -2214,9 +2388,31 @@ export function ChatPanel({
             onClick: () => setChoosingTimer(true),
           },
           {
+            label: t(muted ? "unmute_chat" : "mute_chat"),
+            icon: muted ? <BellIcon size={16} /> : <BellSlashIcon size={16} />,
+            onClick: () => toggleMuted(userId, peer.id),
+          },
+          {
             label: t(isGroup ? "leave_group" : "remove_friend_title"),
             icon: <PersonIcon size={16} />,
             onClick: () => setConfirmingRemove(true),
+          },
+          {
+            label: t("report"),
+            icon: <ReportIcon size={16} />,
+            // In a group, a message is reported instead.
+            show: !isGroup,
+            onClick: () =>
+              setReporting({
+                target: { type: "user", id: peer.id },
+                name: shownName(peer),
+              }),
+          },
+          {
+            label: t("block"),
+            icon: <BlockedIcon size={16} />,
+            show: !isGroup,
+            onClick: () => setConfirmingBlock(true),
           },
         ]}
       >
@@ -2230,20 +2426,45 @@ export function ChatPanel({
       </DropdownMenu>
     </header>
   );
-  const removeModal = (
-    <ConfirmationModal
-      visible={confirmingRemove}
-      title={t(isGroup ? "leave_group" : "remove_friend_title")}
-      descriptionText={t(
-        isGroup ? "leave_group_confirm" : "remove_friend_confirm",
-        { name: peer.username }
+  const confirmModals = (
+    <>
+      <ConfirmationModal
+        visible={confirmingRemove}
+        title={
+          isGroup
+            ? t("leave_group")
+            : t("remove_friend_named", { name: shownName(peer) })
+        }
+        descriptionText={t(
+          isGroup ? "leave_group_confirm" : "remove_friend_confirm",
+          { name: shownName(peer) }
+        )}
+        onClose={() => setConfirmingRemove(false)}
+        onConfirm={removeChat}
+        cancelButtonLabel={t(isGroup ? "cancel" : "keep_friend")}
+        confirmButtonLabel={t(isGroup ? "leave" : "remove_friend_title")}
+        confirmButtonIcon={<AlertIcon size={16} />}
+        confirmButtonTheme="danger"
+      />
+      <ConfirmationModal
+        visible={confirmingBlock}
+        title={t("block_named", { name: shownName(peer) })}
+        descriptionText={t("block_confirm", { name: shownName(peer) })}
+        onClose={() => setConfirmingBlock(false)}
+        onConfirm={() => void blockPeer()}
+        cancelButtonLabel={t("cancel")}
+        confirmButtonLabel={t("block")}
+        confirmButtonIcon={<BlockedIcon size={16} />}
+        confirmButtonTheme="danger"
+      />
+      {reporting && (
+        <ReportModal
+          userId={userId}
+          {...reporting}
+          onClose={() => setReporting(null)}
+        />
       )}
-      onClose={() => setConfirmingRemove(false)}
-      onConfirm={removeChat}
-      cancelButtonLabel={t("cancel")}
-      confirmButtonLabel={t(isGroup ? "leave" : "remove")}
-      confirmButtonTheme="danger"
-    />
+    </>
   );
 
   if (e2ee && phase !== "ready") {
@@ -2277,7 +2498,7 @@ export function ChatPanel({
             </p>
           )}
         </div>
-        {removeModal}
+        {confirmModals}
       </div>
     );
   }
@@ -2333,6 +2554,9 @@ export function ChatPanel({
             }
             scrollTopRef.current = el.scrollTop;
           }}
+          // Only a finger or a wheel: the chat also scrolls by itself.
+          onTouchMove={() => closeTools()}
+          onWheel={() => closeTools()}
           className="friends__messages"
           role="log"
           aria-live="polite"
@@ -2409,6 +2633,13 @@ export function ChatPanel({
                   }
                   const card =
                     typeof line.text === "string" ? firstLink(line.text) : null;
+                  const preview =
+                    line.preview?.url === card ? line.preview : undefined;
+                  // A link sent by itself shows as its card only, preview or not.
+                  const onlyCard =
+                    card !== null &&
+                    isOnlyLink(line.text ?? "") &&
+                    !line.attachments.length;
                   const replied = visibleLines.find(
                     (l) => l.id === line.replyToId
                   );
@@ -2519,7 +2750,19 @@ export function ChatPanel({
                             {sender && <PersonAvatar profile={sender} small />}
                           </span>
                         )}
-                        {hasBubble ? (
+                        {onlyCard ? (
+                          <>
+                            <span className="friends__sr-only">
+                              {nameOf(line.sender)}:{" "}
+                            </span>
+                            <LinkCard
+                              link={card}
+                              preview={preview}
+                              autoLoad={previewWanted.has(lineKey(line.id))}
+                              only
+                            />
+                          </>
+                        ) : hasBubble ? (
                           <EffectBubble
                             line={line}
                             className={`friends__bubble ${line.mine ? "friends__bubble--mine" : ""} ${isJumboEmoji(text) ? "friends__bubble--jumbo" : ""}`}
@@ -2563,16 +2806,17 @@ export function ChatPanel({
                           />
                         )}
                       </div>
-                      {card && (
-                        <LinkCard
-                          link={card}
-                          preview={
-                            line.preview?.url === card
-                              ? line.preview
-                              : undefined
-                          }
-                        />
-                      )}
+                      {card &&
+                        !onlyCard &&
+                        // Its preview may still be on the way.
+                        (preview || line.status !== "sending") && (
+                          <LinkCard
+                            link={card}
+                            preview={preview}
+                            autoLoad={previewWanted.has(lineKey(line.id))}
+                            only={false}
+                          />
+                        )}
                       {line.reactions.length > 0 && (
                         <div className="friends__reactions">
                           {groupReactions(line.reactions, userId).map(
@@ -2609,6 +2853,16 @@ export function ChatPanel({
                           })}
                         >
                           <ClockIcon size={12} />
+                        </span>
+                      )}
+                      {line.pinned && (
+                        <span
+                          className="friends__time"
+                          role="img"
+                          aria-label={t("pinned")}
+                          title={t("pinned")}
+                        >
+                          <PinIcon size={12} />
                         </span>
                       )}
                       {line.edited && (
@@ -2714,7 +2968,20 @@ export function ChatPanel({
         {showMembers && membersPanel}
       </div>
 
-      <div className="friends__dock">
+      <div
+        className="friends__dock"
+        // Holding a button moves the focus to it, which closes the phone's keyboard, so the text takes it back.
+        onFocus={(event) => {
+          if (
+            isMobile &&
+            !recording &&
+            event.relatedTarget === draftRef.current &&
+            (event.target as HTMLElement).closest("button")
+          ) {
+            draftRef.current?.focus({ preventScroll: true });
+          }
+        }}
+      >
         {/* Beside the composer it locks, not up in a long history. */}
         {e2ee && peerState && !peerState.ready && (
           <p className="friends__empty">
@@ -2843,6 +3110,12 @@ export function ChatPanel({
               <XIcon size={16} />
             </Button>
           </div>
+        )}
+
+        {linkPreview.loading && (
+          <p className="friends__hint" role="status">
+            {t("loading_preview")}
+          </p>
         )}
 
         {linkPreview.preview && (
@@ -2985,34 +3258,21 @@ export function ChatPanel({
 
         <form className="friends__composer" hidden={recording} onSubmit={send}>
           <input ref={fileInputRef} type="file" hidden onChange={pickFile} />
-          {toolsTucked ? (
-            <Button
-              theme="outline"
-              aria-label={t("show_tools")}
-              aria-expanded={false}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setToolsOpen(true)}
-            >
-              <ChevronRightIcon size={20} />
-            </Button>
-          ) : (
-            <Button
-              theme="outline"
-              className="friends__attach-toggle"
-              aria-label={t(e2ee ? "attach_file" : "attach_image")}
-              aria-expanded={attaching !== null}
-              disabled={cannotAttach}
-              // Keeps the phone's keyboard up.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setToolsOpen(true);
-                setAttaching((open) => (open ? null : "kinds"));
-              }}
-            >
-              <PlusIcon size={20} />
-            </Button>
-          )}
-          {isMobile && !toolsTucked && (
+          <Button
+            theme="outline"
+            className="friends__attach-toggle"
+            aria-label={t(e2ee ? "attach_file" : "attach_image")}
+            aria-expanded={attaching !== null}
+            disabled={cannotAttach}
+            // Keeps the phone's keyboard up.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setAttaching((open) => (open ? null : "kinds"));
+            }}
+          >
+            <PlusIcon size={20} />
+          </Button>
+          {isMobile && (
             <Button
               theme="outline"
               aria-label={t("camera")}
@@ -3025,17 +3285,17 @@ export function ChatPanel({
               <DeviceCameraIcon size={20} />
             </Button>
           )}
-          {e2ee && canThumb && (
+          {e2ee && (
             <Button
               theme="outline"
               aria-label={t("record_voice")}
-              disabled={sending || !roomId || composerLocked}
+              disabled={cannotAttach || pending !== null}
               onClick={() => void startVoice()}
             >
               <Mic size={16} />
             </Button>
           )}
-          {draft.trim() && !toolsTucked && (
+          {draft.trim() && !isMobile && (
             <Button
               theme="outline"
               aria-label={t("effects")}
@@ -3069,10 +3329,7 @@ export function ChatPanel({
             disabled={composerLocked}
             onChange={(event) => {
               setDraft(event.target.value);
-              if (isMobile) {
-                setToolsOpen(false);
-                setAttaching(null);
-              }
+              closeTools();
               setCaret(event.target.selectionStart);
               setMentionIndex(0);
               setMentionClosedAt((at) =>
@@ -3144,16 +3401,18 @@ export function ChatPanel({
             }}
           />
           <Button
-            type={canThumb ? "button" : "submit"}
-            onClick={canThumb ? sendThumb : undefined}
+            type={canGg ? "button" : "submit"}
+            onClick={canGg ? sendGg : undefined}
             // Keeps the phone's keyboard up between messages.
             onMouseDown={(event) => event.preventDefault()}
             className={
-              composing?.mode === "edit" ? undefined : "friends__send-button"
+              composing?.mode === "edit"
+                ? undefined
+                : `friends__send-button ${canGg ? "friends__send-button--gg" : ""}`
             }
             aria-label={
-              canThumb
-                ? t("send_like")
+              canGg
+                ? t("send_gg")
                 : t(composing?.mode === "edit" ? "save" : "send")
             }
             disabled={
@@ -3167,8 +3426,8 @@ export function ChatPanel({
           >
             {composing?.mode === "edit" ? (
               t("save")
-            ) : canThumb ? (
-              <ThumbsupIcon size={20} />
+            ) : canGg ? (
+              <span className="friends__emoji friends__emoji--gg" />
             ) : (
               <PaperAirplaneIcon size={18} />
             )}
@@ -3239,7 +3498,7 @@ export function ChatPanel({
           confirming?.action === "unsend" ? "danger" : "primary"
         }
       />
-      {removeModal}
+      {confirmModals}
       {viewing && (
         <FileViewer
           attachment={viewing.attachment}
@@ -3269,6 +3528,7 @@ export function ChatPanel({
               ? undefined
               : (file) => {
                   setViewingPhoto(null);
+                  setCollection(null);
                   setEditingFile(file);
                 }
           }
@@ -3364,6 +3624,32 @@ export function ChatPanel({
             openMessage(id);
           }}
           onClose={() => setSearching(false)}
+        />
+      )}
+      {roomId && collection === "pinned" && (
+        <PinnedModal
+          userId={userId}
+          roomId={roomId}
+          nameOf={nameOf}
+          snippet={snippet}
+          onOpen={(id) => {
+            setCollection(null);
+            openMessage(id);
+          }}
+          onUnpin={togglePin}
+          onClose={() => setCollection(null)}
+        />
+      )}
+      {roomId && collection === "files" && (
+        <MediaModal
+          userId={userId}
+          roomId={roomId}
+          nameOf={nameOf}
+          load={loadFile}
+          covered={viewing !== null || viewingPhoto !== null}
+          onOpenPhoto={setViewingPhoto}
+          onOpenFile={(attachment, mine) => setViewing({ attachment, mine })}
+          onClose={() => setCollection(null)}
         />
       )}
       <ChatLookModal

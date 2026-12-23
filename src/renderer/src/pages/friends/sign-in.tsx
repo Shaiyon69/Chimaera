@@ -5,21 +5,13 @@ import { useTranslation } from "react-i18next";
 import { Button, TextField } from "@renderer/components";
 import { useLibrary, useUserDetails } from "@renderer/hooks";
 import { tintFor } from "../library/library-game-row";
-import { signIn, signUp } from "./messapp/api";
-import { classifyAuthError } from "./messapp/errors";
+import { sendPasswordReset, signIn, signUp } from "./messapp/api";
+import { AUTH_ERROR_KEYS, classifyAuthError } from "./messapp/errors";
 import { useMessappUserId } from "./messapp/use-messapp";
 import "./friends.scss";
 import "./sign-in.scss";
 
 type AuthMode = "sign_in" | "sign_up";
-
-const AUTH_ERROR_KEYS = {
-  invalid_credentials: "sign_in_failed",
-  already_registered: "already_registered",
-  rate_limited: "rate_limited",
-  network: "network_error",
-  unknown: "action_failed",
-} as const;
 
 function AuthForm() {
   const { t } = useTranslation("messapp");
@@ -75,6 +67,21 @@ function AuthForm() {
     }
   };
 
+  const resetPassword = async () => {
+    setNotice(null);
+    if (!email) return setError(t("reset_needs_email"));
+    setBusy(true);
+    setError(null);
+    try {
+      await sendPasswordReset(email);
+      setNotice(t("reset_sent"));
+    } catch (err) {
+      setError(t(AUTH_ERROR_KEYS[classifyAuthError(err)]));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <form className="friends__sign-in" onSubmit={submit}>
       <span className="sign-in__logo" aria-hidden="true">
@@ -123,6 +130,16 @@ function AuthForm() {
           ? t(isSignUp ? "signing_up" : "signing_in")
           : t(isSignUp ? "sign_up" : "sign_in")}
       </Button>
+      {!isSignUp && (
+        <button
+          type="button"
+          className="friends__link"
+          disabled={busy}
+          onClick={() => void resetPassword()}
+        >
+          {t("forgot_password")}
+        </button>
+      )}
       <p className="friends__no-account">
         {t(isSignUp ? "have_account" : "no_account")}{" "}
         <button

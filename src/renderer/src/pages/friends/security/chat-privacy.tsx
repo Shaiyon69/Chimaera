@@ -4,6 +4,18 @@ import { useTranslation } from "react-i18next";
 import { Button, CheckboxField } from "@renderer/components";
 import { logger } from "@renderer/logger";
 
+import {
+  fetchReachSettings,
+  saveReachSettings,
+  type ReachSettings,
+} from "../messapp/api";
+import {
+  playReceived,
+  playsMessageSounds,
+  setPlaysMessageSounds,
+} from "../messapp/chat-sounds";
+import { isNetworkError } from "../messapp/errors";
+import { useMessappUserId } from "../messapp/use-messapp";
 import { chatToken, restoreE2ee, useE2eePhase } from "../messapp/e2ee-chat";
 import {
   sendsReadReceipts,
@@ -29,6 +41,95 @@ export function ReadReceiptsSetting() {
         }}
       />
       <p>{t("read_receipts_hint")}</p>
+    </section>
+  );
+}
+
+/** Settings > Privacy: the short tones when a message is sent or arrives. */
+export function MessageSoundsSetting() {
+  const { t } = useTranslation("messapp");
+  const [on, setOn] = useState(playsMessageSounds);
+  return (
+    <section className="settings-context-panel__group">
+      <CheckboxField
+        label={t("message_sounds")}
+        checked={on}
+        onChange={() => {
+          setPlaysMessageSounds(!on);
+          setOn(!on);
+          playReceived();
+        }}
+      />
+      <p>{t("message_sounds_hint")}</p>
+    </section>
+  );
+}
+
+const REACH = ["allow_dms", "allow_friend_requests"] as const;
+
+/** Settings > Privacy: who may start a chat or send a friend request. */
+export function ReachSetting() {
+  const { t } = useTranslation("messapp");
+  const userId = useMessappUserId();
+  const [settings, setSettings] = useState<ReachSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fail = useCallback(
+    (err: unknown) => {
+      logger.error("Failed to load or save who may reach you", err);
+      setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
+    },
+    [t]
+  );
+
+  useEffect(() => {
+    setSettings(null);
+    if (!userId) return;
+    let cancelled = false;
+    fetchReachSettings(userId)
+      .then((loaded) => {
+        if (!cancelled) setSettings(loaded);
+      })
+      .catch((err) => {
+        if (!cancelled) fail(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, fail]);
+
+  if (!userId) return null;
+
+  const toggle = async (key: keyof ReachSettings) => {
+    if (!settings) return;
+    const change = { [key]: !settings[key] };
+    setBusy(true);
+    setError(null);
+    try {
+      await saveReachSettings(userId, change);
+      setSettings({ ...settings, ...change });
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="settings-context-panel__group">
+      {REACH.map((key) => (
+        <div key={key}>
+          <CheckboxField
+            label={t(key)}
+            checked={settings?.[key] ?? false}
+            disabled={!settings || busy}
+            onChange={() => void toggle(key)}
+          />
+          <p>{t(`${key}_hint`)}</p>
+        </div>
+      ))}
+      {error && <p role="alert">{error}</p>}
     </section>
   );
 }

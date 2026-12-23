@@ -15,8 +15,8 @@ export type LoadChatFile = (
   mine: boolean
 ) => Promise<Blob | null>;
 
-/** True from the moment the element is about to scroll into view. */
-export function useNear(ref: RefObject<HTMLElement | null>) {
+/** True from the moment the element is `margin` away from scrolling into view. */
+export function useNear(ref: RefObject<HTMLElement | null>, margin = "200px") {
   const [near, setNear] = useState(false);
   useEffect(() => {
     const element = ref.current;
@@ -25,11 +25,12 @@ export function useNear(ref: RefObject<HTMLElement | null>) {
       ([entry]) => {
         if (entry.isIntersecting) setNear(true);
       },
-      { rootMargin: "200px" }
+      // A margin counts only around the box that scrolls, not around the window.
+      { root: element.closest(".friends__messages"), rootMargin: margin }
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, near]);
+  }, [ref, near, margin]);
   return near;
 }
 

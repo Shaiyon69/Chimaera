@@ -224,6 +224,17 @@
     height: 8px;
     border-radius: 50%;
     background: #7fa7e0;
+
+    // The same shapes as the Friends page.
+    &--idle {
+      background: transparent;
+      box-shadow: inset 0 0 0 2px #7fa7e0;
+    }
+
+    &--dnd {
+      background: linear-gradient(#121212, #121212) center / 60% 2px no-repeat
+        #e5676f;
+    }
   }
 
   &__heading {

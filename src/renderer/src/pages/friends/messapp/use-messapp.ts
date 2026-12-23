@@ -4,7 +4,14 @@ import type { Session } from "@supabase/supabase-js";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
-import { fetchFriends, signOut, unlockKeyring, type FriendRow } from "./api";
+import {
+  fetchFriends,
+  provePassword,
+  signOut,
+  unlockKeyring,
+  type FriendRow,
+} from "./api";
+import { removeMyFiles } from "./attachments";
 import { createKeyring, type DmKeyring } from "./dm-crypto";
 
 const friendsCacheKey = (userId: string) => `messapp:friends:${userId}`;
@@ -40,6 +47,25 @@ export const logoutMessapp = async (userId: string | null) => {
 
   if (userId) localStorage.removeItem(friendsCacheKey(userId));
   await signOut();
+};
+
+/** Deletes the account for good, online and on this device. Safe to retry when it throws. */
+export const deleteMessappAccount = async (password: string) => {
+  await provePassword(password);
+  const userId = await currentUserId();
+  const token = await currentAccessToken();
+  if (!userId || !token) throw new Error("Not signed in");
+
+  await removeMyFiles(userId);
+  await window.electron.chatDeleteAccount(token);
+
+  // The account is gone: whatever fails from here on must not read as "not deleted".
+  await logoutMessapp(userId).catch((err) =>
+    logger.error("Failed to end the session of a deleted account", err)
+  );
+  for (const key of Object.keys(localStorage)) {
+    if (key.includes(userId)) localStorage.removeItem(key);
+  }
 };
 
 /** The signed-in Friends user id, for UI outside the Friends page. */

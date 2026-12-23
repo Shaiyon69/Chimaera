@@ -948,6 +948,11 @@
     .friends__message--mine > & {
       flex-direction: row-reverse;
     }
+
+    // A link sent by itself: the card stands where the bubble would.
+    > .friends__card {
+      margin-top: 0;
+    }
   }
 
   // Keeps its place beside the message while invisible, so showing it never moves the text.
@@ -1761,10 +1766,16 @@
     font-weight: 400;
   }
 
-  // The thumbs-up and send button wear the chat's color.
+  // The send button wears the chat's color.
   &__dock &__send-button:not(:disabled) {
     background: var(--own);
     color: var(--own-text);
+  }
+
+  // The GG is blue itself, so it sits on the plain fill.
+  &__dock &__send-button--gg:not(:disabled) {
+    background: var(--fill);
+    font-size: 22px;
   }
 
   &__message--mine {
@@ -3011,4 +3022,136 @@ html.is-mobile .friends__react-bar .friends__tool {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.friends__collection {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.friends__collection-media {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+
+  .friends__spoiler,
+  .friends__spoiler-open,
+  .friends__video {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+
+  .friends__spoiler-image {
+    height: 100%;
+    max-height: none;
+  }
+
+  // A clip that is not loaded yet.
+  .friends__file {
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    background-color: var(--fill);
+    text-align: center;
+  }
+
+  .friends__file-text {
+    flex: none;
+    max-width: 100%;
+  }
+}
+
+.friends__collection-files {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.friends__collection-from {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+
+  .friends__name {
+    color: inherit;
+    font-size: inherit;
+    font-weight: 500;
+  }
+}
+
+.friends__online--idle {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 2px #adc6ff;
+}
+
+.friends__online--dnd {
+  background: linear-gradient(#121212, #121212) center / 60% 2px no-repeat
+    #e5676f;
+}
+
+.friends__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.friends__my-status .friends__online,
+.dropdown-menu__item-icon .friends__online {
+  position: static;
+  display: block;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 0;
+}
+
+.friends__report {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  label:has(textarea) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  textarea {
+    min-height: 80px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background-color: var(--bg-2);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+  }
+}
+
+.friends__report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

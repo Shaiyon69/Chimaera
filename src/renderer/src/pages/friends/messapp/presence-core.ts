@@ -12,17 +12,31 @@ export interface PlayingNow {
   state?: string | null;
 }
 
+/** What a user can choose, from the least to the most quiet. */
+export const PRESENCE_STATUSES = ["online", "idle", "dnd"] as const;
+export type PresenceStatus = (typeof PRESENCE_STATUSES)[number];
+
+/** Junk, or an older app that sends no status, counts as online. */
+export const toStatus = (value: unknown): PresenceStatus =>
+  PRESENCE_STATUSES.find((status) => status === value) ?? "online";
+
 export interface PresencePayload {
+  status: PresenceStatus;
   playing: PlayingNow | null;
   since: number;
 }
 
 export interface FriendPresence {
   online: boolean;
+  status: PresenceStatus | "offline";
   playing: PlayingNow | null;
 }
 
-export const OFFLINE: FriendPresence = { online: false, playing: null };
+export const OFFLINE: FriendPresence = {
+  online: false,
+  status: "offline",
+  playing: null,
+};
 
 const isPlaying = (value: unknown): value is PlayingNow => {
   const v = value as PlayingNow | null;
@@ -51,6 +65,11 @@ export const toFriendPresence = (
 
   return {
     online: true,
+    // Chosen per device, so the quietest one wins over whichever connected last.
+    status:
+      PRESENCE_STATUSES.findLast((status) =>
+        entries.some((entry) => entry.status === status)
+      ) ?? "online",
     playing: isPlaying(latest.playing)
       ? {
           ...latest.playing,
@@ -79,8 +98,9 @@ export const playtimeLabel = (
 export const toPayload = (
   playing: PlayingNow | null,
   share: boolean,
+  status: PresenceStatus,
   now: number = Date.now()
-): PresencePayload => ({ playing: share ? playing : null, since: now });
+): PresencePayload => ({ status, playing: share ? playing : null, since: now });
 
 /** The cover's vivid colour as "#rrggbb" from RGBA bytes, or null for grey or dark images. */
 export const accentHex = (data: ArrayLike<number>): string | null => {

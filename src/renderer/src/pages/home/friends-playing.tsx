@@ -74,8 +74,11 @@ export function FriendsPlaying() {
                 </span>
               ) : (
                 <span className="home__friend-online">
-                  <span className="home__friend-dot" aria-hidden="true" />
-                  {t("messapp:online")}
+                  <span
+                    className={`home__friend-dot home__friend-dot--${presence.status}`}
+                    aria-hidden="true"
+                  />
+                  {t(`messapp:${presence.status}`)}
                 </span>
               )}
             </span>

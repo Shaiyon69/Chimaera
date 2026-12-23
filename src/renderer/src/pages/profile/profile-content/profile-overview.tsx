@@ -125,7 +125,7 @@ export function ProfileRecentlyPlayed({
 }
 
 export function ProfileFriendsCard() {
-  const { t } = useTranslation("user_profile");
+  const { t } = useTranslation(["user_profile", "messapp"]);
   const navigate = useNavigate();
   const accepted = useAcceptedFriends(useMessappUserId());
   const presenceOf = usePresence(accepted.map((f) => f.profile.id));
@@ -206,9 +206,7 @@ export function ProfileFriendsCard() {
                   >
                     {presence.playing
                       ? t("playing", { game: presence.playing.title })
-                      : presence.online
-                        ? t("friend_online")
-                        : t("friend_offline")}
+                      : t(`messapp:${presence.status}`)}
                   </span>
                 </span>
               </button>

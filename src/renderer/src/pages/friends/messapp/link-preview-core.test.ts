@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { firstLink, remarkBareLinks, youtubeId } from "./link-preview-core.js";
+import {
+  firstLink,
+  isOnlyLink,
+  remarkBareLinks,
+  youtubeId,
+} from "./link-preview-core.js";
 
 test("finds the link without the sentence around it", () => {
   assert.equal(firstLink("see https://a.b/c?d=1, ok"), "https://a.b/c?d=1");
@@ -9,6 +14,16 @@ test("finds the link without the sentence around it", () => {
   assert.equal(firstLink("https://a.b/x_(y)"), "https://a.b/x_(y)");
   assert.equal(firstLink("no javascript:alert(1) link"), null);
   assert.equal(firstLink("https://"), null);
+});
+
+test("knows a message that is only a link", () => {
+  assert.equal(isOnlyLink(" https://a.b/c?d=1 "), true);
+  assert.equal(isOnlyLink("github.com/x"), true);
+  assert.equal(isOnlyLink("see https://a.b"), false);
+  assert.equal(isOnlyLink("https://a.b https://c.d"), false);
+  assert.equal(isOnlyLink("https://a.b!"), false);
+  assert.equal(isOnlyLink("hello"), false);
+  assert.equal(isOnlyLink(""), false);
 });
 
 test("reads the video id only from YouTube", () => {

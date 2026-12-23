@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlayIcon } from "@primer/octicons-react";
 
+import { useNear } from "./use-chat-file";
 import { previewOf } from "./use-link-preview";
 import { youtubeId } from "./messapp/link-preview-core";
 import type { LinkPreview } from "./messapp/e2ee-lines";
@@ -13,26 +14,45 @@ interface LinkCardProps {
   /** From the message's text, never from the preview, so a card can't name another page. */
   link: string;
   preview?: LinkPreview;
+  /** Just sent from here with its preview wanted: the site was asked already, so it loads by itself. */
+  autoLoad: boolean;
+  /** The message is only this link, so the card shows even without a preview. */
+  only: boolean;
 }
 
 /**
  * What a link leads to. A YouTube video plays in place. A message that came without a preview
- * offers to load one: the site sees the reader only after that tap.
+ * offers to load one: the site sees the reader only after that tap. A link sent by itself is
+ * a plain card with its address instead.
  */
-export function LinkCard({ link, preview: sent }: Readonly<LinkCardProps>) {
+export function LinkCard({
+  link,
+  preview: sent,
+  autoLoad,
+  only,
+}: Readonly<LinkCardProps>) {
   const { t } = useTranslation("messapp");
   const [state, setState] = useState<"idle" | "loading" | "none">("idle");
   const [loaded, setLoaded] = useState<LinkPreview>();
   const preview = sent ?? loaded;
   const [playing, setPlaying] = useState(false);
   const video = youtubeId(link);
-  if (!preview && !video) {
-    const load = async () => {
-      setState("loading");
-      const found = await previewOf(link);
-      setLoaded(found ?? undefined);
-      setState("none");
-    };
+  const load = async () => {
+    setState("loading");
+    const found = await previewOf(link);
+    setLoaded(found ?? undefined);
+    setState("none");
+  };
+  const frameRef = useRef<HTMLDivElement>(null);
+  const wanted = useNear(frameRef) && autoLoad && !sent;
+  useEffect(() => {
+    if (wanted) void load();
+    // Once per link; `load` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, link]);
+
+  if (!preview && !video && !only) {
+    if (autoLoad) return state === "none" ? null : <div ref={frameRef} />;
     return (
       <button
         type="button"
@@ -51,12 +71,14 @@ export function LinkCard({ link, preview: sent }: Readonly<LinkCardProps>) {
     );
   }
 
-  const title = preview?.title || t("youtube_video");
+  const title =
+    preview?.title ||
+    (video ? t("youtube_video") : link.replace(/^https?:\/\//i, ""));
   const image = preview?.image && `data:image/jpeg;base64,${preview.image}`;
   const open = () => void window.electron.openExternal(link);
 
   return (
-    <div className="friends__card">
+    <div ref={frameRef} className="friends__card">
       {video && playing ? (
         <iframe
           className="friends__card-player"
@@ -87,7 +109,9 @@ export function LinkCard({ link, preview: sent }: Readonly<LinkCardProps>) {
         )
       )}
       <button type="button" className="friends__card-text" onClick={open}>
-        <span className="friends__card-site">{new URL(link).hostname}</span>
+        {(preview || video) && (
+          <span className="friends__card-site">{new URL(link).hostname}</span>
+        )}
         <strong>{title}</strong>
         {preview?.description && <span>{preview.description}</span>}
       </button>

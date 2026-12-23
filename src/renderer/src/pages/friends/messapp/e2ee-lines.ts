@@ -35,6 +35,7 @@ export interface ChatLine {
   /** When it disappears, milliseconds since the Unix epoch. */
   expiresAt?: number;
   preview?: LinkPreview;
+  pinned?: boolean;
   /** Set only on messages sent from here that the server hasn't confirmed. */
   status?: "sending" | "failed";
 }
@@ -54,6 +55,7 @@ export interface StoredMessage {
   system?: SystemLine;
   expiresAt?: number;
   preview?: LinkPreview;
+  pinned?: boolean;
 }
 
 /** Attachment ids of the new format are `<message id>:<file index>`; Rust opens the file by both. */
@@ -84,6 +86,7 @@ export const toChatLine = (
   system: message.system,
   expiresAt: message.expiresAt,
   preview: message.preview,
+  pinned: message.pinned,
   edited: message.edited,
   reactions: Object.entries(message.reactions).flatMap(([emoji, users]) =>
     users.map((profile_id) => ({ profile_id, emoji }))
