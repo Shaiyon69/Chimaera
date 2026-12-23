@@ -11,6 +11,8 @@ const loader = createPriceLoader((ids) =>
   })
 );
 
+window.addEventListener("online", loader.retryFailed);
+
 let loadedRegion: string | null = null;
 
 function useRequestPrices(objectIds: string[]) {

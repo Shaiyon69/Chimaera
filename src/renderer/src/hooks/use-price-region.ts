@@ -12,10 +12,16 @@ export function usePriceRegion() {
   // Nothing chosen: Rust follows the Steam account's country.
   useEffect(() => {
     if (chosen) return;
-    window.electron
-      .getPriceRegion()
-      .then(setFallback)
-      .catch((error) => logger.error("Failed to load the price region", error));
+    const load = () =>
+      window.electron
+        .getPriceRegion()
+        .then(setFallback)
+        .catch((error) =>
+          logger.error("Failed to load the price region", error)
+        );
+    void load();
+    // A sync is what saves the account's country.
+    return window.electron.onSteamSyncFinished(() => void load());
   }, [chosen]);
 
   return chosen ?? fallback;

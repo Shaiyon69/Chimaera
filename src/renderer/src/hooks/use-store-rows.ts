@@ -37,30 +37,50 @@ const NO_ROWS: FeaturedCategories = {
   comingSoon: [],
 };
 
+const TRIES = 3;
+const RETRY_MS = 5000;
+// Home stays mounted, so nothing else would bring the rows back after a longer outage.
+const SLOW_RETRY_MS = 60_000;
+
 /** Steam's featured rows plus the user's wishlisted games on sale. */
 export function useStoreRows(): Record<StoreRowKey, GamePriceEntry[]> & {
   loading: boolean;
 } {
-  const [featured, setFeatured] = useState<FeaturedCategories | null>(null);
+  const [loaded, setLoaded] = useState<{
+    region: string;
+    rows: FeaturedCategories;
+  } | null>(null);
   const { wishlist } = useWishlist();
 
   const region = usePriceRegion();
+  // Rows from another region would show its currency.
+  const featured = loaded?.region === region ? loaded.rows : null;
 
   useEffect(() => {
     if (!region) return;
     let live = true;
-    window.electron
-      .getFeaturedCategories()
-      .then((rows) => {
-        if (live) setFeatured(rows);
-      })
-      .catch((error) => {
-        logger.error("Failed to load featured games", error);
-        // Ends the loading state; rows from an earlier region stay.
-        if (live) setFeatured((current) => current ?? NO_ROWS);
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (triesLeft: number) => {
+      window.electron
+        .getFeaturedCategories()
+        .then((rows) => {
+          if (live) setLoaded({ region, rows });
+        })
+        .catch((error) => {
+          logger.error("Failed to load featured games", error);
+          if (!live) return;
+          // Ends the loading state.
+          if (triesLeft === 1) setLoaded({ region, rows: NO_ROWS });
+          timer = setTimeout(
+            () => load(triesLeft - 1),
+            triesLeft > 1 ? RETRY_MS : SLOW_RETRY_MS
+          );
+        });
+    };
+    load(TRIES);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [region]);
 
