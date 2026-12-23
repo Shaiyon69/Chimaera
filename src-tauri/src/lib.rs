@@ -224,8 +224,13 @@ pub fn run() {
                 Ok(count) => eprintln!("[library] added {count} steam records for launcher games"),
                 Err(error) => eprintln!("[library] steam backfill failed: {error}"),
             }
-            if let Err(error) = bundled_games::seed(&store, &bundled_games::resource_dir(app.handle())) {
+            if let Err(error) = bundled_games::seed(&store) {
                 eprintln!("[bundled] seeding bundled games failed: {error}");
+            }
+            // Android 3.0.x wrote its packed game art here; it is fetched online now.
+            #[cfg(mobile)]
+            if let Ok(dir) = app.path().app_data_dir() {
+                let _ = std::fs::remove_dir_all(dir.join("bundled-art"));
             }
             // Linux: rewrite the autostart entry each start, so it follows a moved AppImage and
             // exists for users who turned the setting on before Linux support.

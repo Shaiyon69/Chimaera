@@ -15,7 +15,7 @@ use crate::data_location::DataDir;
 struct BundledGame {
     object_id: &'static str,
     title: &'static str,
-    /// Folder under resources/ holding its art.
+    /// Folder under resources/ in the repo holding its art, which is fetched from GitHub.
     art_dir: &'static str,
     screenshots: &'static [&'static str],
     about: &'static str,
@@ -149,32 +149,33 @@ fn find(object_id: &str) -> Option<&'static BundledGame> {
     [&BLOODBORNE, &HORIZON].into_iter().find(|g| g.object_id == object_id)
 }
 
-/// `local:` URL of a file in the game's bundled art folder, or null when it is missing.
-fn art(resources: &Path, game: &BundledGame, name: &str) -> Value {
-    let file = resources.join(game.art_dir).join(name);
-    if file.exists() { json!(format!("local:{}", file.to_string_lossy())) } else { Value::Null }
+/// Pinned to a commit, so moving or changing the files later cannot break a released app.
+const ART_URL: &str = "https://raw.githubusercontent.com/Shaiyon69/Chimaera/3d9ac2097a64f5944b28845c1f177505bd45dd91/resources";
+
+fn art(game: &BundledGame, name: &str) -> String {
+    format!("{ART_URL}/{}/{name}", game.art_dir)
 }
 
-fn assets(resources: &Path, game: &BundledGame) -> Value {
+fn assets(game: &BundledGame) -> Value {
     json!({
         "objectId": game.object_id,
         "shop": "custom",
         "title": game.title,
-        "iconUrl": art(resources, game, "icon.png"),
-        "libraryHeroImageUrl": art(resources, game, "hero.jpg"),
-        "libraryImageUrl": art(resources, game, "header.png"),
-        "logoImageUrl": art(resources, game, "logo.png"),
+        "iconUrl": art(game, "icon.png"),
+        "libraryHeroImageUrl": art(game, "hero.jpg"),
+        "libraryImageUrl": art(game, "header.png"),
+        "logoImageUrl": art(game, "logo.png"),
         "logoPosition": null,
-        "coverImageUrl": art(resources, game, "cover.png"),
+        "coverImageUrl": art(game, "cover.png"),
         "downloadSources": [],
     })
 }
 
-fn details(resources: &Path, game: &BundledGame) -> Value {
+fn details(game: &BundledGame) -> Value {
     let screenshots: Vec<Value> = game
         .screenshots
         .iter()
-        .filter_map(|name| art(resources, game, name).as_str().map(str::to_string))
+        .map(|name| art(game, name))
         .enumerate()
         .map(|(id, url)| json!({ "id": id, "path_thumbnail": url, "path_full": url }))
         .collect();
@@ -204,63 +205,29 @@ fn details(resources: &Path, game: &BundledGame) -> Value {
     })
 }
 
-pub fn resource_dir(app: &AppHandle) -> PathBuf {
-    #[cfg(mobile)]
-    return mobile_art_dir(app);
-    #[cfg(desktop)]
-    app.path().resource_dir().unwrap_or_default()
-}
-
-/// Android keeps resources inside the APK, where they are no files for the `local:` scheme. So the
-/// key art (not the screenshots, to keep the APK small) is built in and written to app data once.
-#[cfg(mobile)]
-fn mobile_art_dir(app: &AppHandle) -> PathBuf {
-    macro_rules! art {
-        ($dir:literal, $($name:literal),+) => {
-            [$(($dir, $name, &include_bytes!(concat!("../../resources/", $dir, "/", $name))[..])),+]
-        };
-    }
-    let root = app.path().app_data_dir().unwrap_or_default().join("bundled-art");
-    let files = art!("bloodborne", "cover.png", "header.png", "hero.jpg", "icon.png", "logo.png")
-        .into_iter()
-        .chain(art!("horizon", "cover.png", "header.png", "hero.jpg", "icon.png", "logo.png"));
-    for (dir, name, bytes) in files {
-        let file = root.join(dir).join(name);
-        if std::fs::metadata(&file).map(|m| m.len() == bytes.len() as u64).unwrap_or(false) {
-            continue;
-        }
-        let written = std::fs::create_dir_all(file.parent().unwrap()).and_then(|_| std::fs::write(&file, bytes));
-        if let Err(error) = written {
-            eprintln!("[bundled] writing {} failed: {error}", file.display());
-        }
-    }
-    root
-}
-
 /// `getGameShopDetails` for the custom shop: a bundled game's page, or null for the user's own games.
-pub fn shop_details(app: &AppHandle, object_id: &str) -> Value {
+pub fn shop_details(object_id: &str) -> Value {
     let Some(game) = find(object_id) else { return Value::Null };
-    let resources = resource_dir(app);
-    let mut page = details(&resources, game);
-    page["assets"] = assets(&resources, game);
+    let mut page = details(game);
+    page["assets"] = assets(game);
     page
 }
 
-/// On every start: stores each bundled game's art (its resource path moves with each AppImage
-/// mount), so the catalogue and library can show it. Never adds a game to the library: the
+/// On every start: stores each bundled game's art, so the catalogue and library can show it. Never adds a game to the library: the
 /// player adds it from the store like any other game.
-pub fn seed(store: &crate::store::Store, resources: &Path) -> Result<(), String> {
+pub fn seed(store: &crate::store::Store) -> Result<(), String> {
     for game in [&BLOODBORNE, &HORIZON] {
         let key = crate::games::game_key("custom", game.object_id);
-        let mut art = assets(resources, game);
+        let mut art = assets(game);
         art["updatedAt"] = json!(crate::library::now_ms());
         store.put("gameShopAssets", &key, &art)?;
-        // The library record copied the art paths once; a gone `local:` path is an old mount, so
-        // point it at this one. The player's own art still exists on disk and stays.
+        // Older versions packed the art, and the library record copied its `local:` paths. Point
+        // those at the online art. The player's own art still exists on disk and stays.
         crate::games::update(store, &key, |record| {
-            for field in ["iconUrl", "libraryHeroImageUrl", "logoImageUrl"] {
+            for (field, name) in [("iconUrl", "icon.png"), ("libraryHeroImageUrl", "hero.jpg"), ("logoImageUrl", "logo.png")] {
+                let packed = Path::new(game.art_dir).join(name);
                 let stale = match record.get(field).and_then(Value::as_str) {
-                    Some(url) => url.strip_prefix("local:").is_some_and(|path| !Path::new(path).exists()),
+                    Some(url) => url.strip_prefix("local:").is_some_and(|path| Path::new(path).ends_with(&packed) || !Path::new(path).exists()),
                     None => true,
                 };
                 if stale {
@@ -269,7 +236,6 @@ pub fn seed(store: &crate::store::Store, resources: &Path) -> Result<(), String>
             }
         })?;
         if game.object_id == BLOODBORNE.object_id {
-            // Rewritten each start: the icon path moves with each AppImage mount.
             let catalogue = json!({ "language": "en", "achievements": trophy_catalogue(&art["iconUrl"]), "updatedAt": crate::library::now_ms() });
             store.put(crate::achievements::CATALOGUE, &key, &catalogue)?;
         }
@@ -685,19 +651,19 @@ mod tests {
     }
 
     #[test]
-    fn pages_list_only_art_that_exists() {
-        let resources = std::env::temp_dir().join(format!("chimaera-bundled-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(resources.join("bloodborne")).unwrap();
-        std::fs::write(resources.join("bloodborne").join("screenshot-015.jpg"), b"").unwrap();
-        std::fs::write(resources.join("bloodborne").join("cover.png"), b"").unwrap();
-        let page = details(&resources, &BLOODBORNE);
-        assert_eq!(page["screenshots"].as_array().unwrap().len(), 1);
-        assert_eq!(page["screenshots"][0]["id"], 0);
-        assert_eq!(page["genres"][1], json!({ "id": "3", "name": "RPG" }));
-        let art = assets(&resources, &BLOODBORNE);
-        assert!(art["coverImageUrl"].as_str().unwrap().starts_with("local:"));
-        assert!(art["heroImageUrl"].is_null() && art["libraryHeroImageUrl"].is_null());
-        std::fs::remove_dir_all(&resources).unwrap();
+    fn pages_use_online_art_the_repo_has() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources");
+        for game in [&BLOODBORNE, &HORIZON] {
+            let (page, art) = (details(game), assets(game));
+            assert_eq!(page["screenshots"].as_array().unwrap().len(), game.screenshots.len());
+            let shots = page["screenshots"].as_array().unwrap().iter().map(|s| &s["path_full"]);
+            let keys = ["iconUrl", "libraryHeroImageUrl", "libraryImageUrl", "logoImageUrl", "coverImageUrl"];
+            for url in shots.chain(keys.iter().map(|k| &art[*k])) {
+                let file = url.as_str().unwrap().strip_prefix(ART_URL).unwrap().trim_start_matches('/');
+                assert!(repo.join(file).exists(), "{file}");
+            }
+        }
+        assert_eq!(details(&BLOODBORNE)["genres"][1], json!({ "id": "3", "name": "RPG" }));
     }
 
     #[test]
@@ -752,28 +718,30 @@ mod tests {
     #[test]
     fn seed_refreshes_art_without_adding_to_library() {
         let store = crate::store::Store::memory().unwrap();
-        let resources = std::env::temp_dir().join(format!("chimaera-bundled-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(resources.join("bloodborne")).unwrap();
-        std::fs::write(resources.join("bloodborne").join("cover.png"), b"").unwrap();
-        seed(&store, &resources).unwrap();
+        let root = std::env::temp_dir().join(format!("chimaera-bundled-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("bloodborne")).unwrap();
+        seed(&store).unwrap();
         // Not in the library until the player adds it.
         assert!(store.get("games", "custom:horizon").unwrap().is_null());
         crate::games::add_to_library(&store, "custom", "bloodborne", "Bloodborne", None).unwrap();
-        assert!(store.get("gameShopAssets", "custom:bloodborne").unwrap()["coverImageUrl"].as_str().unwrap().starts_with("local:"));
-        // An old AppImage mount's hero path is replaced; the player's own logo stays.
-        std::fs::write(resources.join("bloodborne").join("hero.jpg"), b"").unwrap();
-        let own_logo = resources.join("own-logo.png");
+        assert_eq!(store.get("gameShopAssets", "custom:bloodborne").unwrap()["coverImageUrl"], json!(art(&BLOODBORNE, "cover.png")));
+        // Packed art of an older version is replaced, gone or still on disk; the player's own logo stays.
+        let old_icon = root.join("bloodborne").join("icon.png");
+        let own_logo = root.join("own-logo.png");
+        std::fs::write(&old_icon, b"").unwrap();
         std::fs::write(&own_logo, b"").unwrap();
         crate::games::update(&store, "custom:bloodborne", |g| {
             g.insert("libraryHeroImageUrl".into(), json!("local:/tmp/.mount_gone/bloodborne/hero.jpg"));
+            g.insert("iconUrl".into(), json!(format!("local:{}", old_icon.to_string_lossy())));
             g.insert("logoImageUrl".into(), json!(format!("local:{}", own_logo.to_string_lossy())));
         })
         .unwrap();
-        seed(&store, &resources).unwrap();
+        seed(&store).unwrap();
         let record = store.get("games", "custom:bloodborne").unwrap();
-        assert_eq!(record["libraryHeroImageUrl"], json!(format!("local:{}", resources.join("bloodborne").join("hero.jpg").to_string_lossy())));
+        assert_eq!(record["libraryHeroImageUrl"], json!(art(&BLOODBORNE, "hero.jpg")));
+        assert_eq!(record["iconUrl"], json!(art(&BLOODBORNE, "icon.png")));
         assert_eq!(record["logoImageUrl"], json!(format!("local:{}", own_logo.to_string_lossy())));
-        std::fs::remove_dir_all(&resources).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

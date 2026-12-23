@@ -211,7 +211,7 @@ async fn launchbox_details(store: &Store, version: &str, object_id: &str, shop: 
 
 pub async fn get_game_shop_details(app: &AppHandle, object_id: &str, shop: &str, language: &str) -> Result<Value, String> {
     match shop {
-        "custom" => Ok(bundled_games::shop_details(app, object_id)),
+        "custom" => Ok(bundled_games::shop_details(object_id)),
         "launchbox" => {
             let version = app.package_info().version.to_string();
             launchbox_details(&app.state::<Store>(), &version, object_id, shop, language).await
