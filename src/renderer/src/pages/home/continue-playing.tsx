@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import cn from "classnames";
-import { Play } from "lucide-react";
+import { MonitorOff, Play } from "lucide-react";
 import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
 import { useGameCard } from "@renderer/hooks";
@@ -10,11 +10,46 @@ import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
 import { getDisplayedPlayTimeInMilliseconds } from "@shared";
+import { usePcAction, usePcRemote } from "../library/use-pc-action";
+
+/** The phone's button: the game starts, or Steam installs it, on the PC. */
+function PcPlayButton({ game }: Readonly<{ game: LibraryGame }>) {
+  const { t } = useTranslation("my_pc");
+  const remote = usePcRemote();
+  const action = usePcAction(game);
+
+  if (remote?.pcs.length === 0) {
+    return (
+      <button
+        type="button"
+        className="home__play"
+        onClick={remote.explainOffline}
+      >
+        <MonitorOff size={18} aria-hidden="true" />
+        {t("offline")}
+      </button>
+    );
+  }
+  if (!action) return null;
+
+  return (
+    <button
+      type="button"
+      className="home__play"
+      onClick={action.onClick}
+      disabled={action.disabled}
+    >
+      <action.Icon size={18} aria-hidden="true" />
+      {action.label}
+    </button>
+  );
+}
 
 export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
   const { t } = useTranslation("home");
   const { t: tDetails } = useTranslation("game_details");
   const navigate = useNavigate();
+  const remote = usePcRemote();
   const { formatPlayTime } = useGameCard(game, () => {});
   const {
     canPlay,
@@ -71,19 +106,23 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
         </button>
 
         <div className="home__continue-actions">
-          <button
-            type="button"
-            className="home__play"
-            onClick={handlePlayGame}
-            disabled={isGameRunning}
-          >
-            <Play size={18} aria-hidden="true" />
-            {isGameRunning
-              ? t("playing_now")
-              : canPlay
-                ? tDetails("play")
-                : tDetails("download")}
-          </button>
+          {remote ? (
+            <PcPlayButton game={game} />
+          ) : (
+            <button
+              type="button"
+              className="home__play"
+              onClick={handlePlayGame}
+              disabled={isGameRunning}
+            >
+              <Play size={18} aria-hidden="true" />
+              {isGameRunning
+                ? t("playing_now")
+                : canPlay
+                  ? tDetails("play")
+                  : tDetails("download")}
+            </button>
+          )}
 
           {playTime > 0 && (
             <span className="home__chip">
