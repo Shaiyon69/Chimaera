@@ -255,7 +255,11 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "restoreLibrary" => {
             let rows = args.get(1).and_then(Value::as_array).ok_or("restoreLibrary needs rows")?;
             let mirror = args.get(2).and_then(Value::as_bool).unwrap_or(false);
-            library_restore::restore(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), rows, mirror).map(|n| json!(n))
+            let changed = library_restore::restore(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default(), rows, mirror)?;
+            // Restored Steam games start on guessed picture addresses, which newer games do not have.
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { steam::repair_art(&app).await });
+            Ok(json!(changed))
         }
         // HydraApi.isLoggedIn() is always false in Chimaera, so Electron returns [] too.
         "getHiddenLibrary" => Ok(json!([])),

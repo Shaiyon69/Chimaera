@@ -70,6 +70,33 @@ export const saveMyChimaeraProfile = async (
 };
 
 /**
+ * Uploads a game's own cover so other devices and friends can see it. The name comes from
+ * the content, so the same picture is stored once.
+ */
+export const uploadGameArt = async (userId: string, file: File) => {
+  const type = file.type.toLowerCase();
+  if (!IMAGE_TYPES.includes(type)) throw new ProfileImageError("type");
+  if (file.size > MAX_PROFILE_IMAGE_BYTES) throw new ProfileImageError("size");
+
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+  );
+  const hash = Array.from(digest, (b) => b.toString(16).padStart(2, "0"));
+  const name = `${userId}-avatar-game-${hash.join("")}.${type.split("/")[1]}`;
+
+  const bucket = messapp.storage.from("avatars");
+  const { error } = await bucket.upload(name, file, {
+    contentType: type,
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (error && !/already exists/i.test(error.message)) {
+    throw new Error(error.message);
+  }
+  return bucket.getPublicUrl(name).data.publicUrl;
+};
+
+/**
  * Uploads to the public `avatars` bucket. Its policy needs every object name to
  * start with `<uid>-avatar-`, so banners carry a `banner-` infix after that prefix.
  */

@@ -6,6 +6,8 @@ export interface SyncableGame {
   objectId: string;
   title: string;
   iconUrl?: string | null;
+  coverImageUrl?: string | null;
+  customCoverImageUrl?: string | null;
   playTimeInMilliseconds?: number | null;
   steamPlayTimeInMilliseconds?: number | null;
   gogPlayTimeInMilliseconds?: number | null;
@@ -69,6 +71,17 @@ export const toRows = (games: SyncableGame[], userId: string): LibraryRow[] => {
     if (!rows.has(key)) rows.set(key, row);
   }
   return [...rows.values()];
+};
+
+/** The picture on this device to upload for a game that has no web address for one. */
+export const localArt = (game: SyncableGame) => {
+  if (game.isDeleted || game.isHiddenFromOthers) return null;
+  if (game.iconUrl?.startsWith("https://")) return null;
+  return (
+    [game.customCoverImageUrl, game.coverImageUrl, game.iconUrl].find((url) =>
+      url?.startsWith("local:")
+    ) ?? null
+  );
 };
 
 export const rowKey = (row: Pick<LibraryRow, "shop" | "object_id">) =>

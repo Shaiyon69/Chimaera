@@ -4,7 +4,17 @@ import { useAppSelector, useLibrary } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
-import { diff, isoDate, toRows, type LibraryRow } from "./library-sync-core";
+import {
+  diff,
+  isoDate,
+  localArt,
+  rowKey,
+  toRows,
+  type LibraryRow,
+  type SyncableGame,
+} from "./library-sync-core";
+import { uploadGameArt } from "./profile";
+import { toFile } from "./sync-profile";
 
 const TABLE = "chimaera_library";
 const COLUMNS =
@@ -63,6 +73,39 @@ const push = async (
       if (error) throw error;
     }
   }
+};
+
+/** Uploaded copies by local address, so a picture is read once per run of the app. */
+const uploadedArt = new Map<string, string>();
+
+/** Gives games whose picture is only on this PC a web address for it. */
+const withSharedArt = async (
+  userId: string,
+  games: SyncableGame[],
+  server: LibraryRow[]
+) => {
+  const saved = new Map(server.map((row) => [rowKey(row), row.icon_url]));
+  return Promise.all(
+    games.map(async (game) => {
+      const local = localArt(game);
+      if (!local) return game;
+      let iconUrl = uploadedArt.get(local);
+      try {
+        if (!iconUrl) {
+          iconUrl = await uploadGameArt(userId, await toFile(local));
+          uploadedArt.set(local, iconUrl);
+        }
+        return { ...game, iconUrl };
+      } catch (err) {
+        logger.error("Game picture upload failed", err);
+        // Keep the copy shared earlier.
+        const old = saved.get(
+          rowKey({ shop: game.shop, object_id: game.objectId })
+        );
+        return { ...game, iconUrl: old };
+      }
+    })
+  );
 };
 
 /** Local store first: a new PC has to get the saved games back before it may push its own list. */
@@ -125,7 +168,11 @@ export function useLibrarySync(userId: string | null) {
           }
         }
         // Read now, not from the render: a list from before the restore would delete saved rows.
-        const local = toRows(await window.electron.getLibrary(true), userId);
+        const library = await window.electron.getLibrary(true);
+        const local = toRows(
+          await withSharedArt(userId, library, server),
+          userId
+        );
         await push(userId, server, local);
         synced.current = { userId, rows: local };
       } catch (err) {

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { diff, toRows, type SyncableGame } from "./library-sync-core.js";
+import {
+  diff,
+  localArt,
+  toRows,
+  type SyncableGame,
+} from "./library-sync-core.js";
 
 const game = (over: Partial<SyncableGame> = {}): SyncableGame => ({
   shop: "steam",
@@ -111,5 +116,15 @@ describe("diff", () => {
       upsert: [changed, added],
       remove: [gone],
     });
+  });
+});
+
+describe("localArt", () => {
+  it("picks the cover of a game whose picture is only on this device", () => {
+    const own = { iconUrl: "local:/icon.png", coverImageUrl: "local:/c.png" };
+    assert.equal(localArt(game(own)), "local:/c.png");
+    assert.equal(localArt(game()), null);
+    assert.equal(localArt(game({ iconUrl: null })), null);
+    assert.equal(localArt(game({ ...own, isHiddenFromOthers: true })), null);
   });
 });

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use crate::games::{game_key, update};
-use crate::library::{get_library, iso_now};
+use crate::library::{get_library, iso_now, now_ms};
 use crate::steam::{later_iso, parse_iso_ms, put_art};
 use crate::store::Store;
 
@@ -103,8 +103,15 @@ pub fn restore(store: &Store, user: &str, rows: &[Value], mirror: bool) -> Resul
             fields.insert("unlockedAchievementCount".into(), json!(row["achievements_unlocked"].as_u64().unwrap_or(0)));
             fields.insert("achievementCount".into(), json!(row["achievements_total"].as_u64().unwrap_or(0)));
         }
+        let new_art = mirrored && shop != "steam" && put_saved_art(store, &key, shop, id, title, row)?;
+        if new_art {
+            fields.insert("iconUrl".into(), row["icon_url"].clone());
+            fields.insert("libraryHeroImageUrl".into(), row["icon_url"].clone());
+        }
         if next != game {
             store.put("games", &key, &next)?;
+        }
+        if new_art || next != game {
             changed += 1;
         }
     }
@@ -121,6 +128,26 @@ pub fn restore(store: &Store, user: &str, rows: &[Value], mirror: bool) -> Resul
     Ok(changed)
 }
 
+/// The server keeps one picture per game, so it fills every slot of a game no store has art for.
+/// Returns whether it was new.
+fn put_saved_art(store: &Store, key: &str, shop: &str, id: &str, title: &str, row: &Value) -> Result<bool, String> {
+    let url = &row["icon_url"];
+    if !url.is_string() || store.get("gameShopAssets", key)?["coverImageUrl"] == *url {
+        return Ok(false);
+    }
+    store.put("gameShopAssets", key, &json!({
+        "updatedAt": now_ms(),
+        "objectId": id,
+        "shop": shop,
+        "title": title,
+        "iconUrl": url,
+        "coverImageUrl": url,
+        "libraryImageUrl": url,
+        "libraryHeroImageUrl": url,
+    }))?;
+    Ok(true)
+}
+
 fn create(store: &Store, key: &str, shop: &str, id: &str, title: &str, row: &Value, mirror: bool) -> Result<(), String> {
     let playtime = ms(row.get("playtime_ms")).round() as u64;
     if shop == "steam" && store.get("gameShopAssets", key)?.is_null() {
@@ -128,6 +155,8 @@ fn create(store: &Store, key: &str, shop: &str, id: &str, title: &str, row: &Val
         let mut assets = Map::from_iter([("updatedAt".into(), json!(0)), ("shop".into(), json!(shop)), ("objectId".into(), json!(id)), ("title".into(), json!(title))]);
         put_art(&mut assets, id, None);
         store.put("gameShopAssets", key, &Value::Object(assets))?;
+    } else if shop != "steam" {
+        put_saved_art(store, key, shop, id, title, row)?;
     }
     let assets = store.get("gameShopAssets", key)?;
     let mut game = json!({
@@ -214,6 +243,17 @@ mod tests {
         let game = store.get("games", "custom:g").unwrap();
         assert_eq!((game["iconUrl"].as_str(), game["playTimeInMilliseconds"].as_u64()), (Some("https://art"), Some(500)));
         assert!(game["restored"].is_null());
+    }
+
+    #[test]
+    fn a_phone_shows_a_custom_games_picture_once_the_pc_shares_it() {
+        let store = Store::memory().unwrap();
+        let mut saved = json!({ "shop": "custom", "object_id": "g", "title": "G", "icon_url": null, "playtime_ms": 5 });
+        restore(&store, "me", &[saved.clone()], true).unwrap();
+        saved["icon_url"] = json!("https://art");
+        assert_eq!(restore(&store, "me", &[saved.clone()], true).unwrap(), 1);
+        assert_eq!(get_library(&store, true).unwrap()[0]["coverImageUrl"], "https://art");
+        assert_eq!(restore(&store, "me", &[saved], true).unwrap(), 0);
     }
 
     #[test]

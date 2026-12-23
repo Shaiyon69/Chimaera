@@ -23,7 +23,7 @@ const readSynced = (userId: string): SyncedImages => {
   }
 };
 
-const toFile = async (localUrl: string) => {
+export const toFile = async (localUrl: string) => {
   const blob = await (await fetch(localUrl)).blob();
   return new File([blob], `image.${blob.type.split("/")[1] ?? "webp"}`, {
     type: blob.type,

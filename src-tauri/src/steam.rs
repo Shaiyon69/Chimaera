@@ -1182,7 +1182,7 @@ fn guessed_art_ids(store: &Store) -> Result<Vec<String>, String> {
 }
 
 /// Replaces fixed-path art with store art without waiting for a full sync.
-async fn repair_art(app: &AppHandle) {
+pub(crate) async fn repair_art(app: &AppHandle) {
     let store = app.state::<Store>();
     let ids = match guessed_art_ids(&store) {
         Ok(ids) if !ids.is_empty() => ids,
