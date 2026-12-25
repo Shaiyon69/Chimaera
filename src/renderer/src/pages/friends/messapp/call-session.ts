@@ -418,7 +418,7 @@ const end = (call: Session, notice?: CallNotice) => {
   call.state.media.forEach(({ key, track }) => {
     if (key.startsWith("me/")) track.stop();
   });
-  if (phase === "on") call.topic.send({ type: "bye", from: me.id });
+  call.topic.send({ type: "bye", from: me.id });
   call.topic.announce(null);
   call.topic.close();
   emit();

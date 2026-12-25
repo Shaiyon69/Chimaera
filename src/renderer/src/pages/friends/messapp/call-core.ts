@@ -50,7 +50,7 @@ export interface CallRing {
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const isId = (value: unknown): value is string =>
+export const isId = (value: unknown): value is string =>
   typeof value === "string" && UUID.test(value);
 
 export const dmCallTopic = (roomId: string) => `room:${roomId}`;
@@ -61,6 +61,8 @@ const parsePeer = (entry: unknown): CallPeer | null => {
   const row = entry as Record<string, unknown> | null;
   // `call` also leaves out MESSAPP's own voice clients, which speak another protocol.
   if (row?.call !== 1 || !isId(row.id) || !isId(row.profileId)) return null;
+  // Signed by one device, so it can only speak of itself.
+  if (row.id !== row.from) return null;
   const shared = (row.tracks ?? {}) as Record<string, unknown>;
   const tracks: CallPeer["tracks"] = {};
   for (const kind of TRACK_KINDS) {
@@ -77,11 +79,24 @@ const parsePeer = (entry: unknown): CallPeer | null => {
   };
 };
 
-/** Everyone in a call, in a steady order. */
-export const parsePeers = (state: Record<string, unknown[]>): CallPeer[] =>
+/** The signed presence entries of a call's topic. */
+export const presenceEntries = (state: Record<string, unknown[]>) =>
   Object.values(state)
-    .flatMap((entries) => parsePeer(entries.at(-1)) ?? [])
-    .sort((a, b) => a.id.localeCompare(b.id));
+    .map((entries) => entries.at(-1) as Record<string, unknown> | undefined)
+    .filter((entry) => entry?.call === 1);
+
+/** Everyone in a call, in a steady order, from entries whose signature was checked. */
+export const parsePeers = (entries: unknown[]): CallPeer[] => {
+  const peers = new Map<string, CallPeer>();
+  for (const entry of entries) {
+    const peer = parsePeer(entry);
+    // Someone can send another's old entry again; the newest is the real one.
+    if (peer && peer.rev >= (peers.get(peer.id)?.rev ?? 0)) {
+      peers.set(peer.id, peer);
+    }
+  }
+  return [...peers.values()].sort((a, b) => a.id.localeCompare(b.id));
+};
 
 export const toPresence = (me: CallPeer) => ({ call: 1, ...me });
 

@@ -9,6 +9,7 @@ import {
   parsePeers,
   parseRing,
   parseSignal,
+  presenceEntries,
   presenceWait,
   stillRings,
   toPresence,
@@ -18,6 +19,9 @@ import {
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** As it is once its signature was checked. */
+const signed = (one: CallPeer) => ({ ...toPresence(one), from: one.id });
 
 const peer = (n: number, over: Partial<CallPeer> = {}): CallPeer => ({
   id: id(n),
@@ -69,7 +73,7 @@ describe("call links", () => {
 describe("call presence", () => {
   it("keeps newer news over a slow presence, and only for who is there", () => {
     const news = parsePeerNews({
-      ...toPresence(peer(1, { muted: true, rev: 2 })),
+      ...signed(peer(1, { muted: true, rev: 2 })),
       type: "peer",
     });
     assert.ok(news);
@@ -95,15 +99,25 @@ describe("call presence", () => {
   it("reads back what it writes and drops anything else", () => {
     const one = peer(1, { gtk: true, muted: true });
     assert.deepEqual(
-      parsePeers({
-        a: [toPresence(peer(1)), toPresence(one)],
-        // MESSAPP's own voice client on the same topic.
-        [`${id(3)}:${id(4)}`]: [{ profile_id: id(3) }],
-        b: [{ call: 1, id: id(5), profileId: "x" }],
-        c: [],
-      }),
+      parsePeers(
+        presenceEntries({
+          a: [signed(peer(1)), signed(one)],
+          // MESSAPP's own voice client on the same topic.
+          [`${id(3)}:${id(4)}`]: [{ profile_id: id(3) }],
+          b: [{ call: 1, id: id(5), profileId: "x" }],
+          c: [],
+        })
+      ),
       [one]
     );
+  });
+
+  it("takes nobody's word about another, nor an old entry sent again", () => {
+    const now = peer(1, { rev: 4 });
+    assert.deepEqual(parsePeers([signed(now), signed(peer(1, { rev: 2 }))]), [
+      now,
+    ]);
+    assert.deepEqual(parsePeers([{ ...signed(peer(2)), from: id(1) }]), []);
   });
 });
 
