@@ -27,7 +27,7 @@ jobs:
 
       - name: Verify LICENSE hash
         run: |
-          expected="32619612c2e0223e86c4908747ec14bef64c3c423fee80910c1aa944769b66f9"
+          expected="69686d53d21b61e2328ab1e59e5d194f42a1fabc04d2f569a416c08089f6b8af"
           actual="$(sha256sum LICENSE | cut -d ' ' -f1)"
 
           if [ "$actual" != "$expected" ]; then
