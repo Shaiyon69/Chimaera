@@ -12,7 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::launch::LauncherStatuses;
 use crate::store::{assert_renderer_access, Store};
 use crate::watcher::Sessions;
-use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, library_restore, memcard_saves, messapp_keys, misc, notifications, optiscaler, prices, processed_image, profile, proton, remote, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_catalogue, steam_news, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
+use crate::{achievement_popup, achievements, artwork, big_picture, chat, bundled_games, classics_import, classics_launch, common_redist, debrid, decky, download_sources, downloads, dxvk, epic, emulation_backups, emulator_install, emulators, extraction, file_saves, file_system, game_installer, games, genres, gog, google_drive, graphics_scan, hydra_api, hydra_backup, installer, launch, launcher_import, library, library_restore, memcard_saves, messapp_keys, misc, notifications, optiscaler, prices, processed_image, profile, proton, remote, retro_achievements, retroarch, rpcs3_root, save_backups, scan, screenshots, shop_details, shortcuts, steam, steam_catalogue, steam_news, steam_shortcuts, themes, torrenting, trackers, transfer, updater};
 use crate::data_location::DataDir;
 
 /// Changes on every launch; the renderer clears session-scoped localStorage when it does.
@@ -140,7 +140,11 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "chatHistory" => chat::history_page(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).and_then(Value::as_i64), arg_str(args, 3).unwrap_or_default()).await,
         "chatPreview" => chat::preview(app, &app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
         "showChatNotification" => {
-            notifications::chat_toast(app, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2)).await;
+            notifications::chat_toast(app, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2), args.get(3).and_then(Value::as_bool).unwrap_or(false)).await;
+            Ok(Value::Null)
+        }
+        "announceChatRooms" => {
+            app.emit("on-chat-rooms-changed", [args.first().cloned().unwrap_or_else(|| json!([]))]).map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
         "chatSearch" => chat::search(&app.path().chimaera_data_dir().map_err(|e| e.to_string())?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default()).await,
@@ -591,6 +595,9 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
                 let _ = main.show();
                 let _ = main.unminimize();
                 main.set_focus().map_err(|e| e.to_string())?;
+                if let Some(path) = arg_str(args, 0) {
+                    main.emit("on-navigate", path).map_err(|e| e.to_string())?;
+                }
             }
             Ok(Value::Null)
         }
@@ -746,6 +753,14 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             if let Some(interface) = patch.get("torrentNetworkInterface") {
                 downloads::apply_network_interface(interface.as_str()).await;
             }
+            #[cfg(windows)]
+            if patch.get("screenshotHotkey").is_some() || patch.get("overlayHotkey").is_some() {
+                crate::hotkey::apply(app);
+            }
+            #[cfg(desktop)]
+            if patch.get("overlayHud").is_some() {
+                crate::hud::refresh(app);
+            }
             // shortcut: Wine prefix pinning reacts to these preferences in Electron; it moves here with Linux support.
             app.emit("on-user-preferences-updated", [&updated]).map_err(|e| e.to_string())?;
             Ok(Value::Null)
@@ -769,6 +784,52 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "markAllLocalNotificationsRead" => notifications::mark_all_read(&app.state::<Store>()).map(|_| Value::Null),
         "deleteLocalNotification" => notifications::delete(&app.state::<Store>(), arg_str(args, 0).unwrap_or_default()).map(|_| Value::Null),
         "clearAllLocalNotifications" => notifications::clear_all(&app.state::<Store>()).map(|_| Value::Null),
+        "getLocalScreenshots" => screenshots::list_all(app).map(Value::from),
+        "getLocalScreenshotsForGame" => screenshots::list_for_game(app, shop(args), object_id(args)).map(Value::from),
+        "deleteLocalScreenshotForGame" => screenshots::delete_for_game(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).map(|_| Value::Null),
+        "getScreenshotCommand" => screenshots::niri_action(screenshots::ARG).map(Value::String),
+        #[cfg(desktop)]
+        "getOverlayCommand" => screenshots::niri_action(crate::overlay::ARG).map(Value::String),
+        #[cfg(desktop)]
+        "overlayReady" => crate::overlay::show(app).map(|_| Value::Null),
+        #[cfg(desktop)]
+        "closeOverlay" => {
+            crate::overlay::close(app);
+            Ok(Value::Null)
+        }
+        #[cfg(desktop)]
+        "overlayBrowser" => {
+            let command = serde_json::from_value(args.first().cloned().unwrap_or_default()).map_err(|e| e.to_string())?;
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::overlay_browser::run(&app, command)).await.map_err(|e| e.to_string())?.map(|_| Value::Null)
+        }
+        #[cfg(desktop)]
+        "publishCall" => {
+            crate::hud::set_call(app, args.first().cloned().unwrap_or_default());
+            Ok(Value::Null)
+        }
+        #[cfg(desktop)]
+        "getHud" => Ok(crate::hud::view(app)),
+        #[cfg(desktop)]
+        "hudReady" => crate::hud::show(app, arg_str(args, 0).unwrap_or_default()).map(|_| Value::Null),
+        #[cfg(desktop)]
+        "pinScreen" => {
+            let pin = serde_json::from_value(args.first().cloned().unwrap_or_default()).map_err(|e| e.to_string())?;
+            crate::hud::set_pin(app, pin);
+            Ok(Value::Null)
+        }
+        #[cfg(desktop)]
+        "sendScreenSignal" => {
+            // It names this computer's addresses, so it goes to the one window it is for.
+            app.emit_to(arg_str(args, 0).unwrap_or_default(), "on-screen-signal", [args.get(1).unwrap_or(&Value::Null)]).map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        #[cfg(desktop)]
+        "sendCallCommand" => {
+            // The call lives in the main window's page.
+            app.emit_to("main", "on-call-command", [args.first().unwrap_or(&Value::Null)]).map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
         "getScreenshotsPath" => screenshots::dir(app).map(|dir| json!(dir)),
         // Souvenirs stay on disk (no Hydra sign-in), so nothing is ever waiting to sync.
         "getAchievementSouvenirSyncStatus" => Ok(screenshots::idle_status()),
@@ -982,6 +1043,10 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             memcard_saves::forget_card(&app.state::<Store>(), platform, arg_str(args, 0).unwrap_or_default()).map(|_| Value::Null)
         }
         "listLocalEmulationSaves" => Ok(file_saves::list(app, arg_str(args, 0).unwrap_or_default()).await),
+        "listEmulationBackups" | "createEmulationBackup" | "renameEmulationBackup" | "deleteEmulationBackup" | "restoreEmulationBackup" => {
+            let (app, channel, args) = (app.clone(), channel.to_string(), args.to_vec());
+            tauri::async_runtime::spawn_blocking(move || emulation_backups::run(&app, &channel, &args)).await.map_err(|e| e.to_string())?
+        }
         "inspectMemcard" => {
             let (platform, card) = (arg_str(args, 0).unwrap_or_default().to_string(), arg_str(args, 1).unwrap_or_default().to_string());
             tauri::async_runtime::spawn_blocking(move || json!(memcard_saves::inspect(&platform, &card))).await.map_err(|e| e.to_string())

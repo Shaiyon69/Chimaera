@@ -11,6 +11,8 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
   BellIcon,
+  BookmarkFillIcon,
+  BookmarkIcon,
   PlusIcon,
   SyncIcon,
   XIcon,
@@ -24,6 +26,7 @@ import {
   useAppSelector,
   useSearchHistory,
   useSearchSuggestions,
+  useUserDetails,
 } from "@renderer/hooks";
 
 import { openCommandPalette } from "../command-palette/command-palette";
@@ -38,6 +41,7 @@ import type { GameShop } from "@types";
 import type { SuggestionShop } from "@renderer/hooks/use-search-suggestions";
 import { debounce } from "lodash-es";
 import { scrollToStoreBrowse } from "@renderer/pages/home/store-browse";
+import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { SidebarProfile } from "@renderer/components/sidebar/sidebar-profile";
 import { useNotificationCount } from "@renderer/components/nav-dock/use-notification-count";
 
@@ -49,6 +53,8 @@ const pathTitle: Record<string, string> = {
   "/friends": "friends",
   "/mods": "mods",
   "/stats": "stats",
+  "/screenshots": "screenshots",
+  "/wishlist": "wishlist",
 };
 
 export function Header() {
@@ -77,6 +83,11 @@ export function Header() {
   const isOnLibraryPage = location.pathname.startsWith("/library");
   // The Mods page filters its game strip with the library query.
   const isOnModsPage = location.pathname.startsWith("/mods");
+  const isOnWishlistPage = location.pathname === "/wishlist";
+  const { userDetails } = useUserDetails();
+  const messappUserId = useMessappUserId();
+  const isOnOwnProfile =
+    !!userDetails && location.pathname === `/profile/${userDetails.id}`;
   const searchesLibrary = isOnLibraryPage || isOnModsPage;
 
   const isLibraryScanSupported =
@@ -399,6 +410,9 @@ export function Header() {
           </button>
         )}
 
+        {/* A page can put its own search here (Friends does); the games search then hides. */}
+        <div id="header-search-slot" className="header__search-slot" />
+
         <div
           ref={searchContainerRef}
           className={cn("header__search", {
@@ -478,7 +492,30 @@ export function Header() {
 
         <span className="header__spacer" />
 
-        {location.pathname === "/" && <CurrencySelect />}
+        {/* Phones pick it in Settings, General. */}
+        {location.pathname === "/" && !isMobile && <CurrencySelect />}
+
+        {(location.pathname === "/" || isOnWishlistPage) && (
+          <button
+            type="button"
+            className={cn(
+              "header__action-button header__action-button--outlined",
+              { "header__action-button--active": isOnWishlistPage }
+            )}
+            onClick={() => {
+              if (!isOnWishlistPage) navigate("/wishlist");
+            }}
+            aria-label={t("wishlist")}
+            aria-current={isOnWishlistPage ? "page" : undefined}
+            title={t("wishlist")}
+          >
+            {isOnWishlistPage ? (
+              <BookmarkFillIcon size={18} />
+            ) : (
+              <BookmarkIcon size={18} />
+            )}
+          </button>
+        )}
 
         <button
           type="button"
@@ -502,20 +539,24 @@ export function Header() {
           )}
         </button>
 
-        <button
-          type="button"
-          className={cn(
-            "header__action-button header__action-button--outlined",
-            {
-              "header__action-button--active":
-                location.pathname.startsWith("/settings"),
-            }
-          )}
-          onClick={() => navigate("/settings")}
-          aria-label={tSidebar("settings")}
-        >
-          <GearIcon size={18} />
-        </button>
+        {/* Your own profile card carries the settings button itself; on phones that is
+            its only place, except signed out, when there is no profile to open. */}
+        {!isOnOwnProfile && !(isMobile && messappUserId) && (
+          <button
+            type="button"
+            className={cn(
+              "header__action-button header__action-button--outlined",
+              {
+                "header__action-button--active":
+                  location.pathname.startsWith("/settings"),
+              }
+            )}
+            onClick={() => navigate("/settings")}
+            aria-label={tSidebar("settings")}
+          >
+            <GearIcon size={18} />
+          </button>
+        )}
 
         <SidebarProfile />
       </header>

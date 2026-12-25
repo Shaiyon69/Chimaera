@@ -1,0 +1,137 @@
+// Shared by the overlay and the HUD, which draws straight over the game: names and cards bring
+// their own dark ground.
+.call-people {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  &__person {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  &__picture {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--fill);
+
+    .friends__letter {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      font-family: "Outfit", sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+    }
+  }
+
+  &__name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 14px;
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    svg {
+      flex-shrink: 0;
+    }
+  }
+
+  // A thick ring and brighter name, so it reads without its color.
+  &__person--speaking &__picture {
+    outline: 3px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  &__person--speaking &__name {
+    color: var(--text);
+    font-weight: 600;
+  }
+}
+
+// Round like on the Friends page, whose stylesheet is not loaded here.
+.overlay,
+.hud {
+  .profile-avatar,
+  .profile-avatar__image {
+    border-radius: 50%;
+  }
+}
+
+.hud-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// Empty, it would still take a gap beside the panels.
+.hud-notes:empty {
+  display: none;
+}
+
+.hud-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: linear-gradient(var(--glass-1) 0 0) var(--bg);
+  box-shadow: var(--rim);
+  color: var(--text);
+
+  .friends__letter {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-family: "Outfit", sans-serif;
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .profile-avatar {
+    flex-shrink: 0;
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 14px;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > :not(strong) {
+      color: var(--muted);
+      font-size: 13px;
+    }
+  }
+}

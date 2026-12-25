@@ -1,0 +1,730 @@
+// The game shows through, so the page only dims it; panels stay solid to be readable.
+.overlay {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100vw;
+  height: 100vh;
+  // Everything reaches for the screen's own edges.
+  padding: 20px;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: rgb(var(--shade) / 0.7);
+  color: var(--text);
+
+  // Equal sides keep the game's name in the exact middle.
+  &__header {
+    display: grid;
+    flex-shrink: 0;
+    grid-template-columns: 1fr minmax(0, auto) 1fr;
+    align-items: start;
+    gap: 24px;
+  }
+
+  &__status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  &__time {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__logo {
+    grid-column: 2;
+    max-width: 296px;
+    height: 120px;
+    object-fit: contain;
+  }
+
+  &__game {
+    grid-column: 2;
+    margin: 0;
+    overflow: hidden;
+    font-family: "Outfit", sans-serif;
+    font-size: 32px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__back {
+    display: flex;
+    grid-column: 3;
+    align-items: center;
+    justify-self: end;
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: end;
+    cursor: pointer;
+
+    &:hover .overlay__icon-button {
+      background: var(--fill-hover);
+    }
+  }
+
+  &__muted {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  // Over the header and under the dock, which has to stay in reach.
+  &__windows {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    pointer-events: none;
+  }
+
+  &__alerts {
+    display: flex;
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    flex-direction: column;
+    gap: 12px;
+    width: 340px;
+  }
+
+  &__panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    box-sizing: border-box;
+    border-radius: 16px;
+    // Over --bg, because one theme's surfaces are see-through.
+    background: linear-gradient(var(--glass-1) 0 0) var(--bg);
+    box-shadow: var(--rim), var(--lift);
+  }
+
+  // Its place and size come from the user; the inside scrolls.
+  &__window {
+    position: absolute;
+    min-width: 280px;
+    min-height: 200px;
+    overflow: hidden;
+    pointer-events: auto;
+    resize: both;
+
+    &[hidden] {
+      display: none;
+    }
+
+    > .overlay__title,
+    > .overlay__chat-header {
+      min-height: 32px;
+      padding-right: 40px;
+      cursor: move;
+      user-select: none;
+    }
+
+    > .overlay__title {
+      line-height: 32px;
+    }
+
+    > .overlay__messages,
+    > .overlay__sections {
+      flex: 1;
+    }
+  }
+
+  // Beside two buttons.
+  &__window > &__title--short {
+    padding-right: 80px;
+  }
+
+  &__stage {
+    flex: 1;
+    min-height: 0;
+    border-radius: 12px;
+    background: var(--fill);
+    overflow: hidden;
+  }
+
+  &__window-buttons {
+    display: flex;
+    position: absolute;
+    gap: 8px;
+    top: 16px;
+    right: 16px;
+  }
+
+  &__window &__icon-button {
+    width: 32px;
+    height: 32px;
+  }
+
+  &__sections {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    overflow-y: auto;
+
+    .overlay__list {
+      margin: 0;
+      overflow: visible;
+    }
+
+    .overlay__list > .call-people {
+      padding: 4px;
+    }
+
+    .overlay__chat {
+      padding-inline: 4px;
+    }
+  }
+
+  &__subtitle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 14px;
+
+    h3 {
+      margin: 0;
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 600;
+    }
+  }
+
+  &__title {
+    flex-shrink: 0;
+    overflow: hidden;
+    font-size: 18px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__icon-button {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--text);
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--fill-hover);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+
+  // Muted or deafened: inverted, beside the crossed-out icon.
+  &__icon-button--on,
+  &__icon-button--on:hover:not(:disabled) {
+    background: var(--text);
+    color: var(--bg);
+  }
+
+  &__call {
+    margin-left: auto;
+  }
+
+  &__icon-button--leave {
+    color: var(--danger);
+  }
+
+  &__dock {
+    display: flex;
+    flex-shrink: 0;
+    position: relative;
+    align-self: center;
+    gap: 12px;
+    padding: 6px;
+    border-radius: 28px;
+    background: linear-gradient(var(--glass-1) 0 0) var(--bg);
+    box-shadow: var(--rim), var(--lift);
+  }
+
+  &__dock-group {
+    display: flex;
+    gap: 6px;
+
+    & + & {
+      padding-left: 12px;
+      border-left: 1px solid var(--fill-hover);
+    }
+  }
+
+  // Open is a filled button, closed a bare icon: light against dark, so no color is needed.
+  &__dock-panel {
+    &:not(:hover) {
+      background: transparent;
+    }
+
+    &[aria-pressed="true"],
+    &[aria-pressed="true"]:not(:disabled) {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
+
+  &__controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  &__choice {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+
+    &--wide {
+      flex: none;
+    }
+
+    &--answer,
+    &--answer:hover {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
+
+  &__exit {
+    margin-top: 8px;
+    padding: 0 16px;
+
+    // Asking to be sure: inverted, beside the changed words.
+    &--asking,
+    &--asking:hover {
+      background: var(--text);
+      color: var(--bg);
+    }
+  }
+
+  &__facts {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    font-size: 14px;
+
+    div {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    dt {
+      color: var(--muted);
+    }
+
+    dd {
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__unlocks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+
+    img {
+      display: block;
+      border-radius: 8px;
+      object-fit: cover;
+    }
+  }
+
+  &__news-title {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  &__notes {
+    flex: 1;
+    padding: 12px;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 12px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.5;
+    resize: none;
+  }
+
+  &__screenshots {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    align-content: start;
+    gap: 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+
+    button {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: var(--fill);
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+    }
+  }
+
+  &__screenshot {
+    flex: 1;
+    min-height: 0;
+    object-fit: contain;
+  }
+
+  // The empty space around the buttons is where the window is grabbed.
+  &__browser-bar {
+    display: flex;
+    gap: 8px;
+    padding-right: 40px;
+    cursor: move;
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 32px;
+      margin-right: 32px;
+      padding: 0 14px;
+      box-sizing: border-box;
+      border: 0;
+      border-radius: 16px;
+      background: var(--fill);
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+    }
+  }
+
+  // The page is laid over this, so its corners stay square with it.
+  &__browser-page {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-height: 0;
+    background: var(--fill);
+  }
+
+  &__faces {
+    display: flex;
+    flex-shrink: 0;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  &__trophy {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+
+    img {
+      flex-shrink: 0;
+      border-radius: 8px;
+      object-fit: cover;
+    }
+
+    &--locked img {
+      filter: grayscale(1);
+      opacity: 0.6;
+    }
+  }
+
+  &__trophy-about,
+  &__trophy-state,
+  &__reveal {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  &__trophy-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__reveal {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  &__achievements {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  &__achievement-header,
+  &__achievements-gap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  &__achievement-header {
+    justify-content: space-between;
+  }
+
+  &__achievement-progress {
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--fill);
+  }
+
+  &__achievement-bar {
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  &__list,
+  &__messages ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__list {
+    min-height: 0;
+    margin: 0 -8px;
+    overflow-y: auto;
+
+    // In line with the rows that have their own padding; the speaking ring needs room too.
+    > .call-people {
+      padding: 4px 8px;
+    }
+  }
+
+  &__chat {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text);
+    text-align: start;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--fill);
+    }
+
+    > svg {
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+
+    // The channel I am in.
+    &[aria-current] {
+      background: var(--fill);
+      cursor: default;
+
+      > svg {
+        color: var(--accent);
+      }
+    }
+  }
+
+  // The Friends page styles this too, but its stylesheet is not loaded here.
+  .friends__letter {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    font-family: "Outfit", sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .friends__letter--small {
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+  }
+
+  .profile-avatar {
+    flex-shrink: 0;
+  }
+
+  &__chat-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__name,
+  &__preview {
+    overflow: hidden;
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__preview {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  &__chat-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  // Reversed, so the newest message stays in view without scripts.
+  &__messages {
+    display: flex;
+    flex-direction: column-reverse;
+    min-height: 0;
+    overflow-y: auto;
+
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+  }
+
+  &__line {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+
+    &--mine {
+      align-items: flex-end;
+    }
+  }
+
+  &__sender,
+  &__system {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  &__system {
+    text-align: center;
+  }
+
+  &__bubble {
+    max-width: 85%;
+    padding: 8px 12px;
+    box-sizing: border-box;
+    border-radius: 16px;
+    background: var(--fill);
+    font-size: 14px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  &__line--mine &__bubble {
+    background: var(--accent-container);
+  }
+
+  &__file {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__error {
+    color: var(--danger);
+    font-size: 14px;
+  }
+
+  &__reply {
+    display: flex;
+    gap: 8px;
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 40px;
+      padding: 0 16px;
+      box-sizing: border-box;
+      border: 0;
+      border-radius: 20px;
+      background: var(--fill);
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+    }
+  }
+
+  &__send {
+    background: var(--accent);
+    color: var(--on-accent);
+
+    &:hover:not(:disabled) {
+      background: var(--accent);
+    }
+  }
+}

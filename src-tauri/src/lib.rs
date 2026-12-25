@@ -6,9 +6,17 @@ mod achievement_files;
 mod achievement_popup;
 mod achievements;
 #[cfg(desktop)]
+mod hud;
+#[cfg(desktop)]
 mod keep_awake;
 #[cfg(target_os = "linux")]
 mod layer_shell;
+#[cfg(desktop)]
+mod overlay;
+#[cfg(desktop)]
+mod overlay_browser;
+#[cfg(desktop)]
+mod pinned_screen;
 mod artwork;
 mod big_picture;
 mod data_location;
@@ -23,6 +31,7 @@ mod download_sources;
 mod downloads;
 mod dxvk;
 mod electron_import;
+mod emulation_backups;
 mod emulator_install;
 mod emulators;
 mod extraction;
@@ -37,6 +46,8 @@ mod google_drive;
 mod graphics_scan;
 mod hosters;
 mod http_download;
+#[cfg(windows)]
+mod hotkey;
 mod hydra_api;
 mod hydra_backup;
 mod i18n;
@@ -116,6 +127,18 @@ fn node_platform() -> &'static str {
     }
 }
 
+/// WebKitGTK ships with calls switched off.
+#[cfg(target_os = "linux")]
+pub(crate) fn allow_calls(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(settings) = webview.inner().settings() {
+            settings.set_enable_media_stream(true);
+            settings.set_enable_webrtc(true);
+        }
+    })
+}
+
 /// What the preload reads from `process` at load time. Only these variables,
 /// never the whole environment: the webview loads remote content.
 pub(crate) fn process_script() -> String {
@@ -129,9 +152,24 @@ pub(crate) fn process_script() -> String {
     )
 }
 
+/// The overlay's browser shows any site: none may read the user's pictures through our schemes.
+#[cfg(desktop)]
+fn is_outside(webview: &str) -> bool {
+    webview == overlay_browser::LABEL
+}
+#[cfg(mobile)]
+fn is_outside(_: &str) -> bool {
+    false
+}
+
 #[tauri::command]
 async fn ipc(app: tauri::AppHandle, window: tauri::WebviewWindow, channel: String, args: Vec<Value>) -> Result<Value, String> {
-    ipc::dispatch(&app, &window, &channel, &args).await
+    let answer = ipc::dispatch(&app, &window, &channel, &args).await;
+    // The renderer's log is lost on Android; this reaches logcat. The arguments hold the token and text, so never those.
+    if let (true, Err(e)) = (channel.starts_with("chat"), &answer) {
+        eprintln!("[Chat] {channel} failed: {e}");
+    }
+    answer
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -153,12 +191,18 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![ipc])
-        .register_asynchronous_uri_scheme_protocol("local", |_ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("local", |ctx, request, responder| {
+            if is_outside(ctx.webview_label()) {
+                return responder.respond(image_cache::status(tauri::http::StatusCode::FORBIDDEN));
+            }
             let path = request.uri().path().to_string();
             // Off the webview thread: a large hero image would stall the UI.
             std::thread::spawn(move || responder.respond(local_files::handle(&path)));
         })
         .register_asynchronous_uri_scheme_protocol("companion", |ctx, request, responder| {
+            if is_outside(ctx.webview_label()) {
+                return responder.respond(image_cache::status(tauri::http::StatusCode::FORBIDDEN));
+            }
             let root = ctx.app_handle().path().resource_dir().map(|dir| dir.join("companions"));
             if let Some(target) = companion::proxy_target(request.uri().path(), request.uri().query()) {
                 // Pictures shipped with the companion skip the network entirely.
@@ -190,6 +234,9 @@ pub fn run() {
             });
         })
         .register_asynchronous_uri_scheme_protocol("cached-image", |ctx, request, responder| {
+            if is_outside(ctx.webview_label()) {
+                return responder.respond(image_cache::status(tauri::http::StatusCode::FORBIDDEN));
+            }
             let dir = ctx.app_handle().path().chimaera_data_dir().map(|dir| image_cache::cache_dir(&dir));
             let uri = request.uri().clone();
             tauri::async_runtime::spawn(async move {
@@ -201,6 +248,11 @@ pub fn run() {
             });
         })
         .setup(|app| {
+            // The screenshot or overlay key with no app running: there is no game to use it on, so do not open.
+            #[cfg(desktop)]
+            if std::env::args().any(|arg| arg == screenshots::ARG || arg == overlay::ARG) {
+                std::process::exit(0);
+            }
             let data_dir = app.path().chimaera_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             // The app's own private folder, never a user-chosen data location.
@@ -247,9 +299,14 @@ pub fn run() {
             app.manage(ipc::AppSession(uuid::Uuid::new_v4().to_string()));
             app.manage(launch::LauncherStatuses::default());
             app.manage(watcher::Sessions::default());
-            watcher::spawn(app.handle().clone());
+            // No game runs on a phone, so there is nothing to watch for.
+            if cfg!(desktop) {
+                watcher::spawn(app.handle().clone());
+            }
             app.manage(achievements::AchievementWatcher::default());
             app.manage(achievement_popup::Popup::default());
+            #[cfg(desktop)]
+            app.manage(hud::Hud::default());
             achievements::spawn(app.handle().clone());
             app.manage(downloads::Downloads::default());
             downloads::spawn(app.handle().clone());
@@ -276,7 +333,7 @@ pub fn run() {
             let start_in_tray = start_hidden && tray::is_shown(app.handle());
             #[cfg(mobile)]
             let start_in_tray = false;
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("tauri.html".into()))
+            let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("tauri.html".into()))
                 .title("Chimaera")
                 .visible(!launch_big_picture && !start_in_tray)
                 .inner_size(1200.0, 860.0)
@@ -287,17 +344,27 @@ pub fn run() {
                 // Tauri's file-drop handler swallows HTML5 drag events on Windows (Mods list reordering).
                 .disable_drag_drop_handler()
                 // Voice messages. Android still asks the user; WebKitGTK would refuse without this.
+                // Calls add the camera and the screen, which the user still picks in the system's own window.
                 .on_permission_request(|_, kind| match kind {
-                    tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+                    tauri::webview::PermissionKind::Microphone
+                    | tauri::webview::PermissionKind::Camera
+                    | tauri::webview::PermissionKind::DisplayCapture => tauri::webview::PermissionResponse::Allow,
                     _ => tauri::webview::PermissionResponse::Default,
                 })
-                .build()?
-                .on_window_event({
+                .build()?;
+            #[cfg(target_os = "linux")]
+            allow_calls(&main)?;
+            main.on_window_event({
                     let app = app.handle().clone();
                     // Minimize, restore and hide all land here as Resized/Focused.
                     move |event| {
                         if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
                             webview_memory::refresh(&app);
+                        }
+                        // The call went with its page, and must not stay on the screen.
+                        #[cfg(desktop)]
+                        if matches!(event, tauri::WindowEvent::Destroyed) {
+                            hud::set_call(&app, serde_json::Value::Null);
                         }
                         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                             #[cfg(desktop)]
@@ -313,6 +380,10 @@ pub fn run() {
                 });
             if launch_big_picture {
                 big_picture::open(app.handle())?;
+            }
+            #[cfg(windows)]
+            if let Err(error) = app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build()) {
+                eprintln!("[hotkey] unavailable: {error}");
             }
             // No tray to bring it back from: keep it on the taskbar.
             if start_hidden && !start_in_tray {

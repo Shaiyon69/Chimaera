@@ -300,6 +300,8 @@ export function NavDock() {
                 )
           )
         )}
+      {/* On phones a page can stack its own icons above the dock (Friends does). */}
+      {isMobile && <div id="nav-dock-slot" className="nav-dock__slot" />}
       {!isMobile && (
         <Tooltip id={tooltipId} place="right" hidden={isDragging} />
       )}

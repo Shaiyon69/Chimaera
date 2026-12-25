@@ -1,0 +1,17 @@
+.hud {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  width: 100vw;
+  height: 100vh;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+
+  .call-people__name {
+    padding: 3px 10px;
+    border-radius: 8px;
+    background: rgb(var(--shade) / 0.7);
+  }
+}

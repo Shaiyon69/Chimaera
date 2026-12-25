@@ -79,6 +79,7 @@ import type {
   RetroArchInstallOption,
   RetroArchInstallProgress,
   RetroArchInstallResult,
+  EmulationBackup,
   EmulationSavePlatform,
   MemcardFormatState,
   ArtworkAssetType,
@@ -91,6 +92,8 @@ import type {
   AchievementSouvenirSyncDetails,
   AchievementSouvenirSyncRetryResult,
   AchievementSouvenirSyncStatus,
+  LibraryScreenshot,
+  LocalScreenshot,
   CloudSaveSyncProgressPayload,
   SyncGameCloudSaveResult,
   CloudSaveModalSyncResult,
@@ -106,6 +109,14 @@ import type {
   EpicSyncFinishedPayload,
   ExtractionFailure,
 } from "@types";
+import type {
+  CallCommand,
+  CallView,
+  HudView,
+  ScreenPin,
+  ScreenWindow,
+} from "./pages/friends/messapp/call-view-core";
+import type { LinkSignal } from "./pages/friends/messapp/call-link";
 
 // The chat channels' shapes, global like the rest of window.electron.
 declare global {
@@ -132,7 +143,13 @@ declare global {
         expires_at?: number;
         preview?: ChatLinkPreview;
       }
-    | { type: "edit"; target: string; text: string }
+    | {
+        type: "edit";
+        target: string;
+        text: string;
+        /** Takes the message away for everyone instead. */
+        unsend?: true;
+      }
     | {
         type: "reaction";
         target: string;
@@ -208,6 +225,20 @@ declare global {
     size: number;
     spoiler: boolean;
   }
+
+  /** How far the browser's page is from each side of the overlay, in CSS pixels. */
+  interface OverlayInset {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  }
+
+  type OverlayBrowserCommand =
+    | { type: "open"; url: string }
+    | { type: "place"; inset: OverlayInset }
+    /** `blur` gives the keyboard back to the overlay. `hide` lasts until the next `place`. */
+    | { type: "hide" | "back" | "forward" | "reload" | "blur" | "close" };
 
   interface ChatPeer {
     /** Has the new format set up. */
@@ -639,7 +670,9 @@ declare global {
     showChatNotification: (
       title: string,
       body: string,
-      picture?: string
+      picture?: string,
+      /** A ringing call, which the in-game HUD already shows. */
+      isCall?: boolean
     ) => Promise<void>;
     chatSearch: (
       accessToken: string,
@@ -652,6 +685,8 @@ declare global {
       roomId: string,
       which: "pinned" | "files"
     ) => Promise<ChatMessage[]>;
+    /** Tells every window that these rooms have new messages in this PC's store. */
+    announceChatRooms: (rooms: string[]) => Promise<void>;
     /** Rooms a sync outside the open chat (the chats list) brought messages into. */
     onChatRoomsChanged: (cb: (rooms: string[]) => void) => () => void;
     chatPeerReady: (accessToken: string, peerId: string) => Promise<ChatPeer>;
@@ -1351,6 +1386,28 @@ declare global {
     listLocalEmulationSaves: (
       platform: EmulationSavePlatform
     ) => Promise<Ps2MemoryCardSaveRecord[]>;
+    listEmulationBackups: (
+      platform: EmulationSavePlatform
+    ) => Promise<EmulationBackup[]>;
+    createEmulationBackup: (
+      platform: EmulationSavePlatform,
+      source: string,
+      title: string
+    ) => Promise<EmulationBackup>;
+    renameEmulationBackup: (
+      platform: EmulationSavePlatform,
+      file: string,
+      label: string
+    ) => Promise<void>;
+    deleteEmulationBackup: (
+      platform: EmulationSavePlatform,
+      file: string
+    ) => Promise<void>;
+    /** Resolves with the restored path. */
+    restoreEmulationBackup: (
+      platform: EmulationSavePlatform,
+      file: string
+    ) => Promise<string>;
     inspectMemcard: (
       platform: EmulationSavePlatform,
       cardFilePath: string
@@ -1547,6 +1604,44 @@ declare global {
     isStaging: () => Promise<boolean>;
     ping: () => string;
     getDefaultDownloadsPath: () => Promise<string>;
+    getLocalScreenshots: () => Promise<LibraryScreenshot[]>;
+    getLocalScreenshotsForGame: (
+      shop: GameShop,
+      objectId: string
+    ) => Promise<LocalScreenshot[]>;
+    deleteLocalScreenshotForGame: (
+      shop: GameShop,
+      objectId: string,
+      path: string
+    ) => Promise<void>;
+    getScreenshotCommand: () => Promise<string>;
+    /** The niri config action that opens the in-game overlay. */
+    getOverlayCommand: () => Promise<string>;
+    /** Shows the overlay's window; its page calls this once it can be closed. */
+    overlayReady: () => Promise<void>;
+    closeOverlay: () => Promise<void>;
+    /** The overlay's web browser, see src-tauri/src/overlay_browser.rs. */
+    overlayBrowser: (command: OverlayBrowserCommand) => Promise<void>;
+    onOverlayBrowser: (
+      cb: (page: { url: string; loading: boolean }) => void
+    ) => () => void;
+    /** Tells the overlay's windows about the call in this one. */
+    publishCall: (view: CallView | null) => Promise<void>;
+    getHud: () => Promise<HudView>;
+    /** Shows a window that lies over the game. */
+    hudReady: (label: "hud" | "pinned-screen") => Promise<void>;
+    /** Keeps a friend's screen over the game after the overlay closes; null stops that. */
+    pinScreen: (pin: ScreenPin | null) => Promise<void>;
+    /** From the main window, for the connection that carries a friend's screen to another one. */
+    sendScreenSignal: (
+      label: ScreenWindow,
+      signal: LinkSignal
+    ) => Promise<void>;
+    onScreenSignal: (cb: (signal: LinkSignal) => void) => () => void;
+    onHudChanged: (cb: (view: HudView) => void) => () => void;
+    /** A call button of the overlay, for the main window. */
+    sendCallCommand: (command: CallCommand) => Promise<void>;
+    onCallCommand: (cb: (command: CallCommand) => void) => () => void;
     getScreenshotsPath: () => Promise<string>;
     getAchievementSouvenirSyncStatus: () => Promise<AchievementSouvenirSyncStatus>;
     getAchievementSouvenirSyncDetails: () => Promise<AchievementSouvenirSyncDetails>;
@@ -1870,7 +1965,8 @@ declare global {
     /* Game Launcher Window */
     showGameLauncherWindow: () => Promise<void>;
     closeGameLauncherWindow: () => Promise<void>;
-    openMainWindow: () => Promise<void>;
+    /** `path` is the page to go to there. */
+    openMainWindow: (path?: string) => Promise<void>;
     isMainWindowOpen: () => Promise<boolean>;
 
     /* Main Window Controls */

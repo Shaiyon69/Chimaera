@@ -62,9 +62,10 @@ lnk = "0.6"
 winreg = "0.56"
 encoding_rs = "0.8"
 xcap = { version = "0.9", features = ["wgc"] }
+tauri-plugin-global-shortcut = "2"
 # Same versions wry uses; for the WebView2 memory target level (webview_memory.rs).
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_System_Power"] }
+windows = { version = "0.62", features = ["Win32_System_Power", "Win32_UI_Shell"] }
 # Same version tauri-plugin-notification uses; for the sender's picture on a chat toast.
 tauri-winrt-notification = "0.8"
 
@@ -146,7 +147,8 @@ tauri-plugin-fs = "2.7"
 jni = "0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2.0"
+# v2_38: the switch for WebRTC (calls).
+webkit2gtk = { version = "2.0", features = ["v2_38"] }
 gtk = "0.18"
 # Opens gtk-layer-shell at run time, so hosts without it still start the app.
 libloading = "0.8"

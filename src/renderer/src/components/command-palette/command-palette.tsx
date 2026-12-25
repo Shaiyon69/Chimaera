@@ -10,8 +10,10 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   BellIcon,
+  BookmarkIcon,
   GearIcon,
   GraphIcon,
+  ImageIcon,
   PlayIcon,
   SearchIcon,
 } from "@primer/octicons-react";
@@ -93,6 +95,8 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
     "sidebar",
     "settings",
     "stats",
+    "screenshots",
+    "store_prices",
   ]);
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
@@ -166,7 +170,21 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
           .map(({ path, nameKey, render }) =>
             page(path, t(nameKey, { ns: "sidebar" }), render())
           ),
+        page(
+          "/wishlist",
+          t("wishlist", { ns: "store_prices" }),
+          <BookmarkIcon />
+        ),
         page("/stats", t("title", { ns: "stats" }), <GraphIcon />),
+        ...(isMobile
+          ? []
+          : [
+              page(
+                "/screenshots",
+                t("title", { ns: "screenshots" }),
+                <ImageIcon />
+              ),
+            ]),
         page(
           "/notifications",
           t("notifications", { ns: "sidebar" }),

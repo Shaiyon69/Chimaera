@@ -271,7 +271,7 @@ html.is-mobile {
     box-shadow: inset 0 0 0 1px var(--line);
   }
 
-  .header:has(.header__search--focused) {
+  .header:has(.header__search--focused, .header__search-slot input:focus) {
     box-shadow: inset 0 0 0 1px #7fa7e0;
   }
 
@@ -283,9 +283,8 @@ html.is-mobile {
     grid-auto-flow: dense;
   }
 
-  // The list only grows on the phone, so cards off screen skip layout and paint.
+  // Phone sizes for the off-screen cards that catalogue.scss skips.
   .catalogue .game-item {
-    content-visibility: auto;
     contain-intrinsic-height: auto 145px;
   }
 

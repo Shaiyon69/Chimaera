@@ -45,6 +45,8 @@ const Achievements = lazy(pageLoaders.achievements);
 const ThemeEditor = lazy(() => import("./pages/theme-editor/theme-editor"));
 const Notifications = lazy(pageLoaders.notifications);
 const Stats = lazy(pageLoaders.stats);
+const Screenshots = lazy(pageLoaders.screenshots);
+const Wishlist = lazy(pageLoaders.wishlist);
 const AchievementNotification = lazy(() =>
   import("./pages/achievements/notification/achievement-notification").then(
     (m) => ({ default: m.AchievementNotification })
@@ -52,6 +54,9 @@ const AchievementNotification = lazy(() =>
 );
 import { AchievementNotificationOverlay } from "./components/achievements/notification/achievement-notification-overlay";
 const GameLauncher = lazy(() => import("./pages/game-launcher/game-launcher"));
+const Overlay = lazy(() => import("./pages/overlay/overlay"));
+const Hud = lazy(() => import("./pages/overlay/hud"));
+const PinnedScreen = lazy(() => import("./pages/overlay/pinned-screen"));
 const RetroAchievementsConnectionWindow = lazy(
   () =>
     import(
@@ -119,6 +124,19 @@ await i18n
       escapeValue: false,
     },
   });
+
+// i18next has Intl parse a code like "en-US" several times for every string it looks up.
+const { languageUtils } = i18n.services;
+const formatCode = languageUtils.formatLanguageCode.bind(languageUtils);
+const formattedCodes = new Map<string, string>();
+languageUtils.formatLanguageCode = (code: string) => {
+  let formatted = formattedCodes.get(code);
+  if (formatted === undefined) {
+    formatted = formatCode(code) as string;
+    formattedCodes.set(code, formatted);
+  }
+  return formatted;
+};
 
 const userPreferences = (await levelDBService.get(
   "userPreferences",
@@ -196,6 +214,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                         element={<Notifications />}
                       />
                       <Route path="/stats" element={<Stats />} />
+                      <Route path="/screenshots" element={<Screenshots />} />
+                      <Route path="/wishlist" element={<Wishlist />} />
                     </Route>
 
                     <Route path="/theme-editor" element={<ThemeEditor />} />
@@ -204,6 +224,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                       element={<AchievementNotification />}
                     />
                     <Route path="/game-launcher" element={<GameLauncher />} />
+                    <Route path="/overlay" element={<Overlay />} />
+                    <Route path="/hud" element={<Hud />} />
+                    <Route path="/pinned-screen" element={<PinnedScreen />} />
                     <Route
                       path="/retroachievements-connection"
                       element={<RetroAchievementsConnectionWindow />}

@@ -38,6 +38,7 @@ import type {
   Ps2MemcardScanProgress,
   Ps2MemoryCardSaveRecord,
   Ps2ExportResult,
+  EmulationBackup,
   EmulationSavePlatform,
   MemcardFormatState,
   ArtworkAssetType,
@@ -553,6 +554,32 @@ contextBridge.exposeInMainWorld("electron", {
     platform: EmulationSavePlatform
   ): Promise<Ps2MemoryCardSaveRecord[]> =>
     ipcRenderer.invoke("listLocalEmulationSaves", platform),
+  listEmulationBackups: (
+    platform: EmulationSavePlatform
+  ): Promise<EmulationBackup[]> =>
+    ipcRenderer.invoke("listEmulationBackups", platform),
+  createEmulationBackup: (
+    platform: EmulationSavePlatform,
+    source: string,
+    title: string
+  ): Promise<EmulationBackup> =>
+    ipcRenderer.invoke("createEmulationBackup", platform, source, title),
+  renameEmulationBackup: (
+    platform: EmulationSavePlatform,
+    file: string,
+    label: string
+  ): Promise<void> =>
+    ipcRenderer.invoke("renameEmulationBackup", platform, file, label),
+  deleteEmulationBackup: (
+    platform: EmulationSavePlatform,
+    file: string
+  ): Promise<void> =>
+    ipcRenderer.invoke("deleteEmulationBackup", platform, file),
+  restoreEmulationBackup: (
+    platform: EmulationSavePlatform,
+    file: string
+  ): Promise<string> =>
+    ipcRenderer.invoke("restoreEmulationBackup", platform, file),
   inspectMemcard: (
     platform: EmulationSavePlatform,
     cardFilePath: string
@@ -928,8 +955,12 @@ contextBridge.exposeInMainWorld("electron", {
   chatPreview: (accessToken: string, roomId: string, messageId: string) =>
     ipcRenderer.invoke("chatPreview", accessToken, roomId, messageId),
   /** `picture` is the https address of the sender's picture. */
-  showChatNotification: (title: string, body: string, picture?: string) =>
-    ipcRenderer.invoke("showChatNotification", title, body, picture),
+  showChatNotification: (
+    title: string,
+    body: string,
+    picture?: string,
+    isCall?: boolean
+  ) => ipcRenderer.invoke("showChatNotification", title, body, picture, isCall),
   chatSearch: (accessToken: string, query: string, roomId?: string) =>
     ipcRenderer.invoke("chatSearch", accessToken, query, roomId),
   chatCollection: (
@@ -937,6 +968,8 @@ contextBridge.exposeInMainWorld("electron", {
     roomId: string,
     which: "pinned" | "files"
   ) => ipcRenderer.invoke("chatCollection", accessToken, roomId, which),
+  announceChatRooms: (rooms: string[]) =>
+    ipcRenderer.invoke("announceChatRooms", rooms),
   onChatRoomsChanged: (cb: (rooms: string[]) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, rooms: string[]) =>
       cb(rooms);
@@ -1439,6 +1472,56 @@ contextBridge.exposeInMainWorld("electron", {
   getVersion: () => ipcRenderer.invoke("getVersion"),
   getNoctaliaTheme: () => ipcRenderer.invoke("getNoctaliaTheme"),
   getDefaultDownloadsPath: () => ipcRenderer.invoke("getDefaultDownloadsPath"),
+  getLocalScreenshots: () => ipcRenderer.invoke("getLocalScreenshots"),
+  getLocalScreenshotsForGame: (shop: GameShop, objectId: string) =>
+    ipcRenderer.invoke("getLocalScreenshotsForGame", shop, objectId),
+  deleteLocalScreenshotForGame: (
+    shop: GameShop,
+    objectId: string,
+    path: string
+  ) => ipcRenderer.invoke("deleteLocalScreenshotForGame", shop, objectId, path),
+  getScreenshotCommand: () => ipcRenderer.invoke("getScreenshotCommand"),
+  getOverlayCommand: () => ipcRenderer.invoke("getOverlayCommand"),
+  overlayReady: () => ipcRenderer.invoke("overlayReady"),
+  closeOverlay: () => ipcRenderer.invoke("closeOverlay"),
+  overlayBrowser: (command: unknown) =>
+    ipcRenderer.invoke("overlayBrowser", command),
+  onOverlayBrowser: (cb: (page: { url: string; loading: boolean }) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      page: { url: string; loading: boolean }
+    ) => cb(page);
+    ipcRenderer.on("on-overlay-browser", listener);
+    return () => {
+      ipcRenderer.removeListener("on-overlay-browser", listener);
+    };
+  },
+  publishCall: (view: unknown) => ipcRenderer.invoke("publishCall", view),
+  getHud: () => ipcRenderer.invoke("getHud"),
+  hudReady: (label: string) => ipcRenderer.invoke("hudReady", label),
+  pinScreen: (pin: unknown) => ipcRenderer.invoke("pinScreen", pin),
+  sendScreenSignal: (label: string, signal: unknown) =>
+    ipcRenderer.invoke("sendScreenSignal", label, signal),
+  onScreenSignal: (cb: (signal: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, signal: unknown) =>
+      cb(signal);
+    ipcRenderer.on("on-screen-signal", listener);
+    return () => ipcRenderer.removeListener("on-screen-signal", listener);
+  },
+  onHudChanged: (cb: (view: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, view: unknown) =>
+      cb(view);
+    ipcRenderer.on("on-hud-changed", listener);
+    return () => ipcRenderer.removeListener("on-hud-changed", listener);
+  },
+  sendCallCommand: (command: unknown) =>
+    ipcRenderer.invoke("sendCallCommand", command),
+  onCallCommand: (cb: (command: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, command: unknown) =>
+      cb(command);
+    ipcRenderer.on("on-call-command", listener);
+    return () => ipcRenderer.removeListener("on-call-command", listener);
+  },
   getScreenshotsPath: () => ipcRenderer.invoke("getScreenshotsPath"),
   getAchievementSouvenirSyncStatus: () =>
     ipcRenderer.invoke("getAchievementSouvenirSyncStatus"),
@@ -2048,7 +2131,7 @@ contextBridge.exposeInMainWorld("electron", {
   /* Game Launcher Window */
   showGameLauncherWindow: () => ipcRenderer.invoke("showGameLauncherWindow"),
   closeGameLauncherWindow: () => ipcRenderer.invoke("closeGameLauncherWindow"),
-  openMainWindow: () => ipcRenderer.invoke("openMainWindow"),
+  openMainWindow: (path?: string) => ipcRenderer.invoke("openMainWindow", path),
   isMainWindowOpen: () => ipcRenderer.invoke("isMainWindowOpen"),
 
   /* LevelDB Generic CRUD */

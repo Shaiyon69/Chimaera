@@ -81,6 +81,7 @@ import {
   removeCustomCss,
 } from "./helpers";
 import { levelDBService } from "./services/leveldb.service";
+import { CallWindow } from "./pages/friends/call-window";
 import { useMessappUserId } from "./pages/friends/messapp/use-messapp";
 import { useChatSetup } from "./pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "./pages/friends/messapp/presence";
@@ -761,6 +762,8 @@ export function App() {
 
       <ClassicsScanModal />
       <RetroArchScanModal />
+
+      <CallWindow userId={messappUserId} />
 
       <PcRemoteProvider userId={messappUserId}>
         <main>
