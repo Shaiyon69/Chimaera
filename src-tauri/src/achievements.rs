@@ -236,7 +236,7 @@ pub async fn merge(app: &AppHandle, shop: &str, object_id: &str, found: &[Unlock
     if popup && achievement_popup::enabled(&preferences) {
         let infos = achievement_popup::notification_infos(&fresh, previously_unlocked, &catalogue);
         let game = store.get("games", &key)?;
-        achievement_popup::show_toast(app, game["title"].as_str().unwrap_or_default(), &infos);
+        achievement_popup::show_toast(app, &game, &infos);
         if achievement_popup::custom_enabled(&preferences) {
             achievement_popup::show_achievements(app, &achievement_popup::position(&preferences), infos);
         }
@@ -430,6 +430,11 @@ pub fn spawn(app: AppHandle) {
         // Network work; kept off the watcher's loop so file scans start right away.
         let backfill_app = app.clone();
         tauri::async_runtime::spawn(async move { backfill_catalogues(&backfill_app).await });
+        // No game or emulator writes achievement files on a phone. Looking for them cost a folder
+        // lookup on Android's main thread per game every 2 s, in the background too.
+        if cfg!(mobile) {
+            return;
+        }
         let mut first = true;
         // Steam stores unlock times in whole seconds.
         let started = now_ms() as i64 / 1000 * 1000;

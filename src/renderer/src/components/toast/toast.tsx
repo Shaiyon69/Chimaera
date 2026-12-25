@@ -7,6 +7,8 @@ import {
 } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 
+import { isMobile } from "@renderer/helpers";
+
 import "./toast.scss";
 import cn from "classnames";
 
@@ -14,7 +16,7 @@ export interface ToastProps {
   visible: boolean;
   title: string;
   message?: string;
-  /** "hint" is a small text-only pill that goes away by itself. */
+  /** "hint" is a small text-only pill that goes away by itself. On phones all types are pills. */
   type: "success" | "error" | "warning" | "hint";
   duration?: number;
   onClose: () => void;
@@ -55,13 +57,27 @@ export function Toast({
 
   if (!visible) return null;
 
-  if (type === "hint") {
+  const icon = (
+    <>
+      {type === "success" && (
+        <CheckCircleFillIcon className="toast__icon--success" />
+      )}
+      {type === "error" && <XCircleFillIcon className="toast__icon--error" />}
+      {type === "warning" && <AlertIcon className="toast__icon--warning" />}
+    </>
+  );
+
+  if (type === "hint" || isMobile) {
     return (
       <div
         className={cn("toast toast--hint", { "toast--closing": isClosing })}
         role="status"
       >
-        {title}
+        {icon}
+        <div>
+          {title}
+          {message && <p className="toast__hint-message">{message}</p>}
+        </div>
       </div>
     );
   }
@@ -82,17 +98,7 @@ export function Toast({
               gap: `8px`,
             }}
           >
-            {type === "success" && (
-              <CheckCircleFillIcon className="toast__icon--success" />
-            )}
-
-            {type === "error" && (
-              <XCircleFillIcon className="toast__icon--error" />
-            )}
-
-            {type === "warning" && (
-              <AlertIcon className="toast__icon--warning" />
-            )}
+            {icon}
 
             <span style={{ fontWeight: "bold", flex: 1 }}>{title}</span>
 

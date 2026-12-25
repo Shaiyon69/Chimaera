@@ -122,7 +122,7 @@ fn create_window(app: &AppHandle) -> Result<(), String> {
 
 fn destroy_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.destroy();
+        crate::webview_memory::destroy(&window);
     }
 }
 
@@ -291,8 +291,8 @@ pub fn custom_enabled(preferences: &Value) -> bool {
 }
 
 /// publishNewAchievementNotification: one OS toast for this batch of unlocks.
-// shortcut: no icon or progress bar on the toast (the plugin builder takes neither from a URL).
-pub fn show_toast(app: &AppHandle, game_title: &str, infos: &[Value]) {
+// shortcut: no progress bar on the toast (the plugin builder takes none).
+pub fn show_toast(app: &AppHandle, game: &Value, infos: &[Value]) {
     let store = app.state::<crate::store::Store>();
     let names: Vec<&str> = infos.iter().filter_map(|i| i["title"].as_str()).collect();
     let (title, body) = match names.as_slice() {
@@ -300,11 +300,11 @@ pub fn show_toast(app: &AppHandle, game_title: &str, infos: &[Value]) {
         [one] => (crate::i18n::t(&store, "achievement", "achievement_unlocked", &[]), one.to_string()),
         many => {
             let count = many.len().to_string();
-            let title = crate::i18n::t(&store, "achievement", "achievements_unlocked_for_game", &[("gameTitle", game_title), ("achievementCount", &count)]);
+            let title = crate::i18n::t(&store, "achievement", "achievements_unlocked_for_game", &[("gameTitle", game["title"].as_str().unwrap_or_default()), ("achievementCount", &count)]);
             (title, many.join(", "))
         }
     };
-    crate::notifications::toast(app, &title, &body);
+    crate::notifications::game_toast(app, &title, &body, crate::notifications::game_art(&store, game).as_deref());
 }
 
 pub fn position(preferences: &Value) -> String {

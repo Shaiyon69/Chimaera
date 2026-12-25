@@ -76,12 +76,37 @@ pub fn toast(app: &AppHandle, title: &str, body: &str) {
 }
 
 /// A chat message's toast, with the sender's picture in place of the app's icon.
-pub async fn chat_toast(app: &AppHandle, title: &str, body: &str, picture: Option<&str>) {
+pub async fn chat_toast(app: &AppHandle, title: &str, body: &str, picture: Option<&str>, is_call: bool) {
+    #[cfg(desktop)]
+    if crate::hud::note(app, title, body, picture, is_call) {
+        return;
+    }
+    #[cfg(mobile)]
+    let _ = is_call;
+    picture_toast(app, title, body, picture, true).await;
+}
+
+/// A toast about a game, with its art in place of the app's icon.
+pub fn game_toast(app: &AppHandle, title: &str, body: &str, picture: Option<&str>) {
+    let (app, title, body, picture) = (app.clone(), title.to_string(), body.to_string(), picture.map(str::to_string));
+    tauri::async_runtime::spawn(async move { picture_toast(&app, &title, &body, picture.as_deref(), false).await });
+}
+
+/// The picture that stands for a game: the user's own cover, then the store's, then the icon.
+pub fn game_art(store: &Store, game: &Value) -> Option<String> {
+    let key = crate::games::game_key(game["shop"].as_str()?, game["objectId"].as_str()?);
+    let assets = crate::library::composed_assets_for(store, &key).unwrap_or_default();
+    let choices = [&game["customCoverImageUrl"], &assets["libraryImageUrl"], &assets["coverImageUrl"], &game["coverImageUrl"], &game["customIconUrl"], &assets["iconUrl"], &game["iconUrl"]];
+    let art = choices.into_iter().find_map(|url| url.as_str().filter(|url| !url.is_empty()));
+    art.map(str::to_string)
+}
+
+async fn picture_toast(app: &AppHandle, title: &str, body: &str, picture: Option<&str>, circle: bool) {
     // Android takes only the app's own drawables; its chat pictures go through the push plugin.
     let picture = picture.filter(|_| cfg!(not(target_os = "android")));
     let icon = match (picture, app.path().chimaera_data_dir()) {
         // A slow picture must not hold the message back.
-        (Some(url), Ok(dir)) => tokio::time::timeout(Duration::from_secs(4), image_cache::round_icon(&image_cache::cache_dir(&dir), url)).await.ok().flatten(),
+        (Some(url), Ok(dir)) => tokio::time::timeout(Duration::from_secs(4), image_cache::toast_icon(&image_cache::cache_dir(&dir), url, circle)).await.ok().flatten(),
         _ => None,
     };
     let Some(icon) = icon else { return toast(app, title, body) };
@@ -91,12 +116,12 @@ pub async fn chat_toast(app: &AppHandle, title: &str, body: &str, picture: Optio
         use tauri_winrt_notification::{IconCrop, Toast};
         // Windows only knows the installed app's ID.
         let id = if tauri::is_dev() { Toast::POWERSHELL_APP_ID } else { &app.config().identifier };
-        Toast::new(id).title(title).text1(body).icon(&icon, IconCrop::Circular, "").show()
+        Toast::new(id).title(title).text1(body).icon(&icon, if circle { IconCrop::Circular } else { IconCrop::Square }, "").show()
     };
     #[cfg(not(windows))]
     let shown = app.notification().builder().title(title).body(body).icon(icon.to_string_lossy()).show();
     if let Err(error) = shown {
-        eprintln!("[notifications] chat toast failed: {error}");
+        eprintln!("[notifications] picture toast failed: {error}");
     }
 }
 
@@ -121,11 +146,12 @@ pub fn download_complete(app: &AppHandle, game: &Value) {
     let title = crate::i18n::t(&store, "notifications", "download_complete", &[]);
     let name = game["title"].as_str().unwrap_or_default();
     let body = crate::i18n::t(&store, "notifications", "game_ready_to_install", &[("title", name)]);
+    let art = game_art(&store, game);
     if preference(&store, "downloadNotificationsEnabled") {
-        toast(app, &title, &body);
+        game_toast(app, &title, &body, art.as_deref());
     }
     let url = format!("/game/{}/{}", game["shop"].as_str().unwrap_or_default(), game["objectId"].as_str().unwrap_or_default());
-    if let Err(error) = create(app, "DOWNLOAD_COMPLETE", &title, &body, game["iconUrl"].as_str(), Some(&url)) {
+    if let Err(error) = create(app, "DOWNLOAD_COMPLETE", &title, &body, art.as_deref(), Some(&url)) {
         eprintln!("[notifications] could not store the download notification: {error}");
     }
 }
@@ -138,7 +164,8 @@ pub fn download_halted(app: &AppHandle, game: &Value) {
     }
     let title = crate::i18n::t(&store, "notifications", "download_halted", &[]);
     let name = game["title"].as_str().unwrap_or_default();
-    toast(app, &title, &crate::i18n::t(&store, "notifications", "download_halted_no_disk_space", &[("title", name)]));
+    let body = crate::i18n::t(&store, "notifications", "download_halted_no_disk_space", &[("title", name)]);
+    game_toast(app, &title, &body, game_art(&store, game).as_deref());
 }
 
 /// publishExtractionCompleteNotification: always a toast, plus the in-app entry.
@@ -146,9 +173,10 @@ pub fn extraction_complete(app: &AppHandle, game: &Value) {
     let store = app.state::<Store>();
     let title = crate::i18n::t(&store, "notifications", "extraction_complete", &[]);
     let body = crate::i18n::t(&store, "notifications", "game_extracted", &[("title", game["title"].as_str().unwrap_or_default())]);
-    toast(app, &title, &body);
+    let art = game_art(&store, game);
+    game_toast(app, &title, &body, art.as_deref());
     let url = format!("/game/{}/{}", game["shop"].as_str().unwrap_or_default(), game["objectId"].as_str().unwrap_or_default());
-    if let Err(error) = create(app, "EXTRACTION_COMPLETE", &title, &body, game["iconUrl"].as_str(), Some(&url)) {
+    if let Err(error) = create(app, "EXTRACTION_COMPLETE", &title, &body, art.as_deref(), Some(&url)) {
         eprintln!("[notifications] could not store the extraction notification: {error}");
     }
 }
@@ -156,6 +184,18 @@ pub fn extraction_complete(app: &AppHandle, game: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_art_prefers_the_users_cover_and_skips_blanks() {
+        let store = Store::memory().unwrap();
+        let mut game = json!({ "shop": "steam", "objectId": "1", "iconUrl": "icon" });
+        assert_eq!(game_art(&store, &game).as_deref(), Some("icon"));
+        store.put("gameShopAssets", "steam:1", &json!({ "libraryImageUrl": "", "coverImageUrl": "cover" })).unwrap();
+        assert_eq!(game_art(&store, &game).as_deref(), Some("cover"));
+        game["customCoverImageUrl"] = json!("mine");
+        assert_eq!(game_art(&store, &game).as_deref(), Some("mine"));
+        assert!(game_art(&store, &Value::Null).is_none());
+    }
 
     #[test]
     fn read_state_listing_and_delete() {

@@ -10,6 +10,7 @@ import {
 import retroAchievementsLogo from "@renderer/assets/icons/retroachievements.png";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { useDate } from "@renderer/hooks";
 import cn from "classnames";
 import { buildSouvenirNotificationTarget } from "@shared";
@@ -236,7 +237,14 @@ export function NotificationItem({
 
   const getIcon = () => {
     if (notification.pictureUrl) {
-      return <img src={notification.pictureUrl} alt="" />;
+      return (
+        <img
+          src={notification.pictureUrl}
+          alt=""
+          loading="lazy"
+          onLoad={tintFromArt}
+        />
+      );
     }
     if (isRetroAchievements) {
       return <img src={retroAchievementsLogo} alt="" />;
@@ -257,13 +265,28 @@ export function NotificationItem({
   };
 
   return (
-    <button
-      type="button"
+    <div
+      data-art-tint
       className={cn("notification-item", {
         "notification-item--unread": !notification.isRead,
       })}
-      onClick={handleClick}
     >
+      {/* Covers the card: a button cannot hold the dismiss button. */}
+      <button
+        type="button"
+        className="notification-item__open"
+        aria-label={`${content.title}. ${content.description}`}
+        onClick={handleClick}
+      />
+      {notification.pictureUrl && (
+        <img
+          className="notification-item__backdrop"
+          src={notification.pictureUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
+      )}
       <span className="notification-item__dot" aria-hidden="true" />
       <div
         className={cn("notification-item__picture", {
@@ -279,7 +302,9 @@ export function NotificationItem({
         <span className="notification-item__heading">
           <span className="notification-item__title">{content.title}</span>
           <span className="notification-item__time">
-            {formatDistance(new Date(notification.createdAt), new Date())}
+            {formatDistance(new Date(notification.createdAt), new Date(), {
+              addSuffix: true,
+            })}
           </span>
         </span>
         <span className="notification-item__description">
@@ -292,9 +317,10 @@ export function NotificationItem({
         className="notification-item__dismiss"
         onClick={handleDismiss}
         title={t("dismiss")}
+        aria-label={`${t("dismiss")}: ${content.title}`}
       >
         <XIcon size={16} />
       </button>
-    </button>
+    </div>
   );
 }

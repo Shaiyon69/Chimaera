@@ -1,5 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellIcon, CheckIcon } from "@primer/octicons-react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Bell,
+  BellDot,
+  CheckCheck,
+  MessageCircle,
+  Tag,
+  Trash2,
+} from "lucide-react";
+import { Tooltip } from "react-tooltip";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAppDispatch, useToast } from "@renderer/hooks";
@@ -7,7 +23,7 @@ import { setHeaderTitle } from "@renderer/features";
 import Skeleton from "react-loading-skeleton";
 import { NotificationItemSkeleton } from "./notification-item-skeleton";
 import { logger } from "@renderer/logger";
-import { ensureArray } from "@renderer/helpers";
+import { ensureArray, isMobile } from "@renderer/helpers";
 
 import { NotificationItem } from "./notification-item";
 import { LocalNotificationItem } from "./local-notification-item";
@@ -29,6 +45,13 @@ import "./notifications.scss";
 const STAGGER_DELAY_MS = 70;
 const EXIT_DURATION_MS = 250;
 
+const FILTER_ICONS: Record<NotificationFilter, ReactNode> = {
+  all: <Bell size={20} aria-hidden="true" />,
+  unread: <BellDot size={20} aria-hidden="true" />,
+  discounts: <Tag size={20} aria-hidden="true" />,
+  messages: <MessageCircle size={20} aria-hidden="true" />,
+};
+
 export default function Notifications() {
   const { t, i18n } = useTranslation("notifications_page");
   const { showSuccessToast, showErrorToast } = useToast();
@@ -47,18 +70,19 @@ export default function Notifications() {
   const unreadChats = useUnreadChats();
   const messageNotifications = useMemo<LocalNotification[]>(
     () =>
-      unreadChats.map(({ peer, name, isGroup, createdAt }) => ({
+      unreadChats.map(({ peer, name, isGroup, createdAt, picture }) => ({
         id: peer,
         type: "MESSAGE_RECEIVED",
         title: name,
         description: tMessapp(isGroup ? "new_group_message" : "new_message"),
-        pictureUrl: null,
+        pictureUrl: picture ?? null,
         url: `/friends?chat=${peer}`,
         isRead: false,
         createdAt,
       })),
     [unreadChats, tMessapp]
   );
+  const tooltipId = useId();
   const [badges, setBadges] = useState<Badge[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isClearing, setIsClearing] = useState(false);
@@ -382,25 +406,44 @@ export default function Notifications() {
 
   const renderFilterTabs = () => (
     <div className="notifications__filter-tabs" role="group">
-      {NOTIFICATION_FILTERS.map((value) => (
-        <button
-          key={value}
-          type="button"
-          className={`notifications__tab ${filter === value ? "notifications__tab--active" : ""}`}
-          aria-pressed={filter === value}
-          onClick={() => handleFilterChange(value)}
-        >
-          {t(`filter_${value}`)}
-          <span className="notifications__tab-badge">
-            {mergedNotifications.filter((n) => matchesFilter(n, value)).length}
-          </span>
-        </button>
-      ))}
+      {NOTIFICATION_FILTERS.map((value) => {
+        const label = t(`filter_${value}`);
+        // "All" would only repeat the unread filter's number.
+        const unreadCount =
+          value === "all"
+            ? 0
+            : mergedNotifications.filter(
+                (n) => !n.isRead && matchesFilter(n, value)
+              ).length;
+
+        return (
+          <button
+            key={value}
+            type="button"
+            className={`notifications__tab ${filter === value ? "notifications__tab--active" : ""}`}
+            aria-pressed={filter === value}
+            aria-label={unreadCount > 0 ? `${label} (${unreadCount})` : label}
+            data-tooltip-id={tooltipId}
+            data-tooltip-content={label}
+            onClick={() => handleFilterChange(value)}
+          >
+            {FILTER_ICONS[value]}
+            {unreadCount > 0 && (
+              <span className="notifications__tab-badge">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 
-  // Board groups the list by day: today first, then everything older.
+  // Board groups the list by day: today, yesterday, then everything older.
   const startOfToday = new Date().setHours(0, 0, 0, 0);
+  const startOfYesterday = new Date(startOfToday).setDate(
+    new Date(startOfToday).getDate() - 1
+  );
   const groups = [
     {
       key: "today",
@@ -410,10 +453,18 @@ export default function Notifications() {
       ),
     },
     {
+      key: "yesterday",
+      label: t("yesterday"),
+      items: displayedNotifications.filter((n) => {
+        const time = new Date(n.createdAt).getTime();
+        return time >= startOfYesterday && time < startOfToday;
+      }),
+    },
+    {
       key: "earlier",
       label: t("earlier"),
       items: displayedNotifications.filter(
-        (n) => new Date(n.createdAt).getTime() < startOfToday
+        (n) => new Date(n.createdAt).getTime() < startOfYesterday
       ),
     },
   ].filter((group) => group.items.length > 0);
@@ -433,20 +484,31 @@ export default function Notifications() {
               type="button"
               className="notifications__action"
               onClick={handleMarkAllAsRead}
-              disabled={shouldDisableActions}
+              disabled={
+                shouldDisableActions ||
+                displayedNotifications.every((n) => n.isRead)
+              }
+              aria-label={t("mark_all_as_read")}
+              data-tooltip-id={tooltipId}
+              data-tooltip-content={t("mark_all_as_read")}
             >
-              <CheckIcon size={16} />
-              {t("mark_all_as_read")}
+              <CheckCheck size={20} aria-hidden="true" />
             </button>
             <button
               type="button"
               className="notifications__action notifications__action--quiet"
               onClick={handleClearAll}
               disabled={shouldDisableActions}
+              aria-label={t("clear_all")}
+              data-tooltip-id={tooltipId}
+              data-tooltip-content={t("clear_all")}
             >
-              {t("clear_all")}
+              <Trash2 size={20} aria-hidden="true" />
             </button>
           </div>
+          {!isMobile && (
+            <Tooltip id={tooltipId} place="bottom" style={{ zIndex: 1 }} />
+          )}
         </div>
 
         {/* Keep AnimatePresence mounted during clearing to preserve exit animations */}
@@ -459,6 +521,12 @@ export default function Notifications() {
             exit={{ opacity: 0, x: 10 }}
             transition={{ duration: 0.2 }}
           >
+            {/* The filters are icons, so the chosen one is named here. */}
+            {filter !== "all" && (
+              <h2 className="notifications__filter-name">
+                {t(`filter_${filter}`)}
+              </h2>
+            )}
             {isFirstLoad ? (
               <div
                 className="notifications__list"
@@ -477,7 +545,7 @@ export default function Notifications() {
             ) : hasNoNotifications && !isClearing ? (
               <div className="notifications__empty">
                 <div className="notifications__icon-container">
-                  <BellIcon size={24} />
+                  <Bell size={24} aria-hidden="true" />
                 </div>
                 <h2>{t("empty_title")}</h2>
                 <p>

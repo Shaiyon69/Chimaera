@@ -35,11 +35,27 @@
     inset-inline: 0;
     bottom: calc(var(--dock-clearance, 24px) + globals.$spacing-unit);
     width: fit-content;
+    max-width: min(420px, calc(100% - globals.$spacing-unit * 4));
     margin-inline: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: globals.$spacing-unit;
     padding: globals.$spacing-unit calc(globals.$spacing-unit * 2);
-    border-radius: 999px;
+    // Fully round on one line, still a tidy box when a long text wraps.
+    border-radius: 20px;
     font-size: 14px;
+    overflow-wrap: anywhere;
     pointer-events: none;
+
+    svg {
+      flex-shrink: 0;
+    }
+  }
+
+  &__hint-message {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: globals.$body-color;
   }
 
   &__content {

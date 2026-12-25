@@ -115,13 +115,19 @@
   color: var(--Beta-Text-Main, #cecece);
   cursor: pointer;
   text-align: left;
+  // Both take the picture's colour, set by tintFromArt.
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--art-accent, transparent) 22%, transparent),
+    transparent 85%
+  );
   transition: background-color 0.2s ease;
   outline: none;
 
   &:hover,
   &:focus-visible,
   &[data-focus-visible="true"] {
-    background: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.08);
   }
 }
 
@@ -196,7 +202,7 @@
 }
 
 .sidebar-notifications-dropdown__item-title {
-  color: var(--Beta-Text-Main, #cecece);
+  color: var(--art-accent, var(--Beta-Text-Main, #cecece));
   font-size: 14px;
   font-style: normal;
   font-weight: 700;

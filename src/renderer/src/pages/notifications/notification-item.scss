@@ -140,24 +140,64 @@
   padding: 14px 56px 14px 18px;
   border: 0;
   border-radius: 20px;
-  background: #1b1c1f;
+  --card: #1b1c1f;
+  // The picture's own colour runs into the plain card, where the text ends.
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--art-accent, var(--card)) 26%, var(--card)),
+    var(--card) 85%
+  );
   box-shadow: none;
+  // Keeps the backdrop above the card's fill and under everything else.
+  isolation: isolate;
+  overflow: hidden;
   color: var(--text);
   opacity: 1;
   cursor: pointer;
 
   &:hover {
-    background: #24262a;
+    --card: #24262a;
     opacity: 1;
   }
 
-  &--unread {
-    background: #1b1c1f;
+  // Faded, blurred copy of the picture, gone before the time and dismiss button.
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.3;
+    filter: blur(14px);
+    transform: scale(1.2);
+    mask-image: linear-gradient(to right, #000, transparent 80%);
+    pointer-events: none;
   }
 
-  &:focus-visible {
-    outline: 2px solid #adc6ff;
-    outline-offset: 2px;
+  &__letter {
+    font-size: 22px;
+    font-weight: 600;
+  }
+
+  &__open {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: pointer;
+
+    // Inside the edge, because the card clips what leaves it.
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+  }
+
+  // Read cards step back, so the unread ones carry the colour.
+  &:not(&--unread) &__backdrop {
+    opacity: 0.1;
   }
 
   &__dot {
@@ -188,6 +228,23 @@
       background: #2c3f63;
     }
 
+    // Covers are wide or tall: they keep their shape, so no title is cut off.
+    &--download_complete:has(img),
+    &--extraction_complete:has(img) {
+      width: auto;
+      max-width: 111px;
+
+      img {
+        width: auto;
+        max-width: 100%;
+      }
+    }
+
+    // People are round everywhere else too.
+    &--message_received {
+      border-radius: 50%;
+    }
+
     &--achievement_unlocked {
       background: #e8c77d;
       color: #121212;
@@ -203,15 +260,21 @@
 
   &__title,
   &--unread .notification-item__title {
+    @include globals.art-title;
     overflow: hidden;
-    color: var(--text);
     font-size: 16px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  &:not(&--unread) &__title {
+    color: var(--muted);
+    font-weight: 500;
+  }
+
   &__time {
     flex-shrink: 0;
+    margin-left: auto;
     font-size: 12px;
   }
 
@@ -243,17 +306,17 @@ html.is-mobile .notification-item {
   padding: 12px 40px 12px 12px;
   border-radius: 18px;
   // Theme-aware fill (OLED black) instead of the fixed desktop grey.
-  background: var(--glass-2, #1b1c1f);
+  --card: var(--glass-2, #1b1c1f);
   box-shadow: var(--rim);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 
   &:hover {
-    background: var(--glass-2, #1b1c1f);
+    --card: var(--glass-2, #1b1c1f);
   }
 
   &:active {
-    background: var(--fill-hover);
+    --card: var(--fill-hover);
   }
 
   // The unread dot crowded the picture on a phone; the user asked for it gone.
@@ -269,12 +332,25 @@ html.is-mobile .notification-item {
     &--game_discounted {
       width: 78px;
     }
+
+    &--download_complete:has(img),
+    &--extraction_complete:has(img) {
+      max-width: 78px;
+    }
+
+    &--message_received {
+      border-radius: 50%;
+    }
   }
 
   &__heading {
     flex-direction: column;
     align-items: flex-start;
     gap: 2px;
+  }
+
+  &__time {
+    margin-left: 0;
   }
 
   // The column is flex-start, so without a cap a long title runs under the dismiss button.

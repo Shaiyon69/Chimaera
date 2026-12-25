@@ -11,6 +11,7 @@ import {
   UserMinusIcon,
   XIcon,
 } from "@phosphor-icons/react";
+import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import cn from "classnames";
 import { createPortal } from "react-dom";
 import {
@@ -757,7 +758,7 @@ export function SidebarNotificationsDropdown({
     const gameImageUrl = getGameImageUrlFromLibrary(notification, library);
 
     if (gameImageUrl) {
-      return <img src={gameImageUrl} alt="" />;
+      return <img src={gameImageUrl} alt="" onLoad={tintFromArt} />;
     }
 
     if (isAchievementNotification(notification)) {
@@ -904,6 +905,7 @@ export function SidebarNotificationsDropdown({
                           role="button"
                           tabIndex={0}
                           data-navigation-click
+                          data-art-tint
                           className={cn(
                             "sidebar-notifications-dropdown__item",
                             {
