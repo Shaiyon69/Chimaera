@@ -1,6 +1,6 @@
 @use "../../scss/globals.scss";
 
-// Continue playing beside friends, then one shelf of games switched by the tab row.
+// Continue playing, then one shelf of games switched by the tab row.
 .home {
   display: flex;
   flex-direction: column;
@@ -8,32 +8,7 @@
   width: 100%;
   padding: 8px 12px 24px;
 
-  &__toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  // A wrapper only so phones can scroll the chips on their own row.
-  &__chips {
-    display: contents;
-  }
-
-  // Continue playing beside online friends; either one alone fills the row.
-  &__activity {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
-
-    &:empty {
-      display: none;
-    }
-  }
-
   &__played {
-    flex: 1 1 420px;
-    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -46,6 +21,19 @@
     overflow: hidden;
     background: var(--bg-2);
     display: flex;
+
+    // Steam's hero shape, so the art shows whole.
+    &--wide {
+      min-height: 0;
+      aspect-ratio: 1920 / 620;
+
+      // The banner is short in a small window: a full-size logo pushes Play out of it.
+      @media (max-width: 1200px) {
+        .home__continue-title img {
+          max-height: 52px;
+        }
+      }
+    }
   }
 
   &__continue-art {
@@ -142,98 +130,6 @@
     &:disabled {
       opacity: 0.6;
       cursor: default;
-    }
-  }
-
-  &__friends {
-    flex: 0 1 320px;
-    padding: 20px;
-    border-radius: 24px;
-    background: var(--bg-2);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    // Nothing played yet: the panel has the row to itself.
-    &:only-child {
-      flex-grow: 1;
-    }
-  }
-
-  &__friends-title {
-    margin: 0 0 8px;
-    font-size: 22px;
-    font-weight: 400;
-    color: var(--text);
-  }
-
-  &__friend {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 8px;
-    border-radius: 12px;
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--fill);
-    }
-  }
-
-  &__friend-avatar {
-    display: inline-flex;
-    flex-shrink: 0;
-    border-radius: 50%;
-    overflow: hidden;
-
-    &--playing {
-      box-shadow: 0 0 0 2px #e8c77d;
-    }
-  }
-
-  &__friend-text {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    font-size: 14px;
-  }
-
-  &__friend-name,
-  &__friend-game {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__friend-game,
-  &__friend-online {
-    font-size: 13px;
-    color: var(--muted);
-  }
-
-  &__friend-online {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  &__friend-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #7fa7e0;
-
-    // The same shapes as the Friends page.
-    &--idle {
-      background: transparent;
-      box-shadow: inset 0 0 0 2px #7fa7e0;
-    }
-
-    &--dnd {
-      background: linear-gradient(#121212, #121212) center / 60% 2px no-repeat
-        #e5676f;
     }
   }
 
@@ -380,20 +276,6 @@
       background: var(--fill-hover);
       color: var(--text);
     }
-
-    // Sized by its own hidden label, so the real chip lands in the same place.
-    &--skeleton {
-      display: inline-flex;
-      color: transparent;
-      pointer-events: none;
-    }
-
-    &--on,
-    &--on:hover {
-      background: var(--accent);
-      color: var(--on-accent);
-      font-weight: 600;
-    }
   }
 
   &__link {
@@ -413,6 +295,41 @@
     }
   }
 
+  &__row {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    & + & {
+      margin-top: 12px;
+    }
+  }
+
+  &__row-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  // The whole heading opens that list in the store.
+  &__row-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text);
+    cursor: pointer;
+
+    svg {
+      color: var(--muted);
+      transition: transform 0.18s var(--ease);
+    }
+
+    &:hover svg {
+      transform: translateX(3px);
+    }
+  }
+
+  // Like Steam's store, each row has its own card sizes.
   &__cards {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -420,6 +337,25 @@
 
     > button {
       @include globals.enter-on-scroll;
+    }
+  }
+
+  // One big card and a two-by-two block of small ones.
+  &__row--topSellers &__cards,
+  &__row--newReleases &__cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  // Three medium cards over four small ones.
+  &__row--specials &__cards {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  &__row--specials &__card {
+    grid-column: span 3;
+
+    &:nth-child(-n + 3) {
+      grid-column: span 4;
     }
   }
 
@@ -478,6 +414,28 @@
     }
   }
 
+  // Beside two rows of small cards, which stretch to its height.
+  &__card--lead {
+    grid-column: 1 / span 2;
+    grid-row: 1 / span 2;
+  }
+
+  // The capsule picture's own shape; a game without one shows its header whole.
+  &__card--big &__card-media {
+    aspect-ratio: 616 / 353;
+    background: none;
+
+    img {
+      object-fit: contain;
+      object-position: top;
+    }
+  }
+
+  // Mirrored, so the two big cards do not stack on one side.
+  &__row--newReleases &__card--lead {
+    grid-column: 3 / span 2;
+  }
+
   &__card-title {
     font-size: 15px;
     font-weight: 600;
@@ -488,13 +446,28 @@
     @include globals.art-title;
   }
 
+  &__card--lead &__card-title {
+    font-size: 20px;
+    line-height: 26px;
+  }
+
   @media (max-width: 1100px) {
     &__cards {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    // Three full rows in the narrower grid.
-    &__card:nth-child(n + 10) {
+    &__row--topSellers &__cards,
+    &__row--newReleases &__cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    &__row--newReleases &__card--lead {
+      grid-column: 1 / span 2;
+    }
+
+    // One full row in the narrower grid.
+    &__row--comingSoon &__card:nth-child(n + 4),
+    &__row--wishlistOnSale &__card:nth-child(n + 4) {
       display: none;
     }
   }
@@ -502,44 +475,16 @@
   @media (prefers-reduced-motion: reduce) {
     &__round,
     &__card,
-    &__recent-art {
+    &__recent-art,
+    &__row-head svg {
       transition: none;
     }
   }
 }
 
-// Phone, like Steam's app: list chips scroll on one row, the tools sit on a row under them,
-// and the shelf is a swipeable row that peeks the next card.
+// Phone, like Steam's app: every list is a swipeable row that peeks the next card, and the
+// tools sit under them.
 html.is-mobile .home {
-  .home__toolbar {
-    flex-wrap: nowrap;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
-  .home__chips {
-    display: flex;
-    gap: 8px;
-    margin: 0 -12px;
-    padding: 0 12px;
-    overflow-x: auto;
-    // overflow-x alone makes the row scroll vertically too, so an upward swipe nudged it.
-    overflow-y: hidden;
-    scrollbar-width: none;
-    scroll-snap-type: x proximity;
-
-    > * {
-      flex-shrink: 0;
-      scroll-snap-align: start;
-    }
-  }
-
-  .home__chip {
-    height: 36px;
-    border-radius: 18px;
-  }
-
   .home__tools {
     margin-left: 0;
     gap: 8px;
@@ -556,7 +501,7 @@ html.is-mobile .home {
     padding: 0 12px;
   }
 
-  .home__cards {
+  .home__row .home__cards {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 72%;
@@ -571,37 +516,56 @@ html.is-mobile .home {
     scroll-padding: 0 12px;
   }
 
-  // Every card fits in a swipe row; the narrow-window rule hides the tenth.
-  .home__card {
+  // Undoes the PC grid's spans and hidden cards.
+  .home__card:nth-child(n) {
     display: flex;
+    grid-column: auto;
     scroll-snap-align: start;
   }
 
-  // Store rows stacked like Steam's app; one heading per list, tapped to browse it.
-  .home__row {
-    display: flex;
+  // Too narrow to write on the wide art: it sits whole above the text.
+  .home__continue--wide {
     flex-direction: column;
+    aspect-ratio: auto;
+
+    .home__continue-art {
+      position: static;
+      height: auto;
+      max-height: 280px;
+    }
+
+    .home__continue-body {
+      background: none;
+    }
+  }
+
+  // Two small cards per column.
+  .home__row--specials .home__cards {
+    grid-template-rows: repeat(2, auto);
+    grid-auto-columns: 44%;
+  }
+
+  .home__row--comingSoon .home__cards {
+    grid-auto-columns: 58%;
+  }
+
+  .home__row {
     gap: 10px;
   }
 
-  .home__row-head {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--text);
-    cursor: pointer;
-    align-self: flex-start;
+  .home__row + .home__row {
+    margin-top: 0;
   }
 
   .home__cards > button {
     animation: none;
   }
 
-  .home__row--featured .home__cards {
+  .home__row--topSellers .home__cards {
     grid-auto-columns: 88%;
   }
 
-  .home__row--featured .home__card-title {
+  .home__row--topSellers .home__card-title {
     font-size: 17px;
   }
 

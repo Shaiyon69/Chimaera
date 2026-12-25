@@ -1,18 +1,32 @@
 import { iconImage } from "@shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import cn from "classnames";
 import {
   BellIcon,
   BellSlashIcon,
   CheckIcon,
+  CommentDiscussionIcon,
+  CommentIcon,
   DotFillIcon,
+  PersonIcon,
   PinIcon,
   PlusIcon,
   SearchIcon,
+  ServerIcon,
   XIcon,
 } from "@primer/octicons-react";
+import { Tooltip } from "react-tooltip";
 
-import { Button, TextField } from "@renderer/components";
+import { Button } from "@renderer/components";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { EmojiText } from "./emoji-text";
@@ -28,6 +42,7 @@ import {
 } from "./messapp/api";
 import { stripEffects } from "./messapp/effects-core";
 import { logger } from "@renderer/logger";
+import { isMobile } from "@renderer/helpers";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
 import { groupInitials, groupTitle } from "./messapp/groups-core";
@@ -49,14 +64,24 @@ import {
   useUnreadPeers,
 } from "./messapp/unread";
 import type { FriendsStatus } from "./messapp/use-messapp";
+import type { useServers } from "./messapp/use-servers";
 import { MessageHits } from "./message-search";
 import { NewGroupModal } from "./new-group-modal";
+import { ActiveFriends } from "./active-friends";
 import { PersonAvatar } from "./person-avatar";
 import { PresenceDot } from "./presence-dot";
+import { ServersPanel, isUnreadIn } from "./servers-panel";
 import { StatusMenu } from "./status-menu";
 import { useTouchGestures } from "./use-touch-gestures";
 
-type Tab = "chats" | "groups" | "friends";
+const TABS = [
+  { key: "chats", Icon: CommentIcon },
+  { key: "groups", Icon: CommentDiscussionIcon },
+  { key: "servers", Icon: ServerIcon },
+  { key: "friends", Icon: PersonIcon },
+] as const;
+
+type Tab = (typeof TABS)[number]["key"];
 
 interface FriendsListProps {
   userId: string;
@@ -64,12 +89,14 @@ interface FriendsListProps {
   friendsStatus: FriendsStatus;
   /** Null hides the section: not loaded, or the server has no groups yet. */
   groups: ChatGroup[] | null;
-  /** A friend's id or a group's. */
+  servers: ReturnType<typeof useServers>;
+  /** A friend's id, a group's or a channel's. */
   activeId: string | null;
   lastMessages: Map<string, LastMessage>;
   presenceOf: (id: string) => FriendPresence;
   onSelect: (friend: FriendRow) => void;
   onSelectGroup: (groupId: string) => void;
+  onSelectChannel: (channelId: string) => void;
   /** `chatId` is a friend's id or a group's. */
   onOpenMessage: (chatId: string, messageId: string) => void;
   onGroupCreated: (groupId: string) => Promise<void>;
@@ -207,11 +234,13 @@ export function FriendsList({
   friends,
   friendsStatus,
   groups,
+  servers,
   activeId,
   lastMessages,
   presenceOf,
   onSelect,
   onSelectGroup,
+  onSelectChannel,
   onOpenMessage,
   onGroupCreated,
   onChanged,
@@ -238,6 +267,18 @@ export function FriendsList({
   const [tab, setTab] = useState<Tab>("chats");
   const e2eePhase = useE2eePhase();
   const searchRef = useRef<HTMLInputElement>(null);
+  const tooltipId = useId();
+  // The search shows in the app header and, on phones, the tabs above the nav dock.
+  const [slots, setSlots] = useState<{
+    search: HTMLElement | null;
+    dock: HTMLElement | null;
+  }>({ search: null, dock: null });
+  useLayoutEffect(() => {
+    setSlots({
+      search: document.getElementById("header-search-slot"),
+      dock: document.getElementById("nav-dock-slot"),
+    });
+  }, []);
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -352,6 +393,10 @@ export function FriendsList({
   const badges: Record<Tab, boolean> = {
     chats: chats.some((f) => unread.has(f.profile.id)),
     groups: (groups ?? []).some((g) => unread.has(g.id)),
+    servers:
+      servers.list?.channels.some(
+        (channel) => servers.list && isUnreadIn(servers.list, channel)
+      ) ?? false,
     friends: incoming.length > 0,
   };
 
@@ -485,50 +530,97 @@ export function FriendsList({
       </div>
     ) : null;
 
+  const tabs = (
+    <div
+      className={isMobile ? "friends__tab-pill" : "friends__tabs"}
+      role="tablist"
+    >
+      {TABS.map(({ key, Icon }) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={tab === key}
+          // Android's Back returns to the first tab through this (use-android-back.ts).
+          data-first-tab={(key === "chats" && tab !== "chats") || undefined}
+          aria-label={
+            badges[key]
+              ? `${t(key)}, ${t(key === "friends" ? "requests" : "unread")}`
+              : t(key)
+          }
+          data-tooltip-id={tooltipId}
+          data-tooltip-content={t(key)}
+          className={cn(isMobile ? "friends__tab-pill-tab" : "friends__tab", {
+            "friends__tab-pill-tab--active": isMobile && tab === key,
+            "friends__tab--active": !isMobile && tab === key,
+          })}
+          onClick={() => {
+            // Search results cover every tab, so picking one leaves the search.
+            clearSearch();
+            setTab(key);
+          }}
+        >
+          <Icon size={18} />
+          {badges[key] && (
+            <span
+              className={
+                isMobile ? "friends__tab-pill-dot" : "friends__tab-dot"
+              }
+            />
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <aside className="friends__list">
-      <form
-        className="friends__search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void search();
-        }}
-      >
-        <TextField
-          ref={searchRef}
-          placeholder={t("search_placeholder")}
-          aria-keyshortcuts="Control+K"
-          aria-label={t("search_placeholder")}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setSearched(false);
-            setResults([]);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") clearSearch();
-          }}
-        />
-        <StatusMenu />
-      </form>
-
-      <div className="friends__tabs" role="tablist">
-        {(["chats", "groups", "friends"] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            className={`friends__tab${tab === key ? " friends__tab--active" : ""}`}
-            onClick={() => setTab(key)}
+      {slots.search &&
+        createPortal(
+          <form
+            className="header__search friends__search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void search();
+            }}
           >
-            {t(key)}
-            {badges[key] && (
-              <span className="friends__tab-dot" title={t("unread")} />
+            <input
+              ref={searchRef}
+              type="text"
+              className="header__search-input"
+              placeholder={t("search_placeholder")}
+              aria-keyshortcuts="Control+K"
+              aria-label={t("search_placeholder")}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setSearched(false);
+                setResults([]);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") clearSearch();
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                className="header__action-button"
+                aria-label={t("clear_search")}
+                onClick={() => {
+                  clearSearch();
+                  searchRef.current?.focus();
+                }}
+              >
+                <XIcon />
+              </button>
             )}
-          </button>
-        ))}
-      </div>
+            <StatusMenu />
+          </form>,
+          slots.search
+        )}
+
+      {isMobile ? slots.dock && createPortal(tabs, slots.dock) : tabs}
+      {!isMobile && <Tooltip id={tooltipId} place="bottom" />}
 
       {/* Only this part scrolls, so search stays in reach in a long list. */}
       <div className="friends__scroll" {...gestures}>
@@ -614,37 +706,11 @@ export function FriendsList({
 
         {!filter && tab === "chats" && (
           <div className="friends__tab-panel" role="tabpanel">
-            {activeNow.length > 0 && (
-              <ul className="friends__active" aria-label={t("active_now")}>
-                {activeNow.map((friend) => {
-                  const { playing } = presenceOf(friend.profile.id);
-                  return (
-                    <li key={friend.friendship.id}>
-                      <button
-                        type="button"
-                        className="friends__active-person"
-                        title={
-                          playing
-                            ? t("playing", { game: playing.title })
-                            : t("online")
-                        }
-                        onClick={() => onSelect(friend)}
-                      >
-                        <span
-                          className={`friends__avatar${playing ? " friends__avatar--playing" : ""}`}
-                        >
-                          <PersonAvatar profile={friend.profile} large />
-                          {!playing && <span className="friends__online" />}
-                        </span>
-                        <span className="friends__active-name">
-                          {shownName(friend.profile)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <ActiveFriends
+              friends={activeNow}
+              presenceOf={presenceOf}
+              onSelect={onSelect}
+            />
             {status}
             {friendsStatus === "ready" && chats.length === 0 && (
               <p className="friends__empty">{t("no_chats")}</p>
@@ -677,6 +743,15 @@ export function FriendsList({
               <ul className="friends__group">{groupChats.map(groupRow)}</ul>
             )}
           </div>
+        )}
+
+        {!filter && tab === "servers" && (
+          <ServersPanel
+            userId={userId}
+            servers={servers}
+            activeId={activeId}
+            onSelectChannel={onSelectChannel}
+          />
         )}
 
         {!filter && tab === "friends" && (

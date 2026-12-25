@@ -73,7 +73,9 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
 
   return (
     <section
-      className="home__continue"
+      className={cn("home__continue", {
+        "home__continue--wide": heroes.some(Boolean),
+      })}
       aria-label={t("continue_playing")}
       data-art-tint
     >

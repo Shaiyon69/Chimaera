@@ -6,6 +6,12 @@ import type { LibraryRow } from "./library-sync-core";
 const RECENT_COUNT = 10;
 const STEAM_ART = "https://shared.steamstatic.com/store_item_assets/steam/apps";
 
+/** Where Steam keeps a game's pictures; null for a game of another shop. */
+export const steamArt = (shop: string, objectId: string) =>
+  shop === "steam" && /^\d+$/.test(objectId)
+    ? `${STEAM_ART}/${objectId}`
+    : null;
+
 const playedAt = (row: LibraryRow) =>
   row.last_played_at ? new Date(row.last_played_at).getTime() : 0;
 
@@ -18,10 +24,7 @@ const compare: Record<string, (a: LibraryRow, b: LibraryRow) => number> = {
 
 /** Friends share one icon per game, so Steam games use Steam's own art. */
 export const toUserGame = (row: LibraryRow): UserGame => {
-  const art =
-    row.shop === "steam" && /^\d+$/.test(row.object_id)
-      ? `${STEAM_ART}/${row.object_id}`
-      : null;
+  const art = steamArt(row.shop, row.object_id);
   const cover = art ? `${art}/library_600x900_2x.jpg` : row.icon_url;
 
   return {

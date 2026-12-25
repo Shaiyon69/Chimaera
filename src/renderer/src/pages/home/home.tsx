@@ -6,7 +6,7 @@ import cn from "classnames";
 
 import Skeleton, { SkeletonTheme } from "react-loading-skeleton";
 
-import type { Steam250Game } from "@types";
+import type { GamePriceEntry, Steam250Game, StoreList } from "@types";
 
 import { ArrowDown, ChevronRight, Plus, Shuffle } from "lucide-react";
 
@@ -30,41 +30,61 @@ import { OwnedTag, PriceTag } from "@renderer/components/price-tag/price-tag";
 import { SidebarAddingCustomGameModal } from "@renderer/components/sidebar/sidebar-adding-custom-game-modal";
 import Catalogue from "@renderer/pages/catalogue/catalogue";
 import { ContinuePlaying } from "./continue-playing";
-import { FriendsPlaying } from "./friends-playing";
+import { HomeFriends } from "./home-friends";
 import { RecentGames } from "./recent-games";
 import { scrollToStoreBrowse } from "./store-browse";
 import "./home.scss";
 
-// Two rows of the five-column grid.
-const SHELF_SIZE = 10;
+// Cards per row. Each count fills that row's own grid (home.scss); phones swipe sideways.
+const ROW_SIZES: Record<StoreRowKey, number> = {
+  topSellers: 5,
+  specials: 7,
+  newReleases: 5,
+  comingSoon: 5,
+  wishlistOnSale: 5,
+};
+const PHONE_ROW_SIZE = 10;
+const rowSize = (key: StoreRowKey) =>
+  isMobile ? PHONE_ROW_SIZE : ROW_SIZES[key];
 
-/** Rows that nearly always have games; wishlisted games on sale are the exception. */
-const LOADING_ROWS: StoreRowKey[] = STORE_ROW_KEYS.filter(
-  (key) => key !== "wishlistOnSale"
-);
+/** Rows led by one big card. */
+const LEAD_ROWS = new Set<StoreRowKey>(["topSellers", "newReleases"]);
+const isLead = (key: StoreRowKey, index: number) =>
+  !isMobile && index === 0 && LEAD_ROWS.has(key);
+/** Phones swipe through these rows, so every card in them is big. */
+const isBig = (key: StoreRowKey, index: number) =>
+  isMobile ? LEAD_ROWS.has(key) : isLead(key, index);
 
 /** Same boxes as a store card: art, title, price. Not a button, so it skips the enter animation. */
-const cardSkeletons = Array.from({ length: SHELF_SIZE }, (_, index) => (
-  <div key={index} className="home__card home__card--skeleton">
-    <div className="skeleton home__card-media" />
-    <span className="home__card-title">
-      <Skeleton width={index % 2 ? "55%" : "75%"} />
-    </span>
-    <span className="price-tag">
-      <Skeleton width={56} />
-    </span>
-  </div>
-));
+const cardSkeletons = (key: StoreRowKey) =>
+  Array.from({ length: rowSize(key) }, (_, index) => (
+    <div
+      key={index}
+      className={cn("home__card home__card--skeleton", {
+        "home__card--lead": isLead(key, index),
+        "home__card--big": isBig(key, index),
+      })}
+      aria-hidden="true"
+    >
+      <div className="skeleton home__card-media" />
+      <span className="home__card-title">
+        <Skeleton width={index % 2 ? "55%" : "75%"} />
+      </span>
+      <span className="price-tag">
+        <Skeleton width={56} />
+      </span>
+    </div>
+  ));
 // Desktop hides the covers past its one row (home.scss), so this is the widest row.
 const RECENT_GAMES = isMobile ? 8 : 12;
-// Steam's app leads its store with a featured carousel of big capsules.
-const FEATURED_ROW: StoreRowKey = "topSellers";
-const PHONE_ROW_ORDER: StoreRowKey[] = [
-  FEATURED_ROW,
-  ...STORE_ROW_KEYS.filter((key) => key !== FEATURED_ROW),
+const LIBRARY_WAIT_MS = 1000;
+// Steam leads its store with the big featured capsules.
+const ROW_ORDER: StoreRowKey[] = [
+  "topSellers",
+  ...STORE_ROW_KEYS.filter((key) => key !== "topSellers"),
 ];
 
-const TAB_LABELS: Record<StoreRowKey, string> = {
+const ROW_LABELS: Record<StoreRowKey, string> = {
   specials: "store_prices:specials",
   topSellers: "store_prices:top_sellers",
   newReleases: "store_prices:new_releases",
@@ -86,7 +106,6 @@ export default function Home() {
       requestAnimationFrame(scrollToStoreBrowse);
   }, [location.key, location.state, navigationType]);
 
-  const [selectedTab, setSelectedTab] = useState<StoreRowKey>("topSellers");
   const [showAddGame, setShowAddGame] = useState(false);
 
   const [randomGame, setRandomGame] = useState<Steam250Game | null>(null);
@@ -116,13 +135,21 @@ export default function Home() {
 
   const storeRows = useStoreRows();
   const library = useAppSelector((state) => state.library.value);
+  // The store would paint first and then be pushed down by "Continue playing".
+  const libraryLoaded = useAppSelector((state) => state.library.hasLoaded);
+  const [waitedEnough, setWaitedEnough] = useState(false);
+  useEffect(() => {
+    // A library that fails to load must not keep the page hidden.
+    const timer = setTimeout(() => setWaitedEnough(true), LIBRARY_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const ready = libraryLoaded || waitedEnough;
   const owned = useOwnedSteamIds(library);
 
-  const tabs = STORE_ROW_KEYS.filter((key) => storeRows[key].length > 0);
-  // An empty list has no tab, so fall back to the first that has one.
-  const tab = tabs.includes(selectedTab) ? selectedTab : tabs[0];
-
-  const games = tab ? storeRows[tab].slice(0, SHELF_SIZE) : [];
+  // Wishlisted games on sale are often none, so that row gets no placeholder.
+  const rows = ROW_ORDER.filter((key) =>
+    storeRows.loading ? key !== "wishlistOnSale" : storeRows[key].length > 0
+  );
 
   const [lastPlayed, ...recentGames] = orderBy(
     library.filter((game) => game.lastTimePlayed && !game.isConcealed),
@@ -131,24 +158,27 @@ export default function Home() {
   ).slice(0, RECENT_GAMES + 1);
 
   const dispatch = useAppDispatch();
-  // Steam has no list for the user's own wishlist, so that tab opens the whole catalogue.
-  const listOf = (key: StoreRowKey | undefined) =>
-    key === "wishlistOnSale" ? undefined : key;
-  const browseList = listOf(storeRows.loading ? selectedTab : tab);
-  const browse = (list = browseList) => {
+  const browse = (list?: StoreList) => {
+    dispatch(clearFilters());
     if (list) {
       dispatch(setMode("modern"));
-      dispatch(clearFilters());
       dispatch(setFilters({ list }));
     }
     scrollToStoreBrowse();
   };
 
-  const renderCard = (game: (typeof games)[number], key: StoreRowKey) => (
+  const renderCard = (
+    game: GamePriceEntry,
+    key: StoreRowKey,
+    index: number
+  ) => (
     <button
       type="button"
       key={`${key}:${game.objectId}`}
-      className="home__card"
+      className={cn("home__card", {
+        "home__card--lead": isLead(key, index),
+        "home__card--big": isBig(key, index),
+      })}
       data-art-tint
       onClick={() =>
         navigate(
@@ -162,7 +192,11 @@ export default function Home() {
     >
       <span className="home__card-media">
         <GameArt
-          sources={[game.headerImage]}
+          sources={[
+            // The header picture is too small for the big card.
+            ...(isBig(key, index) ? [game.capsuleImage] : []),
+            game.headerImage,
+          ]}
           loading="lazy"
           onLoad={tintFromArt}
           fallback={<ArtFallback title={game.title ?? ""} variant="banner" />}
@@ -180,174 +214,84 @@ export default function Home() {
     </button>
   );
 
-  const cardsRef = useRef<HTMLDivElement>(null);
-  useEnterOnScroll(cardsRef, ":scope > button");
+  const tools = (
+    <div className="home__tools">
+      <button
+        type="button"
+        className="home__round"
+        onClick={handleRandomizerClick}
+        disabled={!randomGame}
+        aria-label={t("surprise_me")}
+        title={t("surprise_me")}
+      >
+        <Shuffle size={18} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="home__round"
+        onClick={() => setShowAddGame(true)}
+        aria-label={t("add_custom_game")}
+        title={t("add_custom_game")}
+      >
+        <Plus size={18} aria-hidden="true" />
+      </button>
+      <button type="button" className="home__link" onClick={() => browse()}>
+        {t("store_prices:browse_all")}
+        <ArrowDown size={18} aria-hidden="true" />
+      </button>
+    </div>
+  );
+  // The PC shows them beside the first heading; phones, or a store with no rows, on their own.
+  const toolsInRow = !isMobile && rows.length > 0;
+
+  const homeRef = useRef<HTMLElement>(null);
+  useEnterOnScroll(homeRef, ".home__cards > button");
 
   return (
     <SkeletonTheme baseColor="#1b1c1f" highlightColor="#2e3138">
-      <section className="home">
-        <div className="home__activity">
-          {lastPlayed && (
-            <div className="home__played">
-              <ContinuePlaying key={lastPlayed.id} game={lastPlayed} />
-              <RecentGames games={recentGames} />
-            </div>
-          )}
-          <FriendsPlaying />
-        </div>
-
-        {isMobile ? (
-          <>
-            {storeRows.loading &&
-              PHONE_ROW_ORDER.filter((key) => LOADING_ROWS.includes(key)).map(
-                (key) => (
-                  <section
-                    key={key}
-                    className={cn("home__row", {
-                      "home__row--featured": key === FEATURED_ROW,
-                    })}
-                    aria-hidden="true"
-                  >
-                    <div className="home__row-head">
-                      <h2 className="home__heading">{t(TAB_LABELS[key])}</h2>
-                      <ChevronRight size={22} />
-                    </div>
-                    <div className="home__cards">{cardSkeletons}</div>
-                  </section>
-                )
-              )}
-            {PHONE_ROW_ORDER.filter((key) => storeRows[key].length > 0).map(
-              (key) => (
-                <section
-                  key={key}
-                  className={cn("home__row", {
-                    "home__row--featured": key === FEATURED_ROW,
-                  })}
-                  aria-label={t(TAB_LABELS[key])}
-                >
-                  <button
-                    type="button"
-                    className="home__row-head"
-                    onClick={() => browse(listOf(key))}
-                  >
-                    <h2 className="home__heading">{t(TAB_LABELS[key])}</h2>
-                    <ChevronRight size={22} aria-hidden="true" />
-                  </button>
-                  <div className="home__cards">
-                    {storeRows[key]
-                      .slice(0, SHELF_SIZE)
-                      .map((game) => renderCard(game, key))}
-                  </div>
-                </section>
-              )
-            )}
-            <div className="home__tools">
-              <button
-                type="button"
-                className="home__round"
-                onClick={handleRandomizerClick}
-                disabled={!randomGame}
-                aria-label={t("surprise_me")}
-                title={t("surprise_me")}
-              >
-                <Shuffle size={18} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="home__round"
-                onClick={() => setShowAddGame(true)}
-                aria-label={t("add_custom_game")}
-                title={t("add_custom_game")}
-              >
-                <Plus size={18} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="home__link"
-                onClick={() => browse(undefined)}
-              >
-                {t("store_prices:browse_all")}
-                <ArrowDown size={18} aria-hidden="true" />
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="home__toolbar">
-              <div className="home__chips">
-                {storeRows.loading &&
-                  LOADING_ROWS.map((key) => (
-                    <span
-                      key={key}
-                      className="home__chip home__chip--skeleton skeleton"
-                      aria-hidden="true"
-                    >
-                      {t(TAB_LABELS[key])}
-                    </span>
-                  ))}
-                {tabs.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={key === tab}
-                    className={cn("home__chip", {
-                      "home__chip--on": key === tab,
-                    })}
-                    onClick={() => setSelectedTab(key)}
-                  >
-                    {t(TAB_LABELS[key])}
-                  </button>
-                ))}
-              </div>
-
-              <div className="home__tools">
-                <button
-                  type="button"
-                  className="home__round"
-                  onClick={handleRandomizerClick}
-                  disabled={!randomGame}
-                  aria-label={t("surprise_me")}
-                  title={t("surprise_me")}
-                >
-                  <Shuffle size={18} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="home__round"
-                  onClick={() => setShowAddGame(true)}
-                  aria-label={t("add_custom_game")}
-                  title={t("add_custom_game")}
-                >
-                  <Plus size={18} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="home__link"
-                  onClick={() => browse()}
-                >
-                  {browseList
-                    ? t("store_prices:browse_list", {
-                        list: t(TAB_LABELS[browseList]),
-                      })
-                    : t("store_prices:browse_all")}
-                  <ArrowDown size={18} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            {/* Always mounted: useEnterOnScroll only looks for it once, before the rows load. */}
-            <div
-              className="home__cards"
-              ref={cardsRef}
-              role="group"
-              aria-label={tab && t(TAB_LABELS[tab])}
-              aria-busy={storeRows.loading}
-            >
-              {storeRows.loading && cardSkeletons}
-              {games.map((game) => renderCard(game, tab!))}
-            </div>
-          </>
+      <section
+        className="home"
+        ref={homeRef}
+        style={ready ? undefined : { visibility: "hidden" }}
+      >
+        <HomeFriends />
+        {lastPlayed && (
+          <div className="home__played">
+            <ContinuePlaying key={lastPlayed.id} game={lastPlayed} />
+            <RecentGames games={recentGames} />
+          </div>
         )}
+
+        {rows.map((key, rowIndex) => (
+          <section
+            key={key}
+            className={cn("home__row", `home__row--${key}`)}
+            aria-label={t(ROW_LABELS[key])}
+            aria-busy={storeRows.loading}
+          >
+            <div className="home__row-top">
+              <button
+                type="button"
+                className="home__row-head"
+                onClick={() =>
+                  key === "wishlistOnSale" ? navigate("/wishlist") : browse(key)
+                }
+              >
+                <h2 className="home__heading">{t(ROW_LABELS[key])}</h2>
+                <ChevronRight size={22} aria-hidden="true" />
+              </button>
+              {toolsInRow && rowIndex === 0 && tools}
+            </div>
+            <div className="home__cards">
+              {storeRows.loading
+                ? cardSkeletons(key)
+                : storeRows[key]
+                    .slice(0, rowSize(key))
+                    .map((game, index) => renderCard(game, key, index))}
+            </div>
+          </section>
+        ))}
+        {!toolsInRow && tools}
       </section>
 
       <Catalogue />

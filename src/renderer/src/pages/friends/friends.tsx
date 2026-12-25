@@ -9,6 +9,8 @@ import { usePresence } from "./messapp/presence";
 import { setViewingPeer } from "./messapp/unread";
 import { groupTitle } from "./messapp/groups-core";
 import { useGroups } from "./messapp/use-groups";
+import { useServers } from "./messapp/use-servers";
+import { ChannelPanel } from "./channel-panel";
 import { GroupMembers } from "./group-members";
 import { FriendsList } from "./friends-list";
 import { ChatPanel } from "./chat-panel";
@@ -26,7 +28,13 @@ export default function Friends() {
   const { groups, refreshGroups } = useGroups(messappState.userId);
   // Looked up each time, so leaving or being removed closes the chat by itself.
   const activeGroup = groups?.find((group) => group.id === activeGroupId);
-  const activeId = activeGroup?.id ?? active?.profile.id ?? null;
+  const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
+  const servers = useServers(messappState.userId);
+  const activeChannel = servers.list?.channels.find(
+    (channel) => channel.id === activeChannelId
+  );
+  const activeId =
+    activeGroup?.id ?? active?.profile.id ?? activeChannel?.id ?? null;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Phone: an open chat fills the screen and is a history entry (?open=), so Android's back
@@ -42,6 +50,7 @@ export default function Friends() {
     if (!isMobile || openParam) return;
     setActive(null);
     setActiveGroupId(null);
+    setActiveChannelId(null);
   }, [openParam]);
   // A message picked in the list's search; the chat it is in clears it once shown.
   const [jump, setJump] = useState<{ chat: string; message: string } | null>(
@@ -61,12 +70,21 @@ export default function Friends() {
   const openGroup = (groupId: string) => {
     setForward(null);
     setActive(null);
+    setActiveChannelId(null);
     setActiveGroupId(groupId);
     pushOpen(groupId);
+  };
+  const openChannel = (channelId: string) => {
+    setForward(null);
+    setActive(null);
+    setActiveGroupId(null);
+    setActiveChannelId(channelId);
+    pushOpen(channelId);
   };
   const openFriend = (friend: FriendRow) => {
     setForward(null);
     setActiveGroupId(null);
+    setActiveChannelId(null);
     setActive(friend);
     pushOpen(friend.profile.id);
   };
@@ -90,22 +108,27 @@ export default function Friends() {
   useEffect(() => {
     setActive(null);
     setActiveGroupId(null);
+    setActiveChannelId(null);
     setForward(null);
   }, [messappState.userId]);
-  // A message notification links here with the chat to open: a group id or a friend's id.
+  // A message notification links here with the chat to open: a group's, friend's or channel's id.
   const linkedChat = searchParams.get("chat");
   const linkedGroup = groups?.find((group) => group.id === linkedChat);
   const linkedFriend = messappState.friends.find(
     (f) => f.profile.id === linkedChat && f.friendship.status === "accepted"
   );
+  const linkedChannel = servers.list?.channels.find(
+    (channel) => channel.id === linkedChat && channel.type === "text"
+  );
   useEffect(() => {
-    if (!linkedGroup && !linkedFriend) return;
+    if (!linkedGroup && !linkedFriend && !linkedChannel) return;
+    setActiveChannelId(linkedChannel?.id ?? null);
     setActiveGroupId(linkedGroup?.id ?? null);
     setActive(linkedGroup ? null : (linkedFriend ?? null));
     setSearchParams(isMobile && linkedChat ? { open: linkedChat } : {}, {
       replace: true,
     });
-  }, [linkedGroup, linkedFriend, linkedChat, setSearchParams]);
+  }, [linkedGroup, linkedFriend, linkedChannel, linkedChat, setSearchParams]);
 
   // Tells the inbox which chat is on screen so its messages count as read.
   useEffect(() => {
@@ -139,6 +162,7 @@ export default function Friends() {
         friends={messappState.friends}
         friendsStatus={messappState.friendsStatus}
         groups={groups}
+        servers={servers}
         activeId={activeId}
         lastMessages={lastMessages}
         presenceOf={presenceOf}
@@ -152,13 +176,18 @@ export default function Friends() {
           setJump({ chat, message });
         }}
         onSelectGroup={openGroup}
+        onSelectChannel={openChannel}
         onGroupCreated={async (groupId) => {
           await refreshGroups();
           openGroup(groupId);
         }}
         onChanged={messappState.refreshFriends}
         onRetry={async () => {
-          await Promise.all([messappState.retryFriends(), refreshGroups()]);
+          await Promise.all([
+            messappState.retryFriends(),
+            refreshGroups(),
+            servers.refreshServers(),
+          ]);
         }}
       />
 
@@ -226,6 +255,17 @@ export default function Friends() {
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onActivity={bumpActivity}
+            onBack={isMobile ? () => navigate(-1) : undefined}
+          />
+        ) : activeChannel ? (
+          <ChannelPanel
+            key={activeChannel.id}
+            userId={messappState.userId}
+            channel={activeChannel}
+            server={servers.list?.servers.find(
+              (server) => server.id === activeChannel.serverId
+            )}
+            onRead={servers.markChannelRead}
             onBack={isMobile ? () => navigate(-1) : undefined}
           />
         ) : (

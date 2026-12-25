@@ -43,6 +43,24 @@ export const fetchServerRows = async (userId: string) => {
   }
 };
 
+/** The game someone played last, or null when they share none. */
+export const fetchLastPlayed = async (userId: string) => {
+  const { data, error } = await messapp
+    .from(TABLE)
+    .select("shop, object_id, title, icon_url")
+    .eq("profile_id", userId)
+    .not("last_played_at", "is", null)
+    .order("last_played_at", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+    .overrideTypes<
+      Pick<LibraryRow, "shop" | "object_id" | "title" | "icon_url">,
+      { merge: false }
+    >();
+  if (error) throw error;
+  return data;
+};
+
 const push = async (
   userId: string,
   server: LibraryRow[],

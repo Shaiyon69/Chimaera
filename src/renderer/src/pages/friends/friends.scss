@@ -79,7 +79,7 @@
     justify-content: center;
     gap: 6px;
     height: 36px;
-    padding: 0 12px;
+    padding: 0 8px;
 
     &--active {
       @include globals.segment-active;
@@ -563,6 +563,29 @@
     }
   }
 
+  &__spoiler-text {
+    outline: none;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+      font: inherit;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+
+      &:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: 2px;
+      }
+    }
+  }
+
   // White on dark in every theme, because it sits on the photo.
   &__spoiler-pill {
     position: absolute;
@@ -856,6 +879,23 @@
     padding: 4px;
     border: 0;
     overflow-y: auto;
+
+    legend {
+      margin-bottom: globals.$spacing-unit;
+    }
+  }
+
+  // Who did what, then why and when, each on its own line.
+  &__row.friends__log-entry {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 8px 12px;
+    overflow-wrap: anywhere;
+
+    .friends__status {
+      white-space: normal;
+    }
   }
 
   &__sender {
@@ -863,6 +903,167 @@
     color: globals.$body-color;
     font-size: globals.$small-font-size;
     font-weight: 600;
+  }
+
+  &__channels {
+    display: flex;
+    flex-direction: column;
+    gap: calc(globals.$spacing-unit * 2);
+
+    .friends__group {
+      gap: 2px;
+    }
+
+    .friends__select {
+      min-height: 40px;
+      border-radius: 10px;
+    }
+
+    svg {
+      flex-shrink: 0;
+    }
+  }
+
+  &__server-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    h3 {
+      flex: 1;
+      overflow: hidden;
+      min-width: 0;
+      margin: 0;
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .friends__menu:not(:hover) {
+      background: transparent;
+    }
+  }
+
+  // The row holds a list below its button.
+  // Doubled, to win over the .friends__row further down.
+  &__row#{&}__row--voice {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  &__voices {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 2px 12px 8px 36px;
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+  }
+
+  &__join-call {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--gold);
+    color: #121212;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__channel-name {
+    flex: 1;
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &--unread {
+      color: var(--text);
+      font-weight: 600;
+    }
+  }
+
+  &__server-picture {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  &__levels {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+
+    .radio-field {
+      min-height: 44px;
+    }
+  }
+
+  &__category {
+    margin: 0 0 4px;
+    padding-left: 12px;
+    color: globals.$body-color;
+    font-size: globals.$small-font-size;
+    font-weight: 600;
+  }
+
+  // The whole heading is the button, in the heading's own type.
+  &__category--edit {
+    padding-left: 0;
+
+    .friends__select {
+      width: 100%;
+      min-height: 32px;
+      color: inherit;
+      font: inherit;
+    }
+  }
+
+  &__edit-mark {
+    color: var(--faint);
+  }
+
+  // Lined up with the channel rows; the plain buttons keep the names first.
+  &__row.friends__member {
+    min-height: 52px;
+    padding-left: 12px;
+    gap: 12px;
+
+    .friends__menu {
+      flex: none;
+
+      &:not(:hover) {
+        background: transparent;
+      }
+
+      + .friends__menu {
+        margin-left: -8px;
+      }
+    }
   }
 
   &__new-group {
@@ -1050,6 +1251,74 @@
   &__reactions {
     display: flex;
     gap: 4px;
+  }
+
+  &__replies {
+    padding: 4px 8px;
+    font-size: globals.$small-font-size;
+  }
+
+  &__poll {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: min(70%, 360px);
+    padding: 14px;
+    border-radius: 22px;
+    background-color: var(--glass-2);
+    box-shadow: var(--rim);
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  &__poll-question {
+    margin: 0 0 4px;
+    font-weight: 600;
+  }
+
+  // The fill behind an option is its share of the voters; the check mark is my own vote.
+  &__poll-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 12px 6px 8px;
+    border: 0;
+    border-radius: 12px;
+    background: linear-gradient(
+        color-mix(in srgb, var(--accent) 38%, transparent) 0 0
+      )
+      0 / var(--share) 100% no-repeat var(--fill);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: start;
+
+    &:hover {
+      background-color: var(--fill-hover);
+    }
+
+    &[aria-pressed="true"] {
+      font-weight: 600;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__poll-mark {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 18px;
+  }
+
+  &__poll-text {
+    flex: 1;
+    min-width: 0;
   }
 
   &__reaction {
@@ -1688,6 +1957,14 @@
       font-size: globals.$hint-font-size;
       font-weight: 600;
     }
+
+    // Plain text, so it doesn't look like a button.
+    &--none {
+      padding: 0;
+      background: none;
+      color: var(--muted);
+      font-weight: 400;
+    }
   }
 
   &__menu {
@@ -1932,50 +2209,6 @@
   &__pin {
     display: grid;
     color: var(--muted);
-  }
-
-  // Friends online now, in one row that scrolls sideways.
-  &__active {
-    display: flex;
-    flex-shrink: 0;
-    gap: 4px;
-    margin: 0;
-    padding: 4px 0;
-    overflow-x: auto;
-    list-style: none;
-    scrollbar-width: none;
-  }
-
-  &__active-person {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    width: 72px;
-    padding: 6px 4px;
-    border: 0;
-    border-radius: 16px;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-    font: inherit;
-    font-size: 12px;
-
-    &:hover {
-      background-color: var(--fill);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: -2px;
-    }
-  }
-
-  &__active-name {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   &__look {
@@ -2281,16 +2514,30 @@ html.is-mobile .friends {
     height: 40px;
   }
 
+  // The tab icons float above the nav dock; the last row scrolls clear of them.
+  .friends__scroll {
+    padding-bottom: 60px;
+  }
+
   .friends__select {
     min-height: 68px;
     padding: 8px 10px;
   }
 
+  .friends__channels .friends__select {
+    min-height: 48px;
+  }
+
   // Messenger's rows: a bigger avatar leads, name over the last message.
-  .friends__select .friends__letter,
-  .friends__select .friends__avatar img {
+  .friends__select .friends__letter {
     width: 52px;
     height: 52px;
+  }
+
+  // The photo's box has its size inline.
+  .friends__select .friends__avatar .profile-avatar {
+    width: 52px !important;
+    height: 52px !important;
   }
 
   .friends__online {
@@ -2365,7 +2612,8 @@ html.is-mobile .friends {
     white-space: nowrap;
   }
 
-  .friends__e2ee--text {
+  // "Not encrypted" stays: it is a warning, not a reassurance.
+  .friends__e2ee--text:not(.friends__e2ee--none) {
     display: none;
   }
 
@@ -2405,11 +2653,15 @@ html.is-mobile .friends {
     box-shadow: 0 0 0 1px var(--line-strong);
   }
 
-  .friends__thread > .friends__header .friends__letter--large,
-  .friends__thread > .friends__header .friends__avatar img {
+  .friends__thread > .friends__header .friends__letter--large {
     width: 40px;
     height: 40px;
     font-size: 17px;
+  }
+
+  .friends__thread > .friends__header .friends__avatar .profile-avatar {
+    width: 40px !important;
+    height: 40px !important;
   }
 
   .friends__dock {
@@ -3159,4 +3411,54 @@ html.is-mobile .friends__react-bar .friends__tool {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+// Phone: chats, groups, servers and friends as icons in their own pill above the nav dock.
+.friends__tab-pill {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 26px;
+  background: var(--bar, #121212);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.friends__tab-pill-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--muted);
+  transition:
+    background-color 0.18s var(--ease),
+    color 0.18s var(--ease);
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  &--active {
+    background-color: var(--accent-container);
+    color: color-mix(in srgb, var(--accent) 50%, #fff);
+  }
+}
+
+.friends__tab-pill-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.header .friends__my-status {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
 }
