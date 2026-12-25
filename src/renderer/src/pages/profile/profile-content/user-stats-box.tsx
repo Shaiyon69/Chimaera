@@ -46,6 +46,7 @@ function useFormatPlayTime() {
       if (minutes < MAX_MINUTES_TO_SHOW_IN_PLAYTIME) {
         return t("amount_minutes", {
           amount: minutes.toFixed(0),
+          count: Math.round(minutes),
         });
       }
 
