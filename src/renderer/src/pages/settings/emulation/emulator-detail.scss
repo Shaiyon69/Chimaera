@@ -684,6 +684,46 @@
     }
   }
 
+  &__backups {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    h4 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+  }
+
+  &__backup-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__backup-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  &__backup-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    button {
+      align-self: flex-end;
+    }
+  }
+
   &__memcard-backup-all {
     display: inline-flex;
     align-items: center;

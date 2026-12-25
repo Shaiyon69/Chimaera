@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { QuestionIcon, SyncIcon } from "@primer/octicons-react";
+import { ArchiveIcon, QuestionIcon, SyncIcon } from "@primer/octicons-react";
 
 import { Button } from "@renderer/components";
 import { getSkuRegion, getSkuRegionFlag } from "@renderer/helpers";
@@ -10,6 +10,8 @@ import type {
   EmulatorConfig,
   MemoryCardSaveRecord,
 } from "@types";
+
+import { EmulationBackups, useEmulationBackups } from "./emulation-backups";
 
 interface Props {
   config: EmulatorConfig;
@@ -40,6 +42,7 @@ export function LocalEmulatorSavesSection({ config }: Readonly<Props>) {
 
   const [saves, setSaves] = useState<LocalSaveItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const { backups, reload, backUp, backingUp } = useEmulationBackups(platforms);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -145,11 +148,29 @@ export function LocalEmulatorSavesSection({ config }: Readonly<Props>) {
                     {metadata}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  className="emulator-detail__memcard-backup-all"
+                  onClick={() => backUp(platform, save.cardFilePath, title)}
+                  disabled={backingUp !== null}
+                  aria-label={t("emulation_backup_create_name", {
+                    name: title,
+                  })}
+                >
+                  <ArchiveIcon size={14} />
+                  {t("emulation_backup_create")}
+                </button>
               </div>
             );
           })}
         </div>
       )}
+
+      <EmulationBackups
+        backups={backups}
+        onChange={reload}
+        onRestored={() => void load()}
+      />
     </section>
   );
 }

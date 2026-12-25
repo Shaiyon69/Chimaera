@@ -149,6 +149,19 @@ export type MemcardExportResult = Ps2ExportResult;
 /* ── Cloud emulation saves (`/profile/emulation-saves`) ───────────────────── */
 
 export type EmulationSavePlatform = "ps1" | "ps2" | "psp" | "gamecube" | "wii";
+/** A local copy of one save, or of a whole PS1/PS2 memory card. */
+export interface EmulationBackup {
+  file: string;
+  platform: EmulationSavePlatform;
+  label: string; // the user's name for it, "" when unset
+  title: string;
+  source: string; // where it was copied from, and where it restores to
+  createdAt: string;
+  sizeBytes: number;
+  hostname: string;
+  beforeRestore: boolean; // made by a restore, from the save it replaced
+}
+
 export type EmulationSaveEmulator =
   | "duckstation"
   | "pcsx2"

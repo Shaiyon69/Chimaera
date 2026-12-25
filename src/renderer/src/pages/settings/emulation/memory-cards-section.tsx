@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ArchiveIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
@@ -22,6 +23,7 @@ import type {
   MemoryCardSaveRecord,
 } from "@types";
 
+import { EmulationBackups, useEmulationBackups } from "./emulation-backups";
 import {
   MemoryCardScanModal,
   type MemcardScanSummary,
@@ -100,6 +102,10 @@ export function MemoryCardsSection({ config }: Readonly<Props>) {
 
   const isPs1 = config.system === "ps1";
   const api = isPs1 ? ps1Api : ps2Api;
+  const platform = isPs1 ? "ps1" : "ps2";
+  const { backups, reload, backUp, backingUp } = useEmulationBackups([
+    platform,
+  ]);
 
   const [saves, setSaves] = useState<MemoryCardSaveRecord[]>([]);
   const [scanInput, setScanInput] = useState<MemcardScanInput | null>(null);
@@ -349,6 +355,20 @@ export function MemoryCardsSection({ config }: Readonly<Props>) {
                         </button>
                         <button
                           type="button"
+                          className="emulator-detail__memcard-backup-all"
+                          onClick={() =>
+                            backUp(platform, cardFilePath, cardLabel)
+                          }
+                          disabled={backingUp !== null}
+                          aria-label={t("emulation_backup_create_name", {
+                            name: cardLabel,
+                          })}
+                        >
+                          <ArchiveIcon size={14} />
+                          {t("emulation_backup_create")}
+                        </button>
+                        <button
+                          type="button"
                           className="emulator-detail__remove"
                           onClick={() =>
                             setForgetCardTarget({ cardFilePath, cardLabel })
@@ -491,6 +511,15 @@ export function MemoryCardsSection({ config }: Readonly<Props>) {
             )}
           </>
         )}
+
+        <EmulationBackups
+          backups={backups}
+          wholeCard
+          onChange={reload}
+          onRestored={(source) =>
+            setScanInput({ autoDetect: false, manualPaths: [source] })
+          }
+        />
       </section>
 
       {scanInput && (

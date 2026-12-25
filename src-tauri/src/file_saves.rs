@@ -288,6 +288,24 @@ fn wii_saves(executable: &Path) -> Vec<Found> {
     out
 }
 
+/// Whether `path` is where one save of this platform would live for this emulator, even if none is there now.
+pub fn is_save_location(platform: &str, executable: &Path, path: &Path) -> bool {
+    let parent = path.parent();
+    match platform {
+        "psp" => ppsspp_savedata_dirs(executable).iter().any(|root| parent == Some(root)),
+        "wii" => {
+            path.file_name().is_some_and(|n| n == "data")
+                && parent.and_then(Path::file_name).is_some_and(|n| wii_game_code(&n.to_string_lossy()).is_some())
+                && dolphin_user_dirs(executable).iter().flat_map(|u| wii_roots(u)).any(|root| parent.and_then(Path::parent) == Some(&root.join("title").join("00010000")))
+        }
+        "gamecube" => {
+            path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gci"))
+                && dolphin_user_dirs(executable).iter().any(|user| path.starts_with(user.join("GC")))
+        }
+        _ => false,
+    }
+}
+
 fn discover(platform: &str, executable: &Path) -> Vec<Found> {
     let found = match platform {
         "psp" => ppsspp_saves(executable),

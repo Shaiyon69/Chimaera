@@ -46,6 +46,10 @@ impl Platform {
     fn manual_extensions(self) -> &'static [&'static str] {
         if self == Self::Ps1 { &["mcd", "mcr", "mc", "gme", "vgs", "vmp", "ps1"] } else { &["ps2", "mcd", "mc2"] }
     }
+    /// Whether a path is named like one of this system's cards.
+    pub fn is_card_name(self, path: &Path) -> bool {
+        has_extension(path, self.manual_extensions())
+    }
     fn list(self, path: &Path) -> Option<Vec<Save>> {
         if self == Self::Ps1 { memory_card::list_ps1(path) } else { memory_card::list_ps2(path) }
     }
