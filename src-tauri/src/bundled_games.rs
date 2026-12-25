@@ -222,12 +222,11 @@ pub fn seed(store: &crate::store::Store) -> Result<(), String> {
         art["updatedAt"] = json!(crate::library::now_ms());
         store.put("gameShopAssets", &key, &art)?;
         // Older versions packed the art, and the library record copied its `local:` paths. Point
-        // those at the online art. The player's own art still exists on disk and stays.
+        // those at the online art once the file is gone. A file that exists may be the player's own.
         crate::games::update(store, &key, |record| {
-            for (field, name) in [("iconUrl", "icon.png"), ("libraryHeroImageUrl", "hero.jpg"), ("logoImageUrl", "logo.png")] {
-                let packed = Path::new(game.art_dir).join(name);
+            for field in ["iconUrl", "libraryHeroImageUrl", "logoImageUrl"] {
                 let stale = match record.get(field).and_then(Value::as_str) {
-                    Some(url) => url.strip_prefix("local:").is_some_and(|path| Path::new(path).ends_with(&packed) || !Path::new(path).exists()),
+                    Some(url) => url.strip_prefix("local:").is_some_and(|path| !Path::new(path).exists()),
                     None => true,
                 };
                 if stale {
@@ -339,10 +338,19 @@ fn play_program(game: &BundledGame, dir: &Path) -> PathBuf {
 /// Linux and bb-start.exe starts on Windows) or Windows' Bloodborne.exe, which waits for it.
 /// Not the launcher, and not bb-start on Linux, which is a bash script.
 pub fn running_key(app: &AppHandle, running: &std::collections::HashSet<String>) -> Option<String> {
-    let dir = install_dir(app, &BLOODBORNE).ok()?;
+    let key = crate::games::game_key("custom", BLOODBORNE.object_id);
+    session_binaries(app, &key).iter().any(|exe| running.contains(&crate::watcher::path_key(&exe.to_string_lossy()))).then_some(key)
+}
+
+/// The programs behind the session `running_key` reports; none for any other game.
+pub fn session_binaries(app: &AppHandle, key: &str) -> Vec<PathBuf> {
+    if key != crate::games::game_key("custom", BLOODBORNE.object_id) {
+        return Vec::new();
+    }
+    let Ok(dir) = install_dir(app, &BLOODBORNE) else { return Vec::new() };
     // sysinfo reports resolved paths on Linux; Windows canonicalize would add a \\?\ prefix.
     let dir = if cfg!(windows) { dir } else { std::fs::canonicalize(&dir).unwrap_or(dir) };
-    game_binaries(&dir).iter().any(|exe| running.contains(&crate::watcher::path_key(&exe.to_string_lossy()))).then(|| crate::games::game_key("custom", BLOODBORNE.object_id))
+    game_binaries(&dir)
 }
 
 fn game_binaries(dir: &Path) -> Vec<PathBuf> {
@@ -725,21 +733,21 @@ mod tests {
         assert!(store.get("games", "custom:horizon").unwrap().is_null());
         crate::games::add_to_library(&store, "custom", "bloodborne", "Bloodborne", None).unwrap();
         assert_eq!(store.get("gameShopAssets", "custom:bloodborne").unwrap()["coverImageUrl"], json!(art(&BLOODBORNE, "cover.png")));
-        // Packed art of an older version is replaced, gone or still on disk; the player's own logo stays.
-        let old_icon = root.join("bloodborne").join("icon.png");
+        // Packed art that is gone is replaced; art on disk stays, even under a name we once packed.
+        let own_icon = root.join("bloodborne").join("icon.png");
         let own_logo = root.join("own-logo.png");
-        std::fs::write(&old_icon, b"").unwrap();
+        std::fs::write(&own_icon, b"").unwrap();
         std::fs::write(&own_logo, b"").unwrap();
         crate::games::update(&store, "custom:bloodborne", |g| {
             g.insert("libraryHeroImageUrl".into(), json!("local:/tmp/.mount_gone/bloodborne/hero.jpg"));
-            g.insert("iconUrl".into(), json!(format!("local:{}", old_icon.to_string_lossy())));
+            g.insert("iconUrl".into(), json!(format!("local:{}", own_icon.to_string_lossy())));
             g.insert("logoImageUrl".into(), json!(format!("local:{}", own_logo.to_string_lossy())));
         })
         .unwrap();
         seed(&store).unwrap();
         let record = store.get("games", "custom:bloodborne").unwrap();
         assert_eq!(record["libraryHeroImageUrl"], json!(art(&BLOODBORNE, "hero.jpg")));
-        assert_eq!(record["iconUrl"], json!(art(&BLOODBORNE, "icon.png")));
+        assert_eq!(record["iconUrl"], json!(format!("local:{}", own_icon.to_string_lossy())));
         assert_eq!(record["logoImageUrl"], json!(format!("local:{}", own_logo.to_string_lossy())));
         std::fs::remove_dir_all(&root).unwrap();
     }

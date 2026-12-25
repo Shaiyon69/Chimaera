@@ -215,10 +215,14 @@ export function GameDetailsContextProvider({
       });
 
     if (shop !== "custom") {
-      window.electron.getGameStats(objectId, shop).then((result) => {
-        if (abortController.signal.aborted) return;
-        setStats(result);
-      });
+      window.electron
+        .getGameStats(objectId, shop)
+        // An empty answer ends the wait: null means still loading.
+        .catch(() => null)
+        .then((result) => {
+          if (abortController.signal.aborted) return;
+          setStats(result ?? ({} as GameStats));
+        });
     }
 
     const assetsPromise = window.electron.getGameAssets(objectId, shop);
@@ -327,6 +331,7 @@ export function GameDetailsContextProvider({
   useEffect(() => {
     setShopDetails(null);
     setEarlyAssets(null);
+    setStats(null);
     setGame(null);
     setIsGameLoaded(false);
     setIsLoading(true);

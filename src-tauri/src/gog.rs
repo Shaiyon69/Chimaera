@@ -217,7 +217,7 @@ async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, E
 #[cfg(not(target_os = "android"))]
 async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, Error> {
     if let Some(old) = app.get_webview_window(SESSION_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<url::Url>();
     let window = WebviewWindowBuilder::new(app, SESSION_LABEL, WebviewUrl::External(HOME_URL.parse().expect("static url")))
@@ -244,7 +244,7 @@ async fn open_session(app: &AppHandle, cancel: &AtomicBool) -> Result<Session, E
         window.cookies_for_url(HOME_URL.parse().expect("static url")).map_err(|e| Error::Transport(format!("gog cookies: {e}")))
     }
     .await;
-    let _ = window.destroy();
+    crate::webview_memory::destroy(&window);
     session_from_cookies(cookie_header(&cookies?)).await
 }
 
@@ -295,7 +295,7 @@ fn show_integrations(app: &AppHandle) {
 /// startGogOAuth: the gog.com login; the account is saved once menu.gog.com reports it signed in.
 pub fn start_login(app: &AppHandle) -> Result<(), String> {
     if let Some(old) = app.get_webview_window(LOGIN_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let done = Arc::new(AtomicBool::new(false));
     let handle = app.clone();
@@ -325,7 +325,7 @@ pub fn start_login(app: &AppHandle) -> Result<(), String> {
                 #[cfg(target_os = "android")]
                 crate::phone_web::close_sign_in(&window);
                 #[cfg(not(target_os = "android"))]
-                let _ = window.destroy();
+                crate::webview_memory::destroy(&window);
                 match save_account(&app, &session, avatar) {
                     Ok(()) => {
                         let _ = app.emit("on-gog-connected", ());
@@ -904,7 +904,7 @@ async fn clear_webview_data(app: &AppHandle) {
         return;
     }
     if let Some(old) = app.get_webview_window(SESSION_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     match WebviewWindowBuilder::new(app, SESSION_LABEL, WebviewUrl::External("about:blank".parse().expect("static url"))).visible(false).data_directory(dir).build() {
         Ok(window) => {
@@ -913,7 +913,7 @@ async fn clear_webview_data(app: &AppHandle) {
             }
             // The clear is asynchronous; give it a moment before the webview goes.
             tokio::time::sleep(Duration::from_secs(1)).await;
-            let _ = window.destroy();
+            crate::webview_memory::destroy(&window);
         }
         Err(e) => eprintln!("[gog] failed to open the GOG webview to clear it: {e}"),
     }

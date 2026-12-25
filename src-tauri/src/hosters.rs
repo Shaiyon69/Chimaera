@@ -226,7 +226,7 @@ impl Drop for CloseWindows {
     fn drop(&mut self) {
         for (label, window) in self.app.webview_windows() {
             if label.starts_with(self.prefix) {
-                let _ = window.destroy();
+                crate::webview_memory::destroy(&window);
             }
         }
     }
@@ -257,7 +257,7 @@ async fn datanodes_all(app: &AppHandle, uris: &[String]) -> Result<Vec<String>, 
     let pages = uris.iter().map(|uri| uri.parse::<url::Url>().map_err(|_| format!("Invalid datanodes URL: {uri}"))).collect::<Result<Vec<_>, _>>()?;
     let page = pages.first().cloned().ok_or(MULTIPART_INVALID)?;
     if let Some(old) = app.get_webview_window(DATANODES_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     // None means the window closed.
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Option<String>>();
@@ -327,7 +327,7 @@ async fn datanodes_all(app: &AppHandle, uris: &[String]) -> Result<Vec<String>, 
             None => break,
         }
     }
-    let _ = window.destroy();
+    crate::webview_memory::destroy(&window);
     close_datanodes_popups(app);
     // The checks passed so far are kept; the parts after them resolve on their own when their turn comes.
     if found.is_empty() {
@@ -507,7 +507,7 @@ async fn fuckingfast(app: &AppHandle, uri: &str) -> Result<String, String> {
     page.set_fragment(None);
     let _turn = ONE_AT_A_TIME.lock().await;
     if let Some(old) = app.get_webview_window(FUCKINGFAST_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Result<String, String>>();
     let window = WebviewWindowBuilder::new(app, FUCKINGFAST_LABEL, WebviewUrl::External(page))
@@ -528,7 +528,7 @@ async fn fuckingfast(app: &AppHandle, uri: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let _close = CloseWindows { app: app.clone(), prefix: FUCKINGFAST_LABEL };
     let result = tokio::time::timeout(FUCKINGFAST_TIMEOUT, rx.recv()).await;
-    let _ = window.destroy();
+    crate::webview_memory::destroy(&window);
     match result {
         Ok(Some(result)) => result,
         _ => Err(FUCKINGFAST_TIMEOUT_ERROR.into()),

@@ -462,7 +462,7 @@ pub fn close_game(store: &Store, shop: &str, object_id: &str) -> Result<Value, S
 /// The "launching game" splash: hidden until its page calls showGameLauncherWindow.
 pub fn open_launcher_window(app: &AppHandle, shop: &str, object_id: &str) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window(LAUNCHER_LABEL) {
-        let _ = existing.destroy();
+        crate::webview_memory::destroy(&existing);
     }
     let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("shop", shop).append_pair("objectId", object_id).finish();
     let mut builder = WebviewWindowBuilder::new(app, LAUNCHER_LABEL, WebviewUrl::App(format!("tauri.html#/game-launcher?{query}").into()));
@@ -490,7 +490,7 @@ pub fn open_launcher_window(app: &AppHandle, shop: &str, object_id: &str) -> Res
 
 pub fn close_launcher_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LAUNCHER_LABEL) {
-        let _ = window.close();
+        crate::webview_memory::destroy(&window);
     }
 }
 

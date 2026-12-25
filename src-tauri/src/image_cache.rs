@@ -11,7 +11,8 @@ use image::{DynamicImage, ImageFormat, ImageReader, Rgba};
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Response, StatusCode};
 
-const MAX_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
+/// Phones have less room; dropped pictures are fetched again.
+const MAX_CACHE_BYTES: u64 = if cfg!(mobile) { 256 } else { 1024 } * 1024 * 1024;
 
 // One client so requests reuse the HTTPS connection instead of a new handshake each.
 pub(crate) static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(reqwest::Client::new);
@@ -193,27 +194,33 @@ pub async fn serve(dir: &Path, url: &str, user_agent: Option<&str>) -> Response<
 
 const ICON_SIZE: u32 = 128;
 
-/// A picture cut to a circle, as a PNG file any notification service can draw.
-pub async fn round_icon(dir: &Path, url: &str) -> Option<PathBuf> {
-    let url = url::Url::parse(url).ok().filter(|u| u.scheme() == "https")?;
-    let key = cache_key(&format!("{url}#round"));
+/// A picture cut to a square, or a circle, as a PNG file any notification service can draw.
+pub async fn toast_icon(dir: &Path, url: &str, circle: bool) -> Option<PathBuf> {
+    let key = cache_key(&format!("{url}#{}", if circle { "round" } else { "square" }));
     if let Some(file) = find_cached(dir, &key) {
         return Some(file);
     }
-    let picture = serve(dir, url.as_str(), None).await;
+    let picture = match url.strip_prefix("local:") {
+        // The user's own game art. People's pictures come from the server and never name a file here.
+        Some(path) if !circle => tokio::fs::read(path).await.ok()?,
+        _ => {
+            let url = url::Url::parse(url).ok().filter(|u| u.scheme() == "https")?;
+            serve(dir, url.as_str(), None).await.into_body()
+        }
+    };
     let dir = dir.to_path_buf();
     tauri::async_runtime::spawn_blocking(move || {
-        store(&dir, &key, "png", &round(picture.body())?).ok()?;
+        store(&dir, &key, "png", &icon(&picture, circle)?).ok()?;
         find_cached(&dir, &key)
     })
     .await
     .ok()?
 }
 
-fn round(bytes: &[u8]) -> Option<Vec<u8>> {
+fn icon(bytes: &[u8], circle: bool) -> Option<Vec<u8>> {
     let mut icon = image::load_from_memory(bytes).ok()?.resize_to_fill(ICON_SIZE, ICON_SIZE, FilterType::CatmullRom).into_rgba8();
     let radius = ICON_SIZE as f32 / 2.0;
-    for (x, y, pixel) in icon.enumerate_pixels_mut() {
+    for (x, y, pixel) in icon.enumerate_pixels_mut().filter(|_| circle) {
         let from_center = (x as f32 + 0.5 - radius).hypot(y as f32 + 0.5 - radius);
         pixel.0[3] = (f32::from(pixel.0[3]) * (radius - from_center + 0.5).clamp(0.0, 1.0)) as u8;
     }
@@ -314,14 +321,16 @@ mod tests {
     }
 
     #[test]
-    fn round_icons_are_square_with_clear_corners() {
+    fn toast_icons_are_square_and_circles_have_clear_corners() {
         let mut photo = Vec::new();
         image::RgbImage::from_pixel(300, 200, image::Rgb([255; 3])).write_to(&mut Cursor::new(&mut photo), ImageFormat::Jpeg).unwrap();
-        let icon = image::load_from_memory(&round(&photo).unwrap()).unwrap().into_rgba8();
+        let icon = image::load_from_memory(&super::icon(&photo, true).unwrap()).unwrap().into_rgba8();
         assert_eq!(icon.dimensions(), (ICON_SIZE, ICON_SIZE));
         assert_eq!(icon.get_pixel(0, 0).0[3], 0);
         assert_eq!(icon.get_pixel(64, 64).0[3], 255);
-        assert!(round(b"not an image").is_none());
+        let square = image::load_from_memory(&super::icon(&photo, false).unwrap()).unwrap().into_rgba8();
+        assert_eq!(square.get_pixel(0, 0).0[3], 255);
+        assert!(super::icon(b"not an image", true).is_none());
     }
 
     #[test]

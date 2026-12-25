@@ -50,3 +50,11 @@ test("leaves an already converted URL alone", () => {
     `url("${converted}")`
   );
 });
+
+test("keeps quotes and parens in a plain URL's file name", () => {
+  const path = "/s/Baldur's Gate (GOTY)/a b.jpeg";
+  assert.equal(
+    rewriteLocalUrls(`local:${encodeURI(path)}`, convert),
+    `http://local.localhost/${encodeURIComponent(path)}`
+  );
+});

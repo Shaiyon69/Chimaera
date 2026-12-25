@@ -1,4 +1,9 @@
-import { findBundledGame } from "@shared";
+import {
+  findBundledGame,
+  hideVideoTags,
+  INERT_VIDEO_TAG,
+  restoreVideoTags,
+} from "@shared";
 import {
   useContext,
   useEffect,
@@ -14,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { useArtAccent } from "@renderer/components/game-art/art-accent";
 
 import { HeroPanel } from "./hero";
+import { LocalScreenshots } from "./local-screenshots/local-screenshots";
 import { GallerySlider } from "./gallery-slider/gallery-slider";
 import { Sidebar } from "./sidebar/sidebar";
 import { SimilarGames } from "./similar-games/similar-games";
@@ -48,8 +54,16 @@ const processMediaElements = (document: Document) => {
   });
 
   // Handle videos the same way
-  const $videos = Array.from(document.querySelectorAll("video"));
+  const $videos = Array.from(
+    document.querySelectorAll<HTMLElement>(INERT_VIDEO_TAG)
+  );
   $videos.forEach(($video) => {
+    // Played by the description's observer, only while on screen.
+    if ($video.hasAttribute("autoplay")) {
+      $video.removeAttribute("autoplay");
+      $video.dataset.autoplay = "";
+      $video.setAttribute("preload", "none");
+    }
     $video.removeAttribute("width");
     $video.removeAttribute("height");
     $video.removeAttribute("style");
@@ -88,13 +102,13 @@ export function GameDetailsContent() {
     const aboutTheGame = shopDetails?.about_the_game;
     if (aboutTheGame) {
       const document = new DOMParser().parseFromString(
-        aboutTheGame,
+        hideVideoTags(aboutTheGame),
         "text/html"
       );
 
       processMediaElements(document);
 
-      return document.body.outerHTML;
+      return restoreVideoTags(document.body.outerHTML);
     }
 
     if (game?.shop === "custom") {
@@ -110,7 +124,10 @@ export function GameDetailsContent() {
     const short = shopDetails?.short_description?.trim();
     if (!short) return null;
     const body = new DOMParser()
-      .parseFromString(shopDetails?.about_the_game ?? "", "text/html")
+      .parseFromString(
+        hideVideoTags(shopDetails?.about_the_game ?? ""),
+        "text/html"
+      )
       .body.textContent?.replace(/\s+/g, " ")
       .trim();
     return body?.startsWith(short.slice(0, 60)) ? null : short;
@@ -155,6 +172,21 @@ export function GameDetailsContent() {
       images.forEach((img) => img.removeEventListener("load", onMediaLoad));
     };
   }, [aboutTheGame]);
+
+  // Steam's description clips would otherwise all load and loop at once, on screen or not.
+  useEffect(() => {
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const video = target as HTMLVideoElement;
+        if (isIntersecting) video.play().catch(() => {});
+        else video.pause();
+      }
+    });
+    descriptionRef.current
+      ?.querySelectorAll("video[data-autoplay]")
+      .forEach((video) => observer.observe(video));
+    return () => observer.disconnect();
+  }, [aboutTheGame, isPending]);
 
   const handleEditGameClick = () => {
     setGameOptionsInitialCategory("assets");
@@ -374,6 +406,14 @@ export function GameDetailsContent() {
                 <GallerySlider />
               )}
             </section>
+
+            {shop && objectId && (
+              <LocalScreenshots
+                key={`${shop}:${objectId}`}
+                objectId={objectId}
+                shop={shop}
+              />
+            )}
 
             <section className="game-details__section">
               {(isPending || shopDetails?.about_the_game) && (

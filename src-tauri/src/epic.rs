@@ -303,7 +303,7 @@ fn show_integrations(app: &AppHandle) {
 /// startEpicAuth: Epic's login page; the account is saved once its redirect page hands out a code.
 pub fn start_login(app: &AppHandle) -> Result<(), String> {
     if let Some(old) = app.get_webview_window(LOGIN_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let done = Arc::new(AtomicBool::new(false));
     let handle = app.clone();
@@ -329,7 +329,7 @@ pub fn start_login(app: &AppHandle) -> Result<(), String> {
                 #[cfg(target_os = "android")]
                 crate::phone_web::close_sign_in(&window);
                 #[cfg(not(target_os = "android"))]
-                let _ = window.destroy();
+                crate::webview_memory::destroy(&window);
                 match result.map_err(|e| e.message()).and_then(|session| save_account(&app, &session)) {
                     Ok(()) => {
                         eprintln!("[epic] login completed");
@@ -890,7 +890,7 @@ async fn clear_webview_data(app: &AppHandle) {
     }
     const CLEAR_LABEL: &str = "epic-clear";
     if let Some(old) = app.get_webview_window(CLEAR_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     match WebviewWindowBuilder::new(app, CLEAR_LABEL, WebviewUrl::External("about:blank".parse().expect("static url"))).visible(false).data_directory(dir).build() {
         Ok(window) => {
@@ -899,7 +899,7 @@ async fn clear_webview_data(app: &AppHandle) {
             }
             // The clear is asynchronous; give it a moment before the webview goes.
             tokio::time::sleep(Duration::from_secs(1)).await;
-            let _ = window.destroy();
+            crate::webview_memory::destroy(&window);
         }
         Err(e) => eprintln!("[epic] failed to open the Epic webview to clear it: {e}"),
     }

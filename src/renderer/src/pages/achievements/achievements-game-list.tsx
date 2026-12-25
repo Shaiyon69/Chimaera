@@ -65,6 +65,7 @@ export function AchievementsGameList({
                 <img
                   src={iconImage(icon, 44)}
                   alt=""
+                  loading="lazy"
                   decoding="async"
                   onLoad={tintFromArt}
                 />

@@ -9,14 +9,21 @@ export const rewriteLocalUrls = (
   convert: (path: string) => string
 ) => {
   if (!value.includes("local:")) return value;
-  return value.replace(LOCAL_URL, (_, prefix: string, rawPath: string) => {
-    let path = rawPath;
+  const convertPath = (rawPath: string) => {
     // Callers often encodeURI the path for CSS; Electron's handler decodes it too.
     try {
-      path = decodeURI(rawPath);
+      return convert(decodeURI(rawPath));
     } catch {
       // Not encoded: a literal % in the file name.
+      return convert(rawPath);
     }
-    return prefix + convert(path);
-  });
+  };
+  // A plain URL is one path to its end: quotes and parens in it belong to the file name.
+  if (value.startsWith("local:") && !value.startsWith("local://localhost/")) {
+    return convertPath(value.slice("local:".length));
+  }
+  return value.replace(
+    LOCAL_URL,
+    (_, prefix: string, rawPath: string) => prefix + convertPath(rawPath)
+  );
 };

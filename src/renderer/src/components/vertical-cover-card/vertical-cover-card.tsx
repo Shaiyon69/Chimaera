@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { cachedImage } from "@shared";
+import { iconImage } from "@shared";
 
 import {
   isAnimatedCoverCandidate,
@@ -21,6 +21,8 @@ export interface VerticalCoverCardProps
   useClassicsLayout?: boolean;
   showTitleTooltip?: boolean;
 }
+
+const COVER_SIZE = 300;
 
 export function VerticalCoverCard({
   gameTitle,
@@ -54,8 +56,9 @@ export function VerticalCoverCard({
     coverImageUrl,
     isAnimatedCover && !autoplayAnimatedArtwork && Boolean(coverPoster)
   );
-  const displayCoverUrl = cachedImage(
-    (shouldHoldFrame && coverPoster ? coverPoster : coverImageUrl) ?? undefined
+  const displayCoverUrl = iconImage(
+    (shouldHoldFrame && coverPoster ? coverPoster : coverImageUrl) ?? undefined,
+    COVER_SIZE
   );
 
   useEffect(() => {

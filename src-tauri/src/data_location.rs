@@ -35,6 +35,15 @@ impl<R: tauri::Runtime> DataDir for tauri::path::PathResolver<R> {
                 std::fs::create_dir_all(dir)?;
                 Ok(dir.clone())
             }
+            // Android answers on its main thread, and every picture asks for this folder.
+            None if cfg!(mobile) => {
+                static DIR: OnceLock<PathBuf> = OnceLock::new();
+                if let Some(dir) = DIR.get() {
+                    return Ok(dir.clone());
+                }
+                let dir = self.app_data_dir()?;
+                Ok(DIR.get_or_init(|| dir).clone())
+            }
             None => self.app_data_dir(),
         }
     }

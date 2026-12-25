@@ -1,6 +1,7 @@
 import { useGamePrice } from "@renderer/hooks/use-game-prices";
 import { useWishlist } from "@renderer/hooks/use-wishlist";
 import { logger } from "@renderer/logger";
+import { hideVideoTags, INERT_VIDEO_TAG, restoreVideoTags } from "@shared";
 import { StarIcon } from "@phosphor-icons/react";
 import {
   formatNumber,
@@ -48,6 +49,7 @@ import {
   GameSettingsModal,
   Hero,
   HowLongToBeatBox,
+  LocalScreenshotsBox,
   PlaytimeBar,
   ProtonDBSection,
   RequirementsToPlay,
@@ -82,6 +84,7 @@ import {
   GAME_SIDEBAR_PROTONDB_ID,
   GAME_SIDEBAR_REGION_ID,
   GAME_SIDEBAR_REQUIREMENTS_ID,
+  GAME_SIDEBAR_SCREENSHOTS_ID,
   GAME_SIDEBAR_STATS_ID,
   getGameSimilarGameItemId,
 } from "../../components/pages/game/navigation";
@@ -92,8 +95,8 @@ import { extractGenreNames } from "./game-metadata";
 import "./game.scss";
 
 const DESCRIPTION_HEADING_SELECTOR = "h1, h2, h3, h4, h5, h6";
-const DESCRIPTION_MEDIA_SELECTOR = "img, video";
-const DESCRIPTION_MEDIA_SOURCE_SELECTOR = "img, video, source, track";
+const DESCRIPTION_MEDIA_SELECTOR = `img, ${INERT_VIDEO_TAG}`;
+const DESCRIPTION_MEDIA_SOURCE_SELECTOR = `${DESCRIPTION_MEDIA_SELECTOR}, source, track`;
 const DESCRIPTION_RENDERABLE_SELECTOR = [
   DESCRIPTION_HEADING_SELECTOR,
   DESCRIPTION_MEDIA_SELECTOR,
@@ -234,9 +237,7 @@ function sanitizeDescriptionAttribute(element: Element, attribute: Attr) {
   element.setAttribute(attribute.name, normalizeDescriptionUrl(value));
 }
 
-function normalizeDescriptionMediaElement(
-  mediaElement: HTMLImageElement | HTMLVideoElement
-) {
+function normalizeDescriptionMediaElement(mediaElement: HTMLElement) {
   mediaElement.removeAttribute("width");
   mediaElement.removeAttribute("height");
   mediaElement.removeAttribute("style");
@@ -302,7 +303,7 @@ function preprocessSteamDescriptionDocument(html: string) {
   }
 
   const parser = new DOMParser();
-  const document = parser.parseFromString(html, "text/html");
+  const document = parser.parseFromString(hideVideoTags(html), "text/html");
 
   for (const element of document.querySelectorAll(
     DESCRIPTION_DISALLOWED_SELECTORS
@@ -327,10 +328,10 @@ function preprocessSteamDescriptionDocument(html: string) {
     normalizeDescriptionMediaElement(image);
   });
 
-  const videos = Array.from(document.querySelectorAll("video"));
+  const videos = Array.from(
+    document.querySelectorAll<HTMLElement>(INERT_VIDEO_TAG)
+  );
   videos.forEach((video) => {
-    video.muted = true;
-    video.playsInline = true;
     video.setAttribute("muted", "");
     video.setAttribute("playsinline", "");
     normalizeDescriptionMediaElement(video);
@@ -633,7 +634,7 @@ export default function Game() {
       shopDetails?.detailed_description ?? ""
     );
 
-    return buildDescriptionSections(document);
+    return buildDescriptionSections(document).map(restoreVideoTags);
   }, [shopDetails?.detailed_description]);
   const hasDescription = descriptionBlocks.length > 0;
   const hasMedia =
@@ -1767,9 +1768,19 @@ export default function Game() {
                   />
                 )}
 
+                <LocalScreenshotsBox
+                  key={`${shop}:${objectId}`}
+                  shop={shop!}
+                  objectId={objectId!}
+                  isGameRunning={isGameRunning}
+                  focusId={GAME_SIDEBAR_SCREENSHOTS_ID}
+                  focusNavigationOrder={5}
+                  focusNavigationOverrides={sidebarCarouselNavigationOverrides}
+                />
+
                 <FocusItem
                   id={GAME_SIDEBAR_METADATA_ID}
-                  navigationOrder={5}
+                  navigationOrder={6}
                   navigationOverrides={sidebarCarouselNavigationOverrides}
                   asChild
                 >
@@ -1857,7 +1868,7 @@ export default function Game() {
                   <RequirementsToPlay
                     shopDetails={shopDetails}
                     focusId={GAME_SIDEBAR_REQUIREMENTS_ID}
-                    focusNavigationOrder={6}
+                    focusNavigationOrder={7}
                     focusNavigationOverrides={
                       sidebarCarouselNavigationOverrides
                     }
@@ -1867,7 +1878,7 @@ export default function Game() {
                 <SupportedLanguages
                   shopDetails={shopDetails}
                   focusId={GAME_SIDEBAR_LANGUAGES_ID}
-                  focusNavigationOrder={7}
+                  focusNavigationOrder={8}
                   focusNavigationOverrides={sidebarLanguagesNavigationOverrides}
                 />
               </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 // Type-only: hls.js (~1 MB) is imported on demand when an HLS trailer plays.
 import type Hls from "hls.js";
 
@@ -34,10 +34,45 @@ export function useHlsVideo(
   log: HlsVideoLogger = defaultLogger
 ) {
   const hlsRef = useRef<Hls | null>(null);
+  const [seen, setSeen] = useState(false);
+
+  // A trailer off screen neither downloads nor plays; it goes on when it comes back.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return undefined;
+
+    let visible = false;
+    let resume = false;
+    const hold = () => {
+      if (visible || video.paused) return;
+      if (document.pictureInPictureElement === video) return;
+      resume = true;
+      video.pause();
+    };
+    const observer = new IntersectionObserver((entries) => {
+      visible = entries[entries.length - 1].isIntersecting;
+      if (!visible) {
+        hold();
+        return;
+      }
+      setSeen(true);
+      if (resume) {
+        resume = false;
+        video.play().catch(() => {});
+      }
+    });
+    observer.observe(video);
+    video.addEventListener("play", hold);
+
+    return () => {
+      observer.disconnect();
+      video.removeEventListener("play", hold);
+    };
+  }, [videoRef]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !videoSrc || !load) return;
+    if (!video || !videoSrc || !load || !seen) return;
 
     const isHls = videoType === "application/x-mpegURL";
 
@@ -56,6 +91,10 @@ export function useHlsVideo(
           const hls = new Hls({
             enableWorker: true,
             lowLatencyMode: false,
+            // The defaults fetch the best quality and up to 60 MB ahead.
+            capLevelToPlayerSize: true,
+            maxBufferLength: 10,
+            maxMaxBufferLength: 20,
           });
 
           hlsRef.current = hls;
@@ -116,7 +155,7 @@ export function useHlsVideo(
       cancelled = true;
       cleanup?.();
     };
-  }, [videoRef, videoSrc, videoType, load, autoplay, muted, loop, log]);
+  }, [videoRef, videoSrc, videoType, load, seen, autoplay, muted, loop, log]);
 
   useEffect(() => {
     const video = videoRef.current;

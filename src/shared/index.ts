@@ -54,6 +54,7 @@ export * from "./finished-download-step";
 export * from "./format-bit-rate";
 export * from "./download-directories";
 export * from "./html-sanitizer";
+export * from "./inert-video";
 export * from "./language-flags";
 export * from "./use-hls-video";
 export * from "./use-souvenir-content-warning";

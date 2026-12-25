@@ -200,7 +200,7 @@ pub fn close_editor(app: &AppHandle, id: Option<&str>) {
     let wanted = id.map(editor_label);
     for (label, window) in app.webview_windows() {
         if label.starts_with(EDITOR_PREFIX) && wanted.as_ref().is_none_or(|w| *w == label) {
-            let _ = window.close();
+            crate::webview_memory::destroy(&window);
         }
     }
 }

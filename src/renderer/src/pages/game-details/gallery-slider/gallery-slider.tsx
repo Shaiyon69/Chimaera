@@ -168,6 +168,7 @@ export function GallerySlider() {
           id: String(image.id),
           type: "image",
           src: image.path_full,
+          poster: image.path_thumbnail,
           alt: t("screenshot", { number: String(index + 1) }),
         });
       });
@@ -248,7 +249,12 @@ export function GallerySlider() {
                 >
                   <img
                     className="gallery-slider__media"
-                    src={item.src}
+                    // Full pictures are ~600 KB each, so only this slide and its neighbours load.
+                    src={
+                      Math.abs(index - selectedIndex) <= 1
+                        ? item.src
+                        : iconImage(item.poster, 100)
+                    }
                     alt={item.alt}
                     loading="lazy"
                   />

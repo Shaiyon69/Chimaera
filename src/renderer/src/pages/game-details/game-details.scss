@@ -218,6 +218,8 @@
   &__cover {
     width: 150px;
     height: auto;
+    // Holds a poster's box until the picture loads, then its own shape.
+    aspect-ratio: auto 2 / 3;
     max-height: 225px;
     flex-shrink: 0;
     object-fit: contain;
