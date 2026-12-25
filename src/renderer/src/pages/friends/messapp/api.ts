@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 import { themeRow, type ChatLook } from "./chat-look-core";
 import { logger } from "@renderer/logger";
 
@@ -12,6 +14,7 @@ import type { DmMember } from "./recency";
 import { pairRooms } from "./dm-rooms-core";
 import { shareInFlight } from "./in-flight-core";
 import { parseMessageChange, parseMessageInsert } from "./realtime-core";
+import { parseChannelEvent, type ChannelEvent } from "./servers-core";
 import type { MessageReaction } from "./reactions-core";
 import { reportRow, type ReportReason, type ReportTarget } from "./report-core";
 
@@ -76,7 +79,7 @@ const MESSAGE_WITH_REACTIONS = `${MESSAGE_COLUMNS}, message_reactions(profile_id
 
 const PROFILE_COLUMNS = "id, username, unique_tag, public_key";
 
-const orThrow = <T>({
+export const orThrow = <T>({
   data,
   error,
 }: {
@@ -154,12 +157,40 @@ const withChimaeraProfiles = async (
 
 // Kept from the last friends load, so the inbox can stay quiet about them in groups too.
 let blockedIds: ReadonlySet<string> = new Set();
+let blocksLoaded = false;
+const blockListeners = new Set<() => void>();
+const keepBlocked = (ids: ReadonlySet<string>) => {
+  blockedIds = ids;
+  blockListeners.forEach((listener) => listener());
+};
+// The next account on this device has its own list.
+messapp.auth.onAuthStateChange((event) => {
+  if (event !== "SIGNED_OUT") return;
+  blocksLoaded = false;
+  keepBlocked(new Set());
+});
 // Counts my blocks and unblocks, so a list read before one is not kept.
 let blockChanges = 0;
 export const isBlocked = (id: string) => blockedIds.has(id);
+export const blockedList = () => [...blockedIds];
+
+const subscribeToBlocks = (listener: () => void) => {
+  blockListeners.add(listener);
+  return () => {
+    blockListeners.delete(listener);
+  };
+};
+
+/** Whom I blocked, or null until the server has said. */
+export const useBlockedIds = () =>
+  useSyncExternalStore(subscribeToBlocks, () =>
+    blocksLoaded ? blockedIds : null
+  );
 
 /** Whom I blocked. The table also shows who blocked me; the app never tells that. */
-const fetchBlockedIds = async (myId: string): Promise<ReadonlySet<string>> => {
+export const fetchBlockedIds = async (
+  myId: string
+): Promise<ReadonlySet<string>> => {
   const before = blockChanges;
   const rows = orThrow<{ blocked_id: string }[]>(
     await messapp
@@ -168,7 +199,8 @@ const fetchBlockedIds = async (myId: string): Promise<ReadonlySet<string>> => {
       .eq("blocker_id", myId)
   );
   if (before !== blockChanges) return fetchBlockedIds(myId);
-  blockedIds = new Set(rows.map((row) => row.blocked_id));
+  blocksLoaded = true;
+  keepBlocked(new Set(rows.map((row) => row.blocked_id)));
   return blockedIds;
 };
 
@@ -196,7 +228,7 @@ export const blockUser = async (myId: string, targetId: string) => {
       )
   );
   blockChanges += 1;
-  blockedIds = new Set([...blockedIds, targetId]);
+  keepBlocked(new Set([...blockedIds, targetId]));
 };
 
 export const unblockUser = async (myId: string, targetId: string) => {
@@ -207,7 +239,7 @@ export const unblockUser = async (myId: string, targetId: string) => {
       .match({ blocker_id: myId, blocked_id: targetId })
   );
   blockChanges += 1;
-  blockedIds = new Set([...blockedIds].filter((id) => id !== targetId));
+  keepBlocked(new Set([...blockedIds].filter((id) => id !== targetId)));
 };
 
 /** Who may reach me. The server enforces both. */
@@ -408,7 +440,7 @@ export const sendMessage = async (
 
 /* RLS lets only the author edit or delete. A row it refuses comes back as no
    rows rather than an error, so both calls check that something changed. */
-const changedOrThrow = (rows: { id: string }[]) => {
+export const changedOrThrow = (rows: { id: string }[]) => {
   if (!rows.length) throw new Error("Message was not changed");
 };
 
@@ -470,12 +502,27 @@ const fetchGroupRooms = async () => {
 };
 
 /** RLS leaves out people with no tie to me, such as a stranger who left the group. */
-export const fetchProfiles = async (ids: string[]) =>
-  withChimaeraProfiles(
-    orThrow<MessappProfile[]>(
-      await messapp.from("profiles").select(PROFILE_COLUMNS).in("id", ids)
-    )
-  );
+// The ids go in the address, which has a length limit.
+const PROFILES_PER_REQUEST = 100;
+
+export const fetchProfiles = async (ids: string[]) => {
+  const requests: Promise<MessappProfile[]>[] = [];
+  for (let i = 0; i < ids.length; i += PROFILES_PER_REQUEST) {
+    const some = ids.slice(i, i + PROFILES_PER_REQUEST);
+    requests.push(
+      (async () =>
+        withChimaeraProfiles(
+          orThrow<MessappProfile[]>(
+            await messapp
+              .from("profiles")
+              .select(PROFILE_COLUMNS)
+              .in("id", some)
+          )
+        ))()
+    );
+  }
+  return (await Promise.all(requests)).flat();
+};
 
 export const fetchGroups = shareInFlight(
   async (): Promise<ChatGroup[] | null> => {
@@ -533,7 +580,7 @@ export const fetchDmMembers = shareInFlight(async () => {
 });
 
 export const fetchLastMessage = shareInFlight(
-  async (roomId: string) =>
+  async (roomId: string, exceptFrom: string[] = []) =>
     orThrow<DmMessage[]>(
       await messapp
         .from("messages")
@@ -541,10 +588,11 @@ export const fetchLastMessage = shareInFlight(
         .eq("dm_room_id", roomId)
         .eq("origin", ORIGIN)
         .eq("is_deleted", false)
+        .notIn("profile_id", exceptFrom)
         .order("created_at", { ascending: false })
         .limit(1)
     )[0] ?? null,
-  (roomId) => roomId
+  (roomId, exceptFrom = []) => [roomId, ...exceptFrom].join()
 );
 
 /** One Chimaera message by id, or null when it is another app's, deleted, or hidden by RLS. */
@@ -683,6 +731,16 @@ export const onChatEvent = (listener: (event: ChatEvent) => void) => {
   };
 };
 
+const friendListeners = new Set<() => void>();
+
+/** A friend request was sent, answered or taken back, or someone was blocked. */
+export const onFriendsChange = (listener: () => void) => {
+  friendListeners.add(listener);
+  return () => {
+    friendListeners.delete(listener);
+  };
+};
+
 interface RoomLook {
   id: string;
   theme_id: string | null;
@@ -697,6 +755,21 @@ export const onRoomLook = (listener: (room: RoomLook) => void) => {
   lookListeners.add(listener);
   return () => {
     lookListeners.delete(listener);
+  };
+};
+
+const serverListeners = new Set<(message: ChannelEvent | null) => void>();
+
+/**
+ * A new message in one of my servers' channels, or null when a server or its channels changed.
+ * Also from the inbox's `user:` channel.
+ */
+export const onServerEvent = (
+  listener: (message: ChannelEvent | null) => void
+) => {
+  serverListeners.add(listener);
+  return () => {
+    serverListeners.delete(listener);
   };
 };
 
@@ -724,10 +797,14 @@ export const saveLook = async (roomId: string, change: Partial<ChatLook>) => {
   if (error) throw error;
 };
 
-/** Every new Chimaera message in any of my rooms, for unread tracking. */
+/**
+ * Every new Chimaera message in any of my rooms, for unread tracking, and every new message in
+ * a channel I can see, threads included.
+ */
 export const subscribeToInbox = (
   userId: string,
-  onMessage: (message: DmMessage & { dm_room_id: string }) => void
+  onMessage: (message: DmMessage & { dm_room_id: string }) => void,
+  onChannelMessage: (message: ChannelEvent) => void
 ) => {
   const channel = messapp
     .channel(`user:${userId}`, { config: { private: true } })
@@ -737,11 +814,40 @@ export const subscribeToInbox = (
       for (const listener of chatListeners) listener(event);
     });
   }
+  for (const event of ["friendships", "user_relationships"]) {
+    channel.on("broadcast", { event }, () => {
+      for (const listener of friendListeners) listener();
+    });
+  }
   channel.on("broadcast", { event: "dm_rooms" }, ({ payload }) => {
     if (typeof payload?.id !== "string") return;
     for (const listener of lookListeners) listener(payload as RoomLook);
   });
-  channel.subscribe();
+  channel.on("broadcast", { event: "channel_activity" }, ({ payload }) => {
+    const threadId = payload?.thread_root_id ?? null;
+    const message = parseChannelEvent(payload, threadId);
+    if (!message || isBlocked(payload.profile_id)) return;
+    onChannelMessage(message);
+    // A thread's replies do not make the channel unread.
+    if (threadId) return;
+    for (const listener of serverListeners) listener(message);
+  });
+  for (const event of ["servers", "server_layout"]) {
+    channel.on("broadcast", { event }, () => {
+      for (const listener of serverListeners) listener(null);
+    });
+  }
+  let joined = false;
+  channel.subscribe((status) => {
+    if (status !== "SUBSCRIBED") return;
+    // Joined again after a lost connection: what was announced meanwhile is gone.
+    if (joined) {
+      for (const listener of serverListeners) listener(null);
+      for (const listener of chatListeners) listener("chat_groups");
+      for (const listener of friendListeners) listener();
+    }
+    joined = true;
+  });
 
   return () => {
     void messapp.removeChannel(channel);

@@ -78,6 +78,8 @@ import { decryptDm, encryptDm, type DmKeyring } from "./messapp/dm-crypto";
 import { classifyUnlockError, isNetworkError } from "./messapp/errors";
 import { toggleMuted, useMutedChats } from "./messapp/muted-chats";
 import { markRead } from "./messapp/unread";
+import { CallButtons } from "./call-buttons";
+import { dmCallTopic } from "./messapp/call-core";
 import { GIFS_ENABLED, GifModal } from "./gif-modal";
 import { groupInitials } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
@@ -117,10 +119,13 @@ import {
   createThrottle,
 } from "./messapp/typing";
 import {
+  FILE_ERROR_KEYS,
   ImageError,
   fetchAttachments,
   loadAttachmentImage,
+  prepareFile,
   prepareImage,
+  readFile,
   removeAttachmentFiles,
   sendImageMessage,
   type MessageAttachment,
@@ -154,6 +159,7 @@ import {
   lineKey,
   localId,
   mergeLatest,
+  withoutGone,
   messageIdOf,
   toBase64,
   toChatLine,
@@ -179,20 +185,16 @@ import { EffectBubble } from "./effect-bubble";
 import { EffectModal } from "./effect-modal";
 import { ChatSearchModal } from "./message-search";
 import { EmojiText } from "./emoji-text";
-import { FileTypeIcon } from "./file-type-icon";
+import { PendingFile } from "./pending-file";
 import { ScreenEffect } from "./screen-effect";
 import { FileViewer } from "./file-viewer";
 import { PhotoViewer } from "./photo-viewer";
 import { LinkCard } from "./link-card";
 import { MediaEditor } from "./media-editor";
 import { previewOf, previewWanted, useLinkPreview } from "./use-link-preview";
+import { useKeyboardImages } from "./use-keyboard-images";
 import { useVoiceRecorder } from "./use-voice-recorder";
-import {
-  KEYBOARD_NAME,
-  MAX_FILE_BYTES,
-  clock,
-  fileKind,
-} from "./messapp/file-kinds-core";
+import { clock, fileKind } from "./messapp/file-kinds-core";
 import { MessageText } from "./message-text";
 
 // MESSAPP's undo window: the message is gone from view at once and deleted when this runs out.
@@ -200,12 +202,6 @@ const UNSEND_UNDO_MS = 5000;
 
 // The attachment row is inserted just after its message, so a message that arrives over realtime may need a second look.
 const ATTACHMENT_RETRY_MS = 1500;
-
-const IMAGE_ERROR_KEYS = {
-  type: "image_type_unsupported",
-  size: "image_too_large",
-  read: "image_failed",
-} as const;
 
 // Closer than this to the bottom counts as "reading the latest", so new messages keep the view pinned.
 const STICK_TO_BOTTOM_PX = 80;
@@ -236,17 +232,6 @@ const EXPIRY_CHECK_MS = 15_000;
 const MAX_SEARCH_PAGES = 10;
 // Search results sit in this device's own history, so paging back to one is cheap.
 const MAX_JUMP_PAGES = 100;
-
-const isEditable = (file: PreparedImage) =>
-  file.type !== "image/gif" &&
-  ["image", "video"].includes(fileKind(file.type, file.name));
-
-const readFile = async (file: File): Promise<PreparedImage> => ({
-  bytes: await file.arrayBuffer(),
-  type: file.type,
-  name: file.name,
-  size: file.size,
-});
 
 const UNLOCK_ERROR_KEYS = {
   wrong_pin: "wrong_pin",
@@ -287,10 +272,8 @@ interface Composing {
   line: ChatLine;
 }
 
-interface PendingFile {
+interface PickedFile {
   file: PreparedImage;
-  /** Images and clips only. */
-  previewUrl: string | null;
   /** Kept across retries, so a send whose reply was lost is not posted twice. */
   messageId: string;
 }
@@ -430,7 +413,7 @@ export function ChatPanel({
   const [reloadKey, setReloadKey] = useState(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [pending, setPending] = useState<PendingFile | null>(null);
+  const [pending, setPending] = useState<PickedFile | null>(null);
   const [editingFile, setEditingFile] = useState<File | null>(null);
   const [viewing, setViewing] = useState<{
     attachment: MessageAttachment;
@@ -499,6 +482,8 @@ export function ChatPanel({
     if (phase !== "ready" || e2ee) return;
     let cancelled = false;
     (async () => {
+      // The server shows someone's devices only to people they share a chat with.
+      await openDm(peer.id);
       const state = await window.electron.chatPeerReady(
         await chatToken(),
         peer.id
@@ -552,7 +537,6 @@ export function ChatPanel({
   const sendTypingRef = useRef<(userId: string) => void>(() => {});
   const allowTypingRef = useRef(createThrottle(TYPING_SEND_MS));
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pendingUrlRef = useRef<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef<HTMLDivElement>(null);
   const scrollTopRef = useRef(0);
@@ -769,12 +753,27 @@ export function ChatPanel({
 
   const loadLatest = useCallback(
     async (room: string) => {
-      const page = await window.electron.chatHistory(await chatToken(), room);
+      const token = await chatToken();
+      const known = new Set(linesNowRef.current.map((l) => l.id));
+      const page = await window.electron.chatHistory(token, room);
       const latest = page
         .map((m) => toChatLine(m, userId))
         .filter((l) => !isExpired(l, Date.now()));
+      const kept = (current: ChatLine[]) =>
+        withoutGone(current, latest, known, MESSAGE_PAGE_SIZE);
+      const stay = new Set(kept(linesNowRef.current).map((l) => l.id));
+      for (const { id } of linesNowRef.current) {
+        if (!stay.has(id)) chatFiles.forget(lineKey(id));
+      }
+      setViewing((current) =>
+        current &&
+        known.has(current.attachment.message_id) &&
+        !stay.has(current.attachment.message_id)
+          ? null
+          : current
+      );
       setLines(
-        (current) => mergeLatest(current, latest, MESSAGE_PAGE_SIZE).lines
+        (current) => mergeLatest(kept(current), latest, MESSAGE_PAGE_SIZE).lines
       );
       // The ref holds the rendered list, so the updater above stays free of side effects.
       if (mergeLatest(linesNowRef.current, latest, MESSAGE_PAGE_SIZE).gap) {
@@ -796,8 +795,6 @@ export function ChatPanel({
   }, [e2ee, roomId, loadLatest]);
 
   const clearPending = useCallback(() => {
-    if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
-    pendingUrlRef.current = null;
     setPending(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, []);
@@ -841,7 +838,13 @@ export function ChatPanel({
             });
             if (!(await synced) || cancelled) return;
             await loadLatest(room);
-          })().catch((err) => logger.error("Chat sync failed", err));
+          })().catch((err) => {
+            logger.error("Chat sync failed", err);
+            // An empty chat would read as "no messages yet"; one with messages retries on focus.
+            if (!cancelled && !linesNowRef.current.length) {
+              setError(t("action_failed"));
+            }
+          });
         } else {
           const rows = await fetchMessages(room);
           history = await toLines(rows);
@@ -900,13 +903,15 @@ export function ChatPanel({
           },
           async (id, deleted) => {
             // Also fires for rows from Messapp, which this chat doesn't list.
-            if (cancelled || e2ee || !lineIdsRef.current.has(id)) return;
+            if (cancelled || !lineIdsRef.current.has(id)) return;
 
             if (deleted) {
               dropLine(id);
               onActivity?.();
               return;
             }
+            // The new format's edits and reactions come through chatSync.
+            if (e2ee) return;
             try {
               const message = await fetchMessageById(id);
               const line = message && (await toLine(message));
@@ -1337,17 +1342,11 @@ export function ChatPanel({
     return () => document.removeEventListener("keydown", onKey);
   }, [attaching]);
 
-  // GIFs and stickers from the phone's keyboard (KeyboardImages.kt).
-  const onKeyboardImageRef = useRef((_type: string, _data: string) => {});
-  useEffect(() => {
-    if (!isMobile) return;
-    const onImage = (event: Event) => {
-      const { type, data } = (event as CustomEvent).detail;
-      onKeyboardImageRef.current(type, data);
-    };
-    window.addEventListener("keyboard-image", onImage);
-    return () => window.removeEventListener("keyboard-image", onImage);
-  }, []);
+  useKeyboardImages(draftRef, (file) => {
+    if (!roomId || sending) return;
+    if (file) void attachFileRef.current(file);
+    else setError(t("image_failed"));
+  });
 
   const recording = voice.seconds !== null;
   // The button that was pressed is gone in both directions, so focus moves by hand.
@@ -1482,34 +1481,19 @@ export function ChatPanel({
     voice.cancel();
     setError(null);
     try {
-      const isImage = fileKind(file.type, file.name) === "image";
-      if (e2ee && !isImage && (!file.size || file.size > MAX_FILE_BYTES)) {
-        setError(t(file.size ? "file_too_large" : "file_empty"));
-        if (fileInputRef.current) fileInputRef.current.value = "";
-        return;
-      }
-      const prepared =
-        e2ee && !isImage ? await readFile(file) : await prepareImage(file);
+      const prepared = await (e2ee ? prepareFile : prepareImage)(file);
       voice.cancel();
       clearPending();
 
-      const kind = fileKind(prepared.type, prepared.name);
-      const previewUrl = ["image", "video"].includes(kind)
-        ? URL.createObjectURL(
-            new Blob([prepared.bytes], { type: prepared.type })
-          )
-        : null;
-      pendingUrlRef.current = previewUrl;
       setPending({
         file: prepared,
-        previewUrl,
         messageId: crypto.randomUUID(),
       });
     } catch (err) {
       setError(
         t(
           err instanceof ImageError
-            ? IMAGE_ERROR_KEYS[err.kind]
+            ? FILE_ERROR_KEYS[err.kind]
             : e2ee
               ? "file_failed"
               : "image_failed"
@@ -1520,19 +1504,6 @@ export function ChatPanel({
   };
 
   attachFileRef.current = attachFile;
-
-  onKeyboardImageRef.current = (type, data) => {
-    if (document.activeElement !== draftRef.current || !roomId || sending) {
-      return;
-    }
-    if (!data) {
-      setError(t("image_failed"));
-      return;
-    }
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    const name = `${KEYBOARD_NAME}.${type.slice("image/".length)}`;
-    void attachFile(new File([bytes], name, { type }));
-  };
 
   const pickFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -1746,9 +1717,20 @@ export function ChatPanel({
       line.id,
       setTimeout(async () => {
         try {
-          await deleteMessage(line.id);
+          if (e2ee) {
+            // Rust also deletes the server's copies and the files.
+            await sendContent({
+              type: "edit",
+              target: line.id,
+              text: "",
+              unsend: true,
+            });
+          } else {
+            await deleteMessage(line.id);
+          }
           dropLine(line.id);
           onActivity?.();
+          if (e2ee) return;
           // The message is already gone; a leftover encrypted file is not the user's problem.
           removeAttachmentFiles(line.attachments).catch((err) =>
             logger.error("Failed to remove unsent image", err)
@@ -1832,6 +1814,7 @@ export function ChatPanel({
               ? t(line.text ? "edit_caption" : "add_caption")
               : t("edit"),
             icon: <PencilIcon size={16} />,
+            movesFocus: true,
             onClick: () => rowRef.current.startEdit(line),
           },
         ]
@@ -1888,9 +1871,7 @@ export function ChatPanel({
           },
         ]
       : []),
-    // shortcut: the new format has no unsend yet; hide still works. Add a
-    // Content::Delete when the old format goes away.
-    ...(line.mine && !e2ee
+    ...(line.mine && !line.system && !line.status
       ? [
           {
             id: "unsend",
@@ -2144,7 +2125,7 @@ export function ChatPanel({
   // The old format's images wait in the composer, because the upload can fail.
   const sendOldImage = async (
     roomId: string,
-    pending: PendingFile,
+    pending: PickedFile,
     text: string
   ) => {
     const reply = composing?.mode === "reply" ? composing : null;
@@ -2309,6 +2290,23 @@ export function ChatPanel({
         )}
       </div>
 
+      {roomId && (
+        <CallButtons
+          userId={userId}
+          place={{
+            kind: isGroup ? "group" : "dm",
+            id: roomId,
+            topic: dmCallTopic(roomId),
+            title: shownName(peer),
+            profile: peer,
+            ring: group
+              ? group.members
+                  .map((member) => member.profile.id)
+                  .filter((id) => id !== userId)
+              : [peer.id],
+          }}
+        />
+      )}
       {group ? (
         <>
           <span
@@ -2976,7 +2974,9 @@ export function ChatPanel({
             isMobile &&
             !recording &&
             event.relatedTarget === draftRef.current &&
-            (event.target as HTMLElement).closest("button")
+            (event.target as HTMLElement).closest("button") &&
+            // Tab and switch keys must still reach the buttons.
+            !event.target.matches(":focus-visible")
           ) {
             draftRef.current?.focus({ preventScroll: true });
           }
@@ -2997,7 +2997,7 @@ export function ChatPanel({
         {error && (
           <div className="friends__retry" role="alert">
             <p className="friends__error">{error}</p>
-            {!roomId && (
+            {(!roomId || (!loading && visibleLines.length === 0)) && (
               <Button
                 theme="outline"
                 onClick={() => setReloadKey((key) => key + 1)}
@@ -3058,58 +3058,13 @@ export function ChatPanel({
         )}
 
         {pending && (
-          <div className="friends__pending">
-            {/* Shown clear: only the sender sees it, to check the pick before sending. */}
-            {pending.previewUrl ? (
-              fileKind(pending.file.type, pending.file.name) === "video" ? (
-                <video
-                  src={`${pending.previewUrl}#t=0.1`}
-                  className="friends__pending-image"
-                  muted
-                  playsInline
-                  aria-hidden="true"
-                />
-              ) : (
-                <img
-                  src={pending.previewUrl}
-                  alt=""
-                  draggable={false}
-                  className="friends__pending-image"
-                />
-              )
-            ) : (
-              <span className="friends__file-icon">
-                <FileTypeIcon
-                  type={pending.file.type}
-                  name={pending.file.name}
-                  size={20}
-                />
-              </span>
-            )}
-            <span className="friends__name">{pending.file.name}</span>
-            {sending && <span className="friends__status">{t("sending")}</span>}
-            {isEditable(pending.file) && (
-              <Button
-                theme="outline"
-                disabled={sending}
-                onClick={() => {
-                  const { bytes, name, type } = pending.file;
-                  setEditingFile(new File([bytes], name, { type }));
-                }}
-              >
-                <PencilIcon size={16} />
-                {t("edit_media")}
-              </Button>
-            )}
-            <Button
-              theme="outline"
-              aria-label={t(e2ee ? "remove_file" : "remove_image")}
-              disabled={sending}
-              onClick={clearPending}
-            >
-              <XIcon size={16} />
-            </Button>
-          </div>
+          <PendingFile
+            file={pending.file}
+            sending={sending}
+            removeLabel={t(e2ee ? "remove_file" : "remove_image")}
+            onEdit={setEditingFile}
+            onRemove={clearPending}
+          />
         )}
 
         {linkPreview.loading && (
@@ -3482,7 +3437,9 @@ export function ChatPanel({
         title={t(confirming?.action === "unsend" ? "unsend" : "hide_message")}
         descriptionText={t(
           confirming?.action === "unsend"
-            ? "unsend_confirm"
+            ? isGroup
+              ? "unsend_group_confirm"
+              : "unsend_confirm"
             : isGroup
               ? "hide_group_confirm"
               : "hide_confirm",
