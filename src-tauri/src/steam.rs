@@ -175,7 +175,7 @@ async fn read_cookies(app: &AppHandle, cancel: &AtomicBool) -> Result<(String, V
 #[cfg(not(target_os = "android"))]
 async fn read_cookies(app: &AppHandle, cancel: &AtomicBool) -> Result<(String, Vec<tauri::webview::Cookie<'static>>, Vec<tauri::webview::Cookie<'static>>), Error> {
     if let Some(old) = app.get_webview_window(SESSION_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<url::Url>();
     let dir = webview_dir(app).map_err(Error::Transport)?;
@@ -223,7 +223,7 @@ async fn read_cookies(app: &AppHandle, cancel: &AtomicBool) -> Result<(String, V
         Ok((final_url, read(STORE_URL)?, read(COMMUNITY)?))
     }
     .await;
-    let _ = window.destroy();
+    crate::webview_memory::destroy(&window);
     result
 }
 
@@ -426,7 +426,7 @@ pub async fn clear_half_login(app: &AppHandle) {
 /// startSteamOAuth: the Steam store login; the account is saved once Steam sets its login cookie.
 pub fn start_login(app: &AppHandle) -> Result<(), String> {
     if let Some(old) = app.get_webview_window(LOGIN_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let done = Arc::new(AtomicBool::new(false));
     let handle = app.clone();
@@ -455,7 +455,7 @@ pub fn start_login(app: &AppHandle) -> Result<(), String> {
                 let _ = window.hide();
                 let result = save_connected_account(&app).await;
                 #[cfg(not(target_os = "android"))]
-                let _ = window.destroy();
+                crate::webview_memory::destroy(&window);
                 match result {
                     Ok(()) => {
                         let _ = app.emit("on-steam-connected", ());
@@ -1764,7 +1764,7 @@ async fn clear_webview_data(app: &AppHandle) {
         return;
     }
     if let Some(old) = app.get_webview_window(SESSION_LABEL) {
-        let _ = old.destroy();
+        crate::webview_memory::destroy(&old);
     }
     let built = WebviewWindowBuilder::new(app, SESSION_LABEL, WebviewUrl::External("about:blank".parse().expect("static url"))).visible(false).data_directory(dir).build();
     match built {
@@ -1774,7 +1774,7 @@ async fn clear_webview_data(app: &AppHandle) {
             }
             // The clear is asynchronous; give it a moment before the webview goes.
             tokio::time::sleep(Duration::from_secs(1)).await;
-            let _ = window.destroy();
+            crate::webview_memory::destroy(&window);
         }
         Err(e) => eprintln!("[steam] failed to open the Steam webview to clear it: {e}"),
     }

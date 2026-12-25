@@ -30,3 +30,15 @@ fn set_low(window: &WebviewWindow, low: bool) {
 
 #[cfg(not(windows))]
 fn set_low(_window: &WebviewWindow, _low: bool) {}
+
+/// Destroys a window together with its web process. On Linux wry's IPC handler keeps the destroyed
+/// view alive, so its process (over 100 MB) would otherwise stay until the app quits.
+/// Not for windows that share a process, like the Datanodes pop-ups: it would end their opener too.
+pub fn destroy(window: &WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    let _ = window.with_webview(|webview| {
+        use webkit2gtk::WebViewExt;
+        webview.inner().terminate_web_process();
+    });
+    let _ = window.destroy();
+}
