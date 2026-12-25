@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   applyChimaeraProfile,
+  firstName,
   shownName,
   statusExpiry,
 } from "./profile-merge.js";
@@ -69,5 +70,13 @@ describe("applyChimaeraProfile", () => {
     });
 
     assert.equal(merged.status_text, null);
+  });
+});
+
+describe("firstName", () => {
+  it("keeps only the first word of the shown name", () => {
+    const profile = { username: "skib", display_name: " SKIBIDI  SIGMA FART" };
+    assert.equal(firstName(profile), "SKIBIDI");
+    assert.equal(firstName({ username: "skib", display_name: null }), "skib");
   });
 });

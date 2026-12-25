@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  attachmentKind,
   clock,
   fileIcon,
   fileKind,
@@ -77,4 +78,13 @@ test("a re-encoded picture gets the ending of its new type", () => {
   assert.equal(renamedTo("my.cat.PNG", "image/webp"), "my.cat.webp");
   assert.equal(renamedTo("cat.png", "image/jpeg"), "cat.jpg");
   assert.equal(renamedTo("image", "image/webp"), "image");
+});
+
+test("a sent file is named the way the messages table takes it", () => {
+  assert.equal(attachmentKind("image/png", "a.png"), "photo");
+  assert.equal(attachmentKind("image/gif", "a.gif"), "gif");
+  assert.equal(attachmentKind("video/mp4", "a.mp4"), "video");
+  assert.equal(attachmentKind("audio/webm", "voice-message-3s.webm"), "voice");
+  assert.equal(attachmentKind("audio/mpeg", "song.mp3"), "audio");
+  assert.equal(attachmentKind("", "notes"), "file");
 });

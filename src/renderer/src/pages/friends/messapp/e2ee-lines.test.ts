@@ -3,12 +3,14 @@ import { test } from "node:test";
 
 import {
   fileIndex,
+  hasUnsentFile,
   localId,
   mergeLatest,
   mergeLines,
   messageIdOf,
   toBase64,
   toChatLine,
+  withoutGone,
   type StoredMessage,
 } from "./e2ee-lines.js";
 
@@ -110,4 +112,36 @@ test("a full newest page that shares nothing replaces the list", () => {
   assert.deepEqual(ids([at("a", 1), at("c", 8)]), [false, "a", "c", "d"]);
   assert.deepEqual(ids([at("a", 1)], [at("d", 9)]), [false, "a", "d"]);
   assert.deepEqual(ids([]), [false, "c", "d"]);
+});
+
+test("a message that landed before its file does not replace the unsent line", () => {
+  const file = { name: "a.txt", mime: "text/plain", size: 1, spoiler: false };
+  const id = localId();
+  const unsent = {
+    ...toChatLine(message({ id, files: [file] }), "ana"),
+    status: "sending" as const,
+  };
+  const bare = toChatLine(message({ id: messageIdOf(id) }), "ana");
+  const whole = toChatLine(
+    message({ id: messageIdOf(id), files: [file] }),
+    "ana"
+  );
+  assert.equal(hasUnsentFile([unsent], bare.id), true);
+  assert.deepEqual(mergeLines([unsent], [bare]), [unsent]);
+  assert.deepEqual(mergeLines([unsent], [whole]), [whole]);
+  // A stored message is never held back.
+  assert.equal(hasUnsentFile([whole], whole.id), false);
+});
+
+test("a line missing from the newest page was unsent, unless the page could not hold it", () => {
+  const at = (id: string, hour: number) =>
+    toChatLine(message({ id, at: Date.UTC(2026, 11, 19, hour) }), "ana");
+  const lines = [at("old", 1), at("a", 5), at("gone", 6), at("landed", 7)];
+  const known = new Set(["old", "a", "gone"]);
+  const left = (page: typeof lines, size: number) =>
+    withoutGone(lines, page, known, size).map((l) => l.id);
+  // Full page: "old" is from before it.
+  assert.deepEqual(left([at("a", 5)], 1), ["old", "a", "landed"]);
+  assert.deepEqual(left([at("a", 5)], 9), ["a", "landed"]);
+  assert.deepEqual(left([], 9), ["landed"]);
 });

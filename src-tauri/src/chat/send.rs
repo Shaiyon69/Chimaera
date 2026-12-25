@@ -36,7 +36,7 @@ pub async fn send_as<S: Server>(server: &S, store: &ChatStore, uid: &str, room: 
 /// As `send_as`; `delivered` is set once the server holds the message, so a local error after
 /// that is not mistaken for a refusal.
 pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, room: &str, message: String, content: impl Into<Body>, delivered: &mut bool) -> Result<Sent, String> {
-    let content = history::with_expiry(store, room, content.into())?;
+    let content = history::with_expiry(store, room, uid, content.into())?;
     if store.get("self", "done")?.is_none() {
         return Err(NOT_SET_UP.into());
     }
@@ -70,6 +70,7 @@ pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, r
     *delivered = true;
     keep_sent(store, room, &out, &content)?;
 
+    history::after_send(store, uid, room, &content)?;
     history::apply(store, room, &message, uid, at, &content)?;
     let mut key_changed = false;
     for m in members.iter().filter(|m| *m != uid) {

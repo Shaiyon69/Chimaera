@@ -8,9 +8,14 @@ import {
   type AttachmentBlob,
 } from "./attachment-blob";
 import { encryptDm, type DmKeyring } from "./dm-crypto";
-import { KEYBOARD_NAME, renamedTo } from "./file-kinds-core";
+import {
+  KEYBOARD_NAME,
+  MAX_FILE_BYTES,
+  fileKind,
+  renamedTo,
+} from "./file-kinds-core";
 
-const BUCKET = "chat-attachments";
+export const BUCKET = "chat-attachments";
 const MAX_DIMENSION = 1920;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 // Anything bigger is refused before it is read or decoded; resizing can shrink a photo, not a 100 MB file.
@@ -36,7 +41,17 @@ export interface PreparedImage {
   size: number;
 }
 
-export type ImageErrorKind = "type" | "size" | "read";
+/** The `messapp` string for each reason a file can't be sent. */
+export const FILE_ERROR_KEYS = {
+  type: "image_type_unsupported",
+  size: "image_too_large",
+  read: "image_failed",
+  file_size: "file_too_large",
+  file_empty: "file_empty",
+  file_read: "file_failed",
+} as const;
+
+export type ImageErrorKind = keyof typeof FILE_ERROR_KEYS;
 
 export class ImageError extends Error {
   constructor(readonly kind: ImageErrorKind) {
@@ -123,6 +138,25 @@ export const prepareImage = async (file: File): Promise<PreparedImage> => {
     name,
     size: bytes.byteLength,
   };
+};
+
+export const readFile = async (file: File): Promise<PreparedImage> => ({
+  bytes: await file.arrayBuffer(),
+  type: file.type,
+  name: file.name,
+  size: file.size,
+});
+
+/** Any file, checked and ready to send. Throws an `ImageError`. */
+export const prepareFile = async (file: File): Promise<PreparedImage> => {
+  if (fileKind(file.type, file.name) === "image") return prepareImage(file);
+  if (!file.size) throw new ImageError("file_empty");
+  if (file.size > MAX_FILE_BYTES) throw new ImageError("file_size");
+  try {
+    return await readFile(file);
+  } catch {
+    throw new ImageError("file_read");
+  }
 };
 
 interface SendImageArgs {

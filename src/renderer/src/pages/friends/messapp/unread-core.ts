@@ -1,6 +1,8 @@
 export interface LatestMessage {
   createdAt: string;
   mine: boolean;
+  /** Photo for the notifications page: the friend's, or in a group the sender's. */
+  picture?: string | null;
 }
 
 /** peer id → created_at of the newest message already seen; "" once marked unread by hand. */

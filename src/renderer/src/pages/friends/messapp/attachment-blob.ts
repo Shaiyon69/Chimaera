@@ -53,6 +53,10 @@ export const openAttachment = async (
   }
 };
 
+/** A file on someone else's server, like a GIF picked in MESSAPP. Loading it shows them who looks. */
+export const isOutsideFile = (fileUrl: string) =>
+  /^https?:/i.test(fileUrl) && !attachmentObjectPath(fileUrl);
+
 /** Storage object path inside chat-attachments, from the URL MESSAPP stores in file_url (or a bare path). */
 export const attachmentObjectPath = (fileUrl: string) => {
   if (!fileUrl || /^(?:data:|blob:)/i.test(fileUrl)) return "";

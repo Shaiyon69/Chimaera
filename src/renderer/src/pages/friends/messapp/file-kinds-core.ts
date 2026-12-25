@@ -37,7 +37,15 @@ export const fileKind = (type: string, name: string): FileKind => {
   return "file";
 };
 
-/** What chat-panel names a picture from the phone's keyboard, before its ending. */
+/** What `messages.attachment_kind` takes, so a notification can say what was sent. */
+export const attachmentKind = (type: string, name: string) => {
+  const kind = fileKind(type, name);
+  if (kind === "image") return bareType(type) === "image/gif" ? "gif" : "photo";
+  if (kind !== "file") return kind;
+  return bareType(type).startsWith("audio/") ? "audio" : "file";
+};
+
+/** What `useKeyboardImages` names a picture from the phone's keyboard, before its ending. */
 export const KEYBOARD_NAME = "keyboard";
 
 /**

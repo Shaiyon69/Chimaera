@@ -23,6 +23,9 @@ pub struct Extras {
     /// older app just shows the emoji.
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub pin: Option<bool>,
+    /// Makes an edit take its message away for everyone. An older app just empties the text.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub unsend: Option<bool>,
 }
 
 /// A link card. The sender fetched it, so reading a message never contacts the site.
@@ -53,6 +56,14 @@ impl Body {
         serde_json::from_slice(bytes).map_err(|_| Error::Malformed)
     }
 
+    /// The message this takes away for everyone, if it is an unsend.
+    pub fn unsends(&self) -> Option<&str> {
+        match &self.content {
+            Content::Edit { target, .. } if self.extras.unsend == Some(true) => Some(target),
+            _ => None,
+        }
+    }
+
     pub fn is_expired(&self, now: i64) -> bool {
         self.extras.expires_at.is_some_and(|at| at <= now)
     }
@@ -72,7 +83,7 @@ mod tests {
     fn an_older_app_reads_the_content_and_this_one_reads_older_messages() {
         let content = Content::Message { text: "hi".into(), reply_to: Some("m1".into()), files: vec![], spoiler: false };
         let preview = LinkPreview { url: "https://a.b".into(), title: "A".into(), ..Default::default() };
-        let body = Body { content: content.clone(), extras: Extras { expires_at: Some(5), preview: Some(preview), pin: None } };
+        let body = Body { content: content.clone(), extras: Extras { expires_at: Some(5), preview: Some(preview), ..Default::default() } };
         assert_eq!(Content::from_bytes(&body.to_bytes()).unwrap(), content);
         assert_eq!(Body::from_bytes(&body.to_bytes()).unwrap(), body);
         assert_eq!(Body::from_bytes(&content.to_bytes()).unwrap(), content.into());

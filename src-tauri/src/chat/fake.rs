@@ -35,7 +35,7 @@ pub struct World {
     pub stale_sends: AtomicUsize,
     /// The next send goes through, but the sender never hears back.
     pub lose_next_reply: AtomicBool,
-    /// File deletes fail while set.
+    /// File and message deletes fail while set.
     pub fail_removes: AtomicBool,
     /// The next DM send is turned away because the access token ran out.
     pub expire_next_send: AtomicBool,
@@ -374,6 +374,17 @@ impl Server for Fake {
             return Err("network: timed out".into());
         }
         self.world.files.lock().unwrap().remove(path);
+        Ok(())
+    }
+
+    async fn delete_message(&self, id: &str) -> Result<(), String> {
+        if self.world.fail_removes.load(Ordering::SeqCst) {
+            return Err("network: timed out".into());
+        }
+        self.world.messages.lock().unwrap().retain(|m| m != id);
+        self.world.mail.lock().unwrap().retain(|m| m.message != id);
+        self.world.backups.lock().unwrap().retain(|b| b.1 != id);
+        self.world.group_rows.lock().unwrap().retain(|(_, r)| r.id != id);
         Ok(())
     }
 

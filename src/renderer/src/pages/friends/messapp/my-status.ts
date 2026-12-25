@@ -28,11 +28,11 @@ export const setMyStatus = (next: PresenceStatus) => {
   listeners.forEach((listener) => listener());
 };
 
-const subscribe = (listener: () => void) => {
+export const onMyStatus = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 };
 
-export const useMyStatus = () => useSyncExternalStore(subscribe, getMyStatus);
+export const useMyStatus = () => useSyncExternalStore(onMyStatus, getMyStatus);

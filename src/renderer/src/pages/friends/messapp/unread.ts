@@ -16,6 +16,7 @@ export interface ChatInfo {
 export interface UnreadChat extends ChatInfo {
   peer: string;
   createdAt: string;
+  picture?: string | null;
 }
 
 // Module-level so the nav dock and the Friends page share one view of the inbox.
@@ -38,7 +39,14 @@ const publish = () => {
     const chat = chats.get(peer);
     const message = latest.get(peer);
     return chat && message
-      ? [{ ...chat, peer, createdAt: message.createdAt }]
+      ? [
+          {
+            ...chat,
+            peer,
+            createdAt: message.createdAt,
+            picture: message.picture,
+          },
+        ]
       : [];
   });
   listeners.forEach((listener) => listener());

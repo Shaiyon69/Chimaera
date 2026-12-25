@@ -156,7 +156,8 @@ async fn take<S: Server>(server: &S, store: &ChatStore, mail: &Mail, from: &Trus
             }
             history::apply(store, &mail.room, &mail.message, from.user(), at, &content)?;
             // shortcut: content from a newer app is not backed up, since `Unknown` keeps none of it.
-            if !matches!(content.content, Content::Unknown) && !content.is_expired(at) {
+            let gone = content.is_expired(at) || history::is_unsent(store, &mail.message, from.user())?;
+            if !matches!(content.content, Content::Unknown) && !gone {
                 let key: BackupKey = load(store, "self", "backup")?.ok_or(NOT_SET_UP)?;
                 let body = history::seal(&key, &mail.room, &mail.message, from.user(), at, &content)?;
                 save(store, "backup_due", &mail.message, &(&mail.room, &mail.message, body, content.extras.expires_at))?;

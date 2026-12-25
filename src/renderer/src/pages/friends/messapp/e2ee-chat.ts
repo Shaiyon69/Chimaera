@@ -86,10 +86,17 @@ export const startE2ee = (userId: string) => {
   return run.done;
 };
 
+/** Copies old DMs over and fills chats in from the backup, so opening one is quick. Each room once. */
+const fillChats = () =>
+  chatToken()
+    .then((token) => window.electron.chatImportAll(token))
+    .catch((err) => logger.error("Failed to copy old chats", err));
+
 export const restoreE2ee = async (code: string) => {
   const userId = owner;
   await window.electron.chatRestore(await chatToken(), code, deviceName());
   if (owner === userId) setPhase("ready");
+  void fillChats();
 };
 
 /** App-level: runs setup on sign-in. If it fails, chats stay on the old format. */
@@ -101,9 +108,7 @@ export function useChatSetup(userId: string | null) {
       return;
     }
     void startE2ee(userId);
-    // Old DMs are copied whether or not setup works; each room only once.
-    void chatToken()
-      .then((token) => window.electron.chatImportAll(token))
-      .catch((err) => logger.error("Failed to copy old chats", err));
+    // Old DMs are copied whether or not setup works.
+    void fillChats();
   }, [userId]);
 }

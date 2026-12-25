@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   attachmentObjectPath,
+  isOutsideFile,
   openAttachment,
   sealAttachment,
 } from "./attachment-blob.js";
@@ -85,5 +86,20 @@ describe("attachmentObjectPath", () => {
     assert.equal(attachmentObjectPath("u/r/f.json"), "u/r/f.json");
     assert.equal(attachmentObjectPath("https://example.com/a.png"), "");
     assert.equal(attachmentObjectPath("blob:abc"), "");
+  });
+});
+
+describe("isOutsideFile", () => {
+  it("is true only for a web address that is not in our storage", () => {
+    assert.equal(isOutsideFile("https://media.example.com/a.gif"), true);
+    assert.equal(
+      isOutsideFile(
+        "https://x.supabase.co/storage/v1/object/public/chat-attachments/u/r/f.png"
+      ),
+      false
+    );
+    assert.equal(isOutsideFile("u/r/f.png"), false);
+    // A file still being sent.
+    assert.equal(isOutsideFile(""), false);
   });
 });

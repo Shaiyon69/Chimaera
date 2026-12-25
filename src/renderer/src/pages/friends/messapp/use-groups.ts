@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { logger } from "@renderer/logger";
 
 import { fetchGroups, onChatEvent, type ChatGroup } from "./api";
+import { onReturn } from "./on-return";
 
 /** The signed-in user's group chats; null until loaded, or when the server has none to offer. */
 export function useGroups(userId: string | null) {
@@ -32,10 +33,10 @@ export function useGroups(userId: string | null) {
       if (event === "chat_groups") refresh();
     });
     // Catches a change the socket missed.
-    window.addEventListener("focus", refresh);
+    const stopReturn = onReturn(refresh);
     return () => {
       stop();
-      window.removeEventListener("focus", refresh);
+      stopReturn();
     };
   }, [userId, refreshGroups]);
 

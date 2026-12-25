@@ -160,9 +160,16 @@ pub async fn send(data_dir: &Path, token: &str, room: &str, content: Value, mess
     let room = room_id(room)?;
     let message = message_id(message)?;
     let content: body::Body = serde_json::from_value(content).map_err(|_| "Malformed message")?;
-    let _busy = BUSY.lock().await;
+    let busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    send::send_as(&server, &store, &server.user, &room, message, content).await.map(|s| json!(s))
+    let unsends = content.unsends().is_some();
+    let sent = send::send_as(&server, &store, &server.user, &room, message, content).await?;
+    drop(busy);
+    if unsends {
+        // Awaited, so the chats list no longer finds the message when this returns.
+        remove_dead(&server, &store).await;
+    }
+    Ok(json!(sent))
 }
 
 /// Returns the new group's room ID.
@@ -178,9 +185,16 @@ pub async fn group_send(data_dir: &Path, token: &str, room: &str, content: Value
     let room = room_id(room)?;
     let message = message_id(message)?;
     let content: body::Body = serde_json::from_value(content).map_err(|_| "Malformed message")?;
-    let _busy = BUSY.lock().await;
+    let busy = BUSY.lock().await;
     let (server, store) = open(data_dir, token).await?;
-    group::send_as(&server, &store, &server.user, &room, message, content).await.map(|s| json!(s))
+    let unsends = content.unsends().is_some();
+    let sent = group::send_as(&server, &store, &server.user, &room, message, content).await?;
+    drop(busy);
+    if unsends {
+        // Awaited, so the chats list no longer finds the message when this returns.
+        remove_dead(&server, &store).await;
+    }
+    Ok(json!(sent))
 }
 
 pub async fn group_add(data_dir: &Path, token: &str, room: &str, members: Value) -> Result<Value, String> {
@@ -214,7 +228,7 @@ pub async fn group_sync(data_dir: &Path, token: &str, room: &str) -> Result<Valu
     let (server, store) = open(data_dir, token).await?;
     let swept = history::sweep(&store, &server.user)?.contains(&room);
     let changed = group::sync(&server, &store, &room).await?;
-    remove_files_later(server, store);
+    remove_dead_later(server, store);
     Ok(json!(changed || swept))
 }
 
@@ -225,21 +239,24 @@ pub async fn sync(data_dir: &Path, token: &str) -> Result<Value, String> {
     let swept = history::sweep(&store, &server.user)?;
     let mut rooms = receive::sync(&server, &store).await?;
     rooms.extend(swept);
-    remove_files_later(server, store);
+    remove_dead_later(server, store);
     Ok(json!(rooms))
 }
 
 /// Without `BUSY`, so a slow delete never holds up a send. It touches no ratchet state.
-fn remove_files_later(server: Rest, store: ChatStore) {
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = history::remove_files(&server, &store).await {
-            eprintln!("[Chat] Expired files were not deleted: {e}");
-        }
-    });
+fn remove_dead_later(server: Rest, store: ChatStore) {
+    tauri::async_runtime::spawn(async move { remove_dead(&server, &store).await });
+}
+
+async fn remove_dead(server: &Rest, store: &ChatStore) {
+    if let Err(e) = history::remove_dead(server, store).await {
+        eprintln!("[Chat] Messages or files were not deleted: {e}");
+    }
 }
 
 /// Copies every old DM room into local history. Needs only the old keys, not a new-format
-/// device, so it runs before the chat tables exist. Returns how many rooms were copied now.
+/// device, so it runs before the chat tables exist. A device that is set up also fills each room
+/// in from the backup. Returns how many rooms were copied now.
 pub async fn import_all(data_dir: &Path, token: &str) -> Result<Value, String> {
     let server = Rest::new(token).await?;
     let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
@@ -250,6 +267,10 @@ pub async fn import_all(data_dir: &Path, token: &str) -> Result<Value, String> {
         let _busy = BUSY.lock().await;
         let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &Secrets)?;
         copied += usize::from(import::import(&server, &store, &server.user, &room, &keys).await?);
+        // Opening the chat tries again, so one room's failure must not stop the others.
+        if let Err(e) = history::prefill(&server, &store, &room).await {
+            eprintln!("[Chat] A chat was not filled in ahead of time: {e}");
+        }
     }
     Ok(json!(copied))
 }

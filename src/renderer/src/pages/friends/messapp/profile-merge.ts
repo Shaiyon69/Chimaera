@@ -74,3 +74,7 @@ export const shownName = (profile: {
   username: string;
   display_name?: string | null;
 }) => profile.display_name || profile.username;
+
+/** The first word of the shown name, for places too narrow for all of it. */
+export const firstName = (profile: Parameters<typeof shownName>[0]) =>
+  shownName(profile).trim().split(/\s+/)[0];

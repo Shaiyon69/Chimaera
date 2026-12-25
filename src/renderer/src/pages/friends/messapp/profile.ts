@@ -1,3 +1,5 @@
+import { logger } from "@renderer/logger";
+
 import { messapp } from "./client";
 import { IMAGE_TYPES } from "./attachment-blob";
 import type { ChimaeraProfile } from "./profile-merge";
@@ -98,12 +100,12 @@ export const uploadGameArt = async (userId: string, file: File) => {
 
 /**
  * Uploads to the public `avatars` bucket. Its policy needs every object name to
- * start with `<uid>-avatar-`, so banners carry a `banner-` infix after that prefix.
+ * start with `<uid>-avatar-`, so banners and server pictures carry an infix after that prefix.
  */
 export const uploadProfileImage = async (
   userId: string,
   file: File,
-  kind: ProfileImageKind
+  kind: ProfileImageKind | "server"
 ) => {
   const type = file.type.toLowerCase();
   if (!IMAGE_TYPES.includes(type)) throw new ProfileImageError("type");
@@ -111,7 +113,7 @@ export const uploadProfileImage = async (
 
   const ext =
     /\.([a-z0-9]{2,5})$/i.exec(file.name)?.[1]?.toLowerCase() ?? "webp";
-  const name = `${userId}-avatar-${kind === "banner" ? "banner-" : ""}${crypto.randomUUID()}.${ext}`;
+  const name = `${userId}-avatar-${kind === "avatar" ? "" : `${kind}-`}${crypto.randomUUID()}.${ext}`;
 
   const { error } = await messapp.storage.from("avatars").upload(name, file, {
     contentType: type,
@@ -121,4 +123,15 @@ export const uploadProfileImage = async (
   if (error) throw new Error(error.message);
 
   return messapp.storage.from("avatars").getPublicUrl(name).data.publicUrl;
+};
+
+/**
+ * Deletes a server picture I uploaded. Anyone who manages the server can point it at any
+ * address, so only the name `uploadProfileImage` gives server pictures counts.
+ */
+export const deleteServerPicture = async (userId: string, url: string) => {
+  const name = url.split("/avatars/")[1];
+  if (!name?.startsWith(`${userId}-avatar-server-`)) return;
+  const { error } = await messapp.storage.from("avatars").remove([name]);
+  if (error) logger.error("Failed to delete a server picture", error.message);
 };

@@ -9,8 +9,10 @@ import {
   fetchFriends,
   fetchGroups,
   fetchLastMessage,
+  blockedList,
   isBlocked,
   subscribeToInbox,
+  useBlockedIds,
   type DmMessage,
   type MessappProfile,
 } from "./api";
@@ -24,6 +26,8 @@ import { getMyStatus } from "./my-status";
 import { shownName } from "./profile-merge";
 import { isPushRegistered, showChatToast, useChatPush } from "./push";
 import { dmPeerRooms } from "./recency";
+import { fetchChannelNotice } from "./servers";
+import type { ChannelEvent } from "./servers-core";
 import { announceRooms } from "./synced-rooms";
 import { useMessappUserId } from "./use-messapp";
 import {
@@ -47,7 +51,7 @@ type InboxMessage = DmMessage & { dm_room_id: string };
 export function useDmInbox() {
   const userId = useMessappUserId();
   const { t } = useTranslation("messapp");
-  useChatPush(userId);
+  useChatPush(userId, useBlockedIds());
 
   // The subscription outlives renders; it reads this through a ref.
   const latestRef = useRef(t);
@@ -107,6 +111,10 @@ export function useDmInbox() {
       if (!cancelled) setChats(chats);
     };
 
+    // A group is not in `people`, so its messages show who sent them.
+    const pictureOf = (peer: string, senderId: string) =>
+      (people.get(peer) ?? people.get(senderId))?.avatar_url;
+
     /** What a message is, for its toast. Only this device can read it. */
     const describe = async (peer: string, message: InboxMessage) => {
       const username = myNameIn.get(peer);
@@ -143,23 +151,60 @@ export function useDmInbox() {
       const chat = chats.get(peer);
       const sender = people.get(message.profile_id);
       const name = sender ? shownName(sender) : (chat?.name ?? "");
-      try {
-        await showChatToast({
-          room: message.dm_room_id,
-          senderId: message.profile_id,
+      await raise({
+        room: message.dm_room_id,
+        senderId: message.profile_id,
+        name,
+        picture: sender?.avatar_url ?? undefined,
+        group: chat?.isGroup ? chat.name : undefined,
+        action: translate(action),
+        groupLine: translate("sent_in_group", {
           name,
-          picture: sender?.avatar_url ?? undefined,
-          group: chat?.isGroup ? chat.name : undefined,
+          action: translate(action),
+        }),
+      });
+    };
+
+    const raise = async (toast: Parameters<typeof showChatToast>[0]) => {
+      try {
+        await showChatToast(toast);
+        // Windows and Android play their own sound with a notification.
+        if (window.electron.platform === "linux" && !isMobile) playReceived();
+      } catch (err) {
+        logger.error("Failed to show message notification", err);
+      }
+    };
+
+    const notifyChannel = async ({ id, channelId, deleted }: ChannelEvent) => {
+      const isQuiet = () =>
+        cancelled ||
+        getMyStatus() === "dnd" ||
+        isWatching(channelId) ||
+        // In the background Android already shows the push.
+        (document.hidden && isPushRegistered());
+      if (deleted || isQuiet()) return;
+      try {
+        const notice = await fetchChannelNotice(userId, id);
+        // The channel may have been opened meanwhile.
+        if (!notice || isQuiet()) return;
+        const translate = latestRef.current;
+        const { action, sender, place } = notice;
+        const name = shownName(sender);
+        await raise({
+          room: channelId,
+          isChannel: true,
+          senderId: sender.id,
+          name,
+          picture: sender.avatar_url ?? undefined,
+          group: place,
           action: translate(action),
           groupLine: translate("sent_in_group", {
             name,
             action: translate(action),
           }),
         });
-        // Windows and Android play their own sound with a notification.
-        if (window.electron.platform === "linux" && !isMobile) playReceived();
       } catch (err) {
-        logger.error("Failed to show message notification", err);
+        logger.error("Failed to announce a channel message", err);
       }
     };
 
@@ -170,7 +215,7 @@ export function useDmInbox() {
       const started = new Promise<void>((resolve) => {
         start = resolve;
       });
-      unsubscribe = subscribeToInbox(userId, async (message) => {
+      const onChat = async (message: InboxMessage) => {
         await started;
         if (cancelled) return;
         // An unknown room is usually a friend accepted, or a group joined, since the last load.
@@ -182,12 +227,13 @@ export function useDmInbox() {
         const peer = peerOfRoom.get(message.dm_room_id);
         if (cancelled || !peer) return;
 
+        // Someone blocked can still write in a shared group.
+        if (isBlocked(message.profile_id)) return;
         const isNew = recordMessage(peer, {
           createdAt: message.created_at,
           mine: message.profile_id === userId,
+          picture: pictureOf(peer, message.profile_id),
         });
-        // Someone blocked can still write in a shared group.
-        if (isBlocked(message.profile_id)) return;
         // In the background Android already shows the push.
         if (isNew && !(document.hidden && isPushRegistered())) {
           await notify(peer, message);
@@ -202,18 +248,26 @@ export function useDmInbox() {
           // membership lines are not of Chimaera's origin.
           playReceived();
         }
-      });
+      };
+      unsubscribe = subscribeToInbox(
+        userId,
+        (message) => void onChat(message),
+        (message) => void notifyChannel(message)
+      );
 
       await loadRooms();
 
+      // As for live messages: someone blocked does not make a group unread.
+      const blocked = blockedList();
       const newest = new Map<string, LatestMessage>();
       await Promise.all(
         [...peerOfRoom].map(async ([room, peer]) => {
-          const message = await fetchLastMessage(room);
+          const message = await fetchLastMessage(room, blocked);
           if (message) {
             newest.set(peer, {
               createdAt: message.created_at,
               mine: message.profile_id === userId,
+              picture: pictureOf(peer, message.profile_id),
             });
           }
         })

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
   actionFor,
+  lastKnownPc,
   parseCommand,
   parseError,
   parsePcs,
@@ -55,4 +56,12 @@ it("launches where the game is installed, preferring an idle PC", () => {
   });
   assert.equal(actionFor(pcs, "launchbox", "11"), null);
   assert.equal(actionFor([], "steam", "10"), null);
+});
+
+it("keeps each game's action when no PC is connected", () => {
+  const offline = [lastKnownPc(new Set(["steam:10", "launchbox:7"]))];
+  assert.equal(actionFor(offline, "steam", "10")?.action, "launch");
+  assert.equal(actionFor(offline, "launchbox", "7")?.action, "launch");
+  assert.equal(actionFor(offline, "steam", "11")?.action, "install");
+  assert.equal(actionFor([lastKnownPc(null)], "launchbox", "7"), null);
 });

@@ -57,7 +57,7 @@ fn is_zero(n: &usize) -> bool {
 
 /// Stores a whole message as it is, unless one with its ID is already there. Returns whether it did.
 pub fn insert(store: &ChatStore, room: &str, message: &Message) -> Result<bool, String> {
-    if store.get(&kind(room), &message.id)?.is_some() {
+    if store.get(&kind(room), &message.id)?.is_some() || is_unsent(store, &message.id, &message.from_user)? {
         return Ok(false);
     }
     if let Some(at) = message.expires_at {
@@ -112,6 +112,16 @@ pub async fn backfill<S: Server>(server: &S, store: &ChatStore, room: &str) -> R
     store.put("backfilled", room, b"1")
 }
 
+/// `backfill` ahead of time, so the first open of a chat does not wait for the network. Only once
+/// this device is set up: a restore replaces the key of a setup that stopped half way, and a room
+/// marked as filled in with the wrong key would never be read again.
+pub async fn prefill<S: Server>(server: &S, store: &ChatStore, room: &str) -> Result<(), String> {
+    if store.get("self", "done")?.is_none() {
+        return Ok(());
+    }
+    backfill(server, store, room).await
+}
+
 const ROOM: &str = "room:";
 
 fn kind(room: &str) -> String {
@@ -151,32 +161,81 @@ pub fn expire_at(store: &ChatStore, room: &str, id: &str, at: i64) -> Result<(),
     save(store, EXPIRY, id, &(room, id, at))
 }
 
-/// An edit or a reaction disappears with the message it belongs to: an edit holds its text.
-pub fn with_expiry(store: &ChatStore, room: &str, mut body: Body) -> Result<Body, String> {
+/// Readies what `uid` sends. An edit or a reaction disappears with the message it belongs to: an
+/// edit holds its text.
+pub fn with_expiry(store: &ChatStore, room: &str, uid: &str, mut body: Body) -> Result<Body, String> {
     if let Content::Edit { target, .. } | Content::Reaction { target, .. } = &body.content {
         // Without its message the time is unknown, and the text would stay on the server for good.
-        body.extras.expires_at = get(store, room, target)?.ok_or("The message is gone")?.expires_at;
+        let message = get(store, room, target)?.ok_or("The message is gone")?;
+        if body.unsends().is_some() && message.from_user != uid {
+            return Err("Only its sender can unsend a message".into());
+        }
+        body.extras.expires_at = message.expires_at;
     }
     Ok(body)
 }
 
-/// Store kind: paths of uploaded files that `remove_files` must still delete.
-const DEAD_FILES: &str = "dead_files";
+/// Store kind: `<author>/<message>` of every unsent message, so a copy read later stays away.
+const UNSENT: &str = "unsent";
 
-/// Deletes the files `sweep` left on the server; one that fails is tried again next time.
-pub async fn remove_files<S: Server>(server: &S, store: &ChatStore) -> Result<(), String> {
+/// Only the author's own unsend counts: the key names who sent it.
+pub fn is_unsent(store: &ChatStore, id: &str, from_user: &str) -> Result<bool, String> {
+    Ok(store.get(UNSENT, &format!("{from_user}/{id}"))?.is_some())
+}
+
+/// Store kind: paths of uploaded files that `remove_dead` must still delete.
+const DEAD_FILES: &str = "dead_files";
+/// Store kind: IDs of unsent messages that `remove_dead` must still delete.
+const DEAD_MESSAGES: &str = "dead_messages";
+
+/// After `uid`'s own unsend is delivered: leaves the server's copies to `remove_dead`.
+pub fn after_send(store: &ChatStore, uid: &str, room: &str, body: &Body) -> Result<(), String> {
+    let Some(target) = body.unsends() else { return Ok(()) };
+    store.put(DEAD_MESSAGES, target, target.as_bytes())?;
+    forget(store, room, target, Some(uid))
+}
+
+/// Deletes a message from this device, and leaves the files `uid` sent in it to `remove_dead`.
+fn forget(store: &ChatStore, room: &str, id: &str, uid: Option<&str>) -> Result<(), String> {
+    if let Some(message) = get(store, room, id)? {
+        for file in message.files {
+            store.delete(super::import::LOCAL_FILES, &file.path)?;
+            store.delete(super::files::CACHED, &file.path)?;
+            // Someone else's message can name a file of `uid`'s, which must stay.
+            if uid.is_some_and(|uid| message.from_user == uid && file.path.starts_with(&format!("{uid}/"))) {
+                store.put(DEAD_FILES, &file.path, file.path.as_bytes())?;
+            }
+        }
+    }
+    // The expiry goes last, so a sweep cut short starts again.
+    for kind in [kind(room).as_str(), "sent", "sent_to", "backup_due", "group_wait", EXPIRY] {
+        store.delete(kind, id)?;
+    }
+    Ok(())
+}
+
+/// Deletes the messages and files `after_send` and `sweep` left on the server; one that fails is
+/// tried again next time.
+pub async fn remove_dead<S: Server>(server: &S, store: &ChatStore) -> Result<(), String> {
+    for id in store.list(DEAD_MESSAGES)? {
+        let id = String::from_utf8(id).map_err(|_| "Unsent message row is malformed")?;
+        match server.delete_message(&id).await {
+            Ok(()) => store.delete(DEAD_MESSAGES, &id)?,
+            Err(e) => eprintln!("[Chat] An unsent message was not deleted: {e}"),
+        }
+    }
     for path in store.list(DEAD_FILES)? {
         let path = String::from_utf8(path).map_err(|_| "Chat file row is malformed")?;
         match server.remove_file(&path).await {
             Ok(()) => store.delete(DEAD_FILES, &path)?,
-            Err(e) => eprintln!("[Chat] An expired file was not deleted: {e}"),
+            Err(e) => eprintln!("[Chat] A file was not deleted: {e}"),
         }
     }
     Ok(())
 }
 
 /// Deletes the messages whose time is up from this device, and leaves the files `uid` sent in them
-/// to `remove_files`. Returns their rooms.
+/// to `remove_dead`. Returns their rooms.
 pub fn sweep(store: &ChatStore, uid: &str) -> Result<Vec<String>, String> {
     let now = now_ms();
     let mut rooms = Vec::new();
@@ -185,18 +244,7 @@ pub fn sweep(store: &ChatStore, uid: &str) -> Result<Vec<String>, String> {
         if at > now {
             continue;
         }
-        for file in get(store, &room, &id)?.map(|m| m.files).unwrap_or_default() {
-            store.delete(super::import::LOCAL_FILES, &file.path)?;
-            store.delete(super::files::CACHED, &file.path)?;
-            if file.path.starts_with(&format!("{uid}/")) {
-                store.put(DEAD_FILES, &file.path, file.path.as_bytes())?;
-            }
-        }
-        for kind in [kind(&room).as_str(), "sent", "sent_to", "backup_due", "group_wait"] {
-            store.delete(kind, &id)?;
-        }
-        // Last, so a sweep cut short starts again.
-        store.delete(EXPIRY, &id)?;
+        forget(store, &room, &id, Some(uid))?;
         rooms.push(room);
     }
     Ok(rooms)
@@ -272,7 +320,7 @@ pub fn collection(store: &ChatStore, room: &str, keep: impl Fn(&Message) -> bool
 
 /// A message that would not decrypt, until the resend arrives.
 pub fn placeholder(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64) -> Result<(), String> {
-    if store.get(&kind(room), id)?.is_some() {
+    if store.get(&kind(room), id)?.is_some() || is_unsent(store, id, from_user)? {
         return Ok(());
     }
     let message = Message {
@@ -299,7 +347,7 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
             if placeholder == Some(false) {
                 return Ok(());
             }
-            if body.is_expired(now_ms()) {
+            if body.is_expired(now_ms()) || is_unsent(store, id, from_user)? {
                 return store.delete(&kind, id);
             }
             if let Some(at) = body.extras.expires_at {
@@ -320,6 +368,14 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 ..Default::default()
             };
             save(store, &kind, id, &message)
+        }
+        Content::Edit { target, .. } if body.extras.unsend == Some(true) => {
+            // Kept even without the message, which may still arrive: its key or a resend can be late.
+            store.put(UNSENT, &format!("{from_user}/{target}"), b"1")?;
+            match get(store, room, target)? {
+                Some(m) if m.from_user == from_user => forget(store, room, target, None),
+                _ => Ok(()),
+            }
         }
         // shortcut: an edit or reaction to a message this PC lacks is dropped; backfill applies the
         // backup oldest first, so only an edit read live before its message is lost. Keep it

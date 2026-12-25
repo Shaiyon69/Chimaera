@@ -16,6 +16,8 @@ export interface MessageAction {
   icon: React.ReactNode;
   onClick: () => void;
   danger?: boolean;
+  /** Runs once the menu has closed, for an action that moves the focus itself. */
+  movesFocus?: boolean;
 }
 
 interface MessageToolbarProps {
@@ -108,7 +110,7 @@ export function MessageToolbar({
       </button>
       <DropdownMenu
         align="end"
-        // An open menu holds the focus, so the composer can only take it after.
+        // An open menu holds the focus, so nothing else can take it before.
         onCloseAutoFocus={(event) => {
           const run = afterCloseRef.current;
           if (!run) return;
@@ -116,11 +118,11 @@ export function MessageToolbar({
           event.preventDefault();
           run();
         }}
-        items={actions.map(({ id, label, icon, onClick }) => ({
+        items={actions.map(({ label, icon, movesFocus, onClick }) => ({
           label,
           icon,
           onClick: () => {
-            if (id === "edit") afterCloseRef.current = onClick;
+            if (movesFocus) afterCloseRef.current = onClick;
             else onClick();
           },
         }))}

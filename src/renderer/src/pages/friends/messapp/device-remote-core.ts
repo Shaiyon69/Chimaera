@@ -80,3 +80,10 @@ export const actionFor = (
   }
   return null;
 };
+
+/** Stands in for a PC that is not connected, so its games keep their button. */
+export const lastKnownPc = (installed: Set<string> | null): PcState => ({
+  pcId: "",
+  installed: [...(installed ?? [])],
+  running: null,
+});

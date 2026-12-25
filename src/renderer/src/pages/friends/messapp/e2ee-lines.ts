@@ -1,5 +1,6 @@
 import type { MessageAttachment } from "./attachments";
 import type { MessageReaction } from "./reactions-core";
+import type { ChannelPoll } from "./servers-core";
 
 /** Mirrors the global `ChatSystemLine`. */
 export interface SystemLine {
@@ -36,6 +37,12 @@ export interface ChatLine {
   expiresAt?: number;
   preview?: LinkPreview;
   pinned?: boolean;
+  /** Servers only; shown in place of the text. */
+  poll?: ChannelPoll;
+  /** How many answers the thread under a channel message got. */
+  threadReplies?: number;
+  /** The text stays covered until clicked. */
+  spoiler?: boolean;
   /** Set only on messages sent from here that the server hasn't confirmed. */
   status?: "sending" | "failed";
 }
@@ -102,13 +109,24 @@ export const messageIdOf = (id: string) => id.slice(LOCAL.length);
 export const lineKey = (id: string) =>
   id.startsWith(LOCAL) ? messageIdOf(id) : id;
 
+/** A line with a file, not confirmed yet, that goes out under this message id. */
+export const hasUnsentFile = (lines: ChatLine[], messageId: string) =>
+  lines.some(
+    (l) => l.status && l.attachments.length && messageIdOf(l.id) === messageId
+  );
+
 /**
  * Newer copies replace older ones by id; lines still sending stay last, unless the stored
- * message they became is here too.
+ * message they became is here too. In a server the message lands before its file, and until
+ * then the line on screen stands for it.
  */
 export const mergeLines = (current: ChatLine[], page: ChatLine[]) => {
   const byId = new Map(current.map((l) => [l.id, l]));
-  for (const line of page) byId.set(line.id, line);
+  for (const line of page) {
+    if (line.attachments.length || !hasUnsentFile(current, line.id)) {
+      byId.set(line.id, line);
+    }
+  }
   const lines = [...byId.values()].filter(
     (l) => !l.status || !byId.has(messageIdOf(l.id))
   );
@@ -119,6 +137,25 @@ export const mergeLines = (current: ChatLine[], page: ChatLine[]) => {
         a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
     );
   return [...settled, ...lines.filter((l) => l.status)];
+};
+
+/**
+ * Leaves out lines the newest page should hold but doesn't: they were unsent. `known` is what was
+ * on screen when the page was asked for, so a line that landed meanwhile stays.
+ */
+export const withoutGone = (
+  current: ChatLine[],
+  page: ChatLine[],
+  known: ReadonlySet<string>,
+  pageSize: number
+) => {
+  const inPage = new Set(page.map((l) => l.id));
+  // A page that isn't full reaches back to the start of the chat.
+  const from = page.length === pageSize ? page[0].createdAt : "";
+  return current.filter(
+    (l) =>
+      l.status || inPage.has(l.id) || !known.has(l.id) || l.createdAt < from
+  );
 };
 
 /**

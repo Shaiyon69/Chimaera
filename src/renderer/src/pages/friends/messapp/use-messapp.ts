@@ -6,6 +6,7 @@ import { logger } from "@renderer/logger";
 import { messapp } from "./client";
 import {
   fetchFriends,
+  onFriendsChange,
   provePassword,
   signOut,
   unlockKeyring,
@@ -94,9 +95,19 @@ export function useAcceptedFriends(userId: string | null) {
   useEffect(() => {
     if (!userId) return setFriends([]);
     setFriends(readFriendsCache(userId));
-    fetchFriends(userId)
-      .then(setFriends)
-      .catch((err) => logger.error("Failed to load friends", err));
+    let current = true;
+    const load = () =>
+      fetchFriends(userId)
+        .then((rows) => {
+          if (current) setFriends(rows);
+        })
+        .catch((err) => logger.error("Failed to load friends", err));
+    void load();
+    const stop = onFriendsChange(load);
+    return () => {
+      current = false;
+      stop();
+    };
   }, [userId]);
 
   return friends.filter((f) => f.friendship.status === "accepted");
@@ -167,6 +178,17 @@ export function useMessapp() {
       if (saved) setKeyring(await createKeyring(saved.private, saved.legacy));
     })().catch((err) => logger.error("Failed to load saved key", err));
   }, [userId, retryFriends]);
+
+  // The list on screen stays if this fails; the next change tries again.
+  useEffect(
+    () =>
+      onFriendsChange(() => {
+        refreshFriends().catch((err) =>
+          logger.error("Failed to refresh friends", err)
+        );
+      }),
+    [refreshFriends]
+  );
 
   const unlock = useCallback(async (pin: string) => {
     const token = await currentAccessToken();

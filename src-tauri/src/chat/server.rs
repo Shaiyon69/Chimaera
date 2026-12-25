@@ -202,6 +202,9 @@ pub trait Server {
     async fn upload_file(&self, path: &str, bytes: Vec<u8>) -> Result<(), String>;
     async fn download_file(&self, path: &str) -> Result<Vec<u8>, String>;
     async fn remove_file(&self, path: &str) -> Result<(), String>;
+    /// Deletes the caller's own message with every encrypted copy: mail, backups, group row. One
+    /// already gone is fine.
+    async fn delete_message(&self, id: &str) -> Result<(), String>;
     /// A new group with the caller as admin. Returns its room ID.
     async fn create_group(&self, name: &str, members: &[String]) -> Result<String, String>;
     async fn add_members(&self, room: &str, members: &[String]) -> Result<(), String>;
@@ -487,6 +490,11 @@ impl Server for Rest {
 
     async fn remove_file(&self, path: &str) -> Result<(), String> {
         self.send(self.storage(reqwest::Method::DELETE, FILE_BUCKET).json(&json!({ "prefixes": [path] }))).await.map(|_| ())
+    }
+
+    async fn delete_message(&self, id: &str) -> Result<(), String> {
+        // Triggers on `messages` delete the copies.
+        self.send(self.request(reqwest::Method::DELETE, &format!("messages?id=eq.{id}&profile_id=eq.{}", self.user))).await.map(drop)
     }
 
     async fn create_group(&self, name: &str, members: &[String]) -> Result<String, String> {
