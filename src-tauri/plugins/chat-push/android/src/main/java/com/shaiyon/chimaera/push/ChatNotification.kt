@@ -25,10 +25,17 @@ import javax.net.ssl.HttpsURLConnection
 const val CHAT_NOTIFICATION = 1
 private const val EXPIRES_AT = "expires_at"
 private const val MUTED = "muted"
+private const val BLOCKED = "blocked"
 /** Stands for all chats: Do Not Disturb (messapp/push.ts). */
 private const val EVERY_CHAT = "*"
 private const val PICTURE_SIZE = 192
 private const val PICTURE_MAX_BYTES = 6 * 1024 * 1024
+
+/** The chat a push belongs to: a DM or group room, or a server's channel. */
+private fun roomOf(data: Map<String, String>) = data["dm_room_id"] ?: data["channel_id"]
+
+/** A channel looks like a group: a name on top, and people writing in it. */
+private fun hasGroupName(data: Map<String, String>) = data["is_group"] == "true" || data["type"] == "channel_message"
 
 /** The notification of one chat, for a push and for a message that arrives while the app is open. */
 internal object ChatNotification {
@@ -37,8 +44,8 @@ internal object ChatNotification {
    * thread. `wanted` is asked once they are in.
    */
   fun show(context: Context, data: Map<String, String>, text: String, sentAt: Long, expires: Long?, wanted: () -> Boolean) {
-    val room = data["dm_room_id"] ?: return
-    val isGroup = data["is_group"] == "true"
+    val room = roomOf(data) ?: return
+    val isGroup = hasGroupName(data)
     val name = data["sender_name"].orEmpty().ifBlank { context.getString(R.string.chat_push_new) }
     val title = data["group_name"]?.takeIf { isGroup && it.isNotBlank() } ?: name
     val senderPicture = picture(data["sender_picture"]) ?: letter(name)
@@ -78,7 +85,7 @@ internal object ChatNotification {
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setWhen(sentAt)
       .setAutoCancel(true)
-    openChat(context, room, data)?.let { intent ->
+    openApp(context, "chat.$room", data)?.let { intent ->
       builder.setContentIntent(PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
       linkShortcut(context, builder, room, title, sender, chatPicture, intent)
     }
@@ -89,21 +96,25 @@ internal object ChatNotification {
   /** On sign-out: chat names must not stay on the phone's home screen or in its notifications. */
   fun forgetAll(context: Context) {
     clear(context)
+    CallNotification.clear(context)
     ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-    setMuted(context, emptySet())
+    setMuted(context, emptySet(), emptySet())
   }
 
   private fun settings(context: Context) = context.getSharedPreferences("chat_push", Context.MODE_PRIVATE)
 
-  fun setMuted(context: Context, chats: Set<String>) {
-    settings(context).edit().putStringSet(MUTED, chats).apply()
+  fun setMuted(context: Context, chats: Set<String>, blocked: Set<String>?) {
+    val edit = settings(context).edit().putStringSet(MUTED, chats)
+    blocked?.let { edit.putStringSet(BLOCKED, it) }
+    edit.apply()
   }
 
-  /** A group is muted by its room, a DM by its sender: the ids of messapp/muted-chats.ts. */
+  /** A group is muted by its room, a DM by its sender: the ids of messapp/muted-chats.ts. A blocked sender is quiet in all. The server already left out who muted a channel. */
   fun isMuted(context: Context, data: Map<String, String>): Boolean {
-    val chat = if (data["is_group"] == "true") data["dm_room_id"] else data["sender_id"]
+    val chat = if (hasGroupName(data)) roomOf(data) else data["sender_id"]
     val muted = settings(context).getStringSet(MUTED, null).orEmpty()
-    return EVERY_CHAT in muted || chat in muted
+    val blocked = settings(context).getStringSet(BLOCKED, null).orEmpty()
+    return EVERY_CHAT in muted || chat in muted || data["sender_id"] in blocked
   }
 
   fun clear(context: Context) {
@@ -132,17 +143,17 @@ internal object ChatNotification {
   }
 
   /** The same extras a tapped FCM notification brings, for PushPlugin.pushData. */
-  private fun openChat(context: Context, room: String, data: Map<String, String>): Intent? {
+  fun openApp(context: Context, action: String, data: Map<String, String>): Intent? {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
     // Extras do not tell two intents apart, the action does.
-    intent.action = "chat.$room"
+    intent.action = action
     intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    for (key in listOf("type", "sender_id", "dm_room_id", "is_group")) data[key]?.let { intent.putExtra(key, it) }
+    for (key in listOf("type", "sender_id", "dm_room_id", "is_group", "channel_id", "call_id", "video", "answer")) data[key]?.let { intent.putExtra(key, it) }
     return intent
   }
 
   /** The picture as a circle, or null: a missing picture must never cost the message. */
-  private fun picture(url: String?): Bitmap? {
+  fun picture(url: String?): Bitmap? {
     if (url.isNullOrEmpty()) return null
     return try {
       val connection = URL(url).openConnection() as HttpsURLConnection
@@ -187,7 +198,7 @@ internal object ChatNotification {
   }
 
   /** Stands in for a missing picture, so the app's icon never does. */
-  private fun letter(name: String): Bitmap {
+  fun letter(name: String): Bitmap {
     val result = Bitmap.createBitmap(PICTURE_SIZE, PICTURE_SIZE, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(result)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)

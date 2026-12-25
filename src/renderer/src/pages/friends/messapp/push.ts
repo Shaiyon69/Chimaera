@@ -13,7 +13,8 @@ import { messapp } from "./client";
 import { chatToken, useE2eePhase } from "./e2ee-chat";
 import { useMutedChats } from "./muted-chats";
 import { useMyStatus } from "./my-status";
-import { pushPath } from "./push-core";
+import { offerRing } from "./pushed-ring";
+import { pushPath, pushedRing } from "./push-core";
 
 const PLUGIN = "chat-push";
 /** Do Not Disturb, as ChatNotification.kt knows it. */
@@ -30,28 +31,36 @@ const call = <T>(command: string, args?: Record<string, unknown>) =>
 
 interface ChatToast {
   room: string;
+  /** The room is a server's channel. */
+  isChannel?: boolean;
   senderId: string;
   name: string;
   picture?: string;
-  /** The group's name; absent in a DM. */
+  /** The name of the group, or of the server and channel; absent in a DM. */
   group?: string;
   /** "sent a photo" */
   action: string;
   /** "Skibidi: sent a photo", for a toast titled with the group's name. */
   groupLine: string;
+  /** It rings now; the in-game HUD and the phone's push show that by themselves. */
+  isCall?: boolean;
 }
 
 /** A message that arrived while the app runs, with its sender's picture. */
 export const showChatToast = (toast: ChatToast) => {
-  const { room, senderId, name, picture, group, action, groupLine } = toast;
+  const { room, isChannel, senderId, name, picture, group, action, groupLine } =
+    toast;
   // Only the push plugin can put a picture on an Android notification.
   if (isMobile && registered) {
+    // In the background the server's push rings (CallNotification.kt).
+    if (toast.isCall) return Promise.resolve();
     return call<void>("show_message", {
       text: action,
       // The same fields a push carries.
       data: {
-        type: "dm_message",
-        dm_room_id: room,
+        ...(isChannel
+          ? { type: "channel_message", channel_id: room }
+          : { type: "dm_message", dm_room_id: room }),
         sender_id: senderId,
         sender_name: name,
         ...(picture && { sender_picture: picture }),
@@ -62,7 +71,8 @@ export const showChatToast = (toast: ChatToast) => {
   return window.electron.showChatNotification(
     group ?? name,
     group ? groupLine : action,
-    picture
+    picture,
+    toast.isCall
   );
 };
 
@@ -108,7 +118,10 @@ export const disablePush = async () => {
 };
 
 /** Android: registers this phone for chat pushes and opens the chat of a tapped one. */
-export function useChatPush(userId: string | null) {
+export function useChatPush(
+  userId: string | null,
+  blocked: ReadonlySet<string> | null
+) {
   const navigate = useNavigate();
   const { t } = useTranslation("messapp");
   const phase = useE2eePhase();
@@ -118,10 +131,12 @@ export function useChatPush(userId: string | null) {
   // Pushes arrive without the web page, so the phone keeps its own copy.
   useEffect(() => {
     if (!isMobile || !userId) return;
-    call("set_muted", { chats: quiet ? [EVERY_CHAT] : muted }).catch((err) =>
-      logger.error("Failed to save muted chats for push", err)
-    );
-  }, [userId, muted, quiet]);
+    call("set_muted", {
+      chats: quiet ? [EVERY_CHAT] : muted,
+      // Left out until known: the phone then keeps the list it has.
+      blocked: blocked ? [...blocked] : undefined,
+    }).catch((err) => logger.error("Failed to save muted chats for push", err));
+  }, [userId, muted, blocked, quiet]);
 
   const latest = useRef({ navigate, t });
   useEffect(() => {
@@ -133,8 +148,11 @@ export function useChatPush(userId: string | null) {
 
     let cancelled = false;
     const listeners: PluginListener[] = [];
-    const open = (data: Record<string, string>) =>
+    const open = (data: Record<string, string>) => {
       latest.current.navigate(pushPath(data));
+      const ring = pushedRing(data);
+      if (ring) offerRing(ring);
+    };
 
     const start = async () => {
       listeners.push(

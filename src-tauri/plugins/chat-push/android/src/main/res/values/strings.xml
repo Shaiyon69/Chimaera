@@ -3,8 +3,16 @@
     <string name="chat_push_you">You</string>
     <string name="chat_push_new">New message</string>
     <string name="chat_push_message">sent a message</string>
+    <string name="chat_push_mention">mentioned you</string>
     <string name="chat_push_photo">sent a photo</string>
     <string name="chat_push_gif">sent a GIF</string>
     <string name="chat_push_file">sent a file</string>
     <string name="chat_push_attachment">sent an attachment</string>
+    <string name="chat_push_missed_call">Missed call</string>
+    <string name="chat_push_call">Incoming call</string>
+    <string name="chat_push_calls">is calling you</string>
+    <string name="chat_push_calls_video">is calling you with video</string>
+    <string name="chat_push_calls_channel">Calls</string>
+    <string name="chat_push_answer">Answer</string>
+    <string name="chat_push_ignore">Ignore</string>
 </resources>

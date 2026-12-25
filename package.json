@@ -34,7 +34,7 @@
   "dependencies": {
     "@fontsource/figtree": "^5.3.1",
     "@fontsource/outfit": "^5.3.1",
-    "@supabase/supabase-js": "2.108.2",
+    "@supabase/supabase-js": "2.121.0",
     "@tauri-apps/api": "~2.12",
     "color": "^4.2.3",
     "date-fns": "^3.6.0",

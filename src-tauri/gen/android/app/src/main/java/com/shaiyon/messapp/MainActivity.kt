@@ -1,5 +1,6 @@
 package com.shaiyon.messapp
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -18,6 +19,13 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+  }
+
+  // Android can keep this activity after killing the app. A notification tap then arrives here,
+  // before Tauri loads the push plugin, which reads activity.intent (PushPlugin.kt).
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 
   // WebView before M144 reports 0 for env(safe-area-inset-*), so the real bar sizes go to the

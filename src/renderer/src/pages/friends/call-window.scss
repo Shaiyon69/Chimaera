@@ -1,0 +1,385 @@
+@use "../../scss/globals.scss";
+
+.call {
+  position: fixed;
+  // Over pages, dialogs and the title bar; toasts stay above.
+  z-index: 100;
+  color: var(--text);
+
+  &--mini,
+  &--incoming {
+    @include globals.glass(var(--glass-3), 16px);
+    right: 16px;
+    max-width: calc(100vw - 32px);
+  }
+
+  // Beside the nav dock, over the foot of the chat list: on the right it would cover the
+  // message box.
+  &--mini {
+    right: auto;
+    left: 106px;
+    bottom: calc(var(--dock-clearance, 48px) + 8px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 304px;
+    padding: 8px;
+  }
+
+  &--incoming {
+    top: calc(var(--safe-top, 0px) + 48px);
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 16px;
+    width: 380px;
+    padding: 16px;
+    animation: call-in 0.4s var(--spring);
+  }
+
+  &--open {
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: calc(var(--safe-top, 0px) + 12px) 16px
+      calc(var(--safe-bottom, 0px) + 16px);
+    background: var(--bg);
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  &__about {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    text-align: start;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    strong {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    span {
+      color: var(--muted);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__summary {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 4px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    > svg {
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+
+    &:hover {
+      background: var(--fill);
+    }
+  }
+
+  &__picture {
+    display: flex;
+    flex-shrink: 0;
+    border-radius: 50%;
+
+    &--speaking {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__control {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--text);
+    cursor: pointer;
+    transition: background-color 0.18s var(--ease);
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+
+    &--on {
+      background: var(--accent);
+      color: #121212;
+
+      &:hover {
+        background: #c4d6ff;
+      }
+    }
+
+    &--leave {
+      background: var(--danger);
+      color: #121212;
+
+      &:hover {
+        background: #ee868d;
+      }
+    }
+  }
+
+  &__controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  &__faces,
+  &__screens {
+    display: grid;
+    flex: 1;
+    gap: 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__faces {
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+
+    // Side by side in a tall window, landscape cameras would lose most of their picture.
+    @media (orientation: portrait) {
+      grid-template-columns: repeat(var(--rows), minmax(0, 1fr));
+    }
+  }
+
+  &__screens {
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  // A shared screen takes the room; faces become a strip below it.
+  &--sharing &__faces {
+    display: flex;
+    flex: 0 0 120px;
+    justify-content: safe center;
+    overflow-x: auto;
+  }
+
+  &--sharing &__faces &__tile {
+    flex: 0 0 180px;
+  }
+
+  &__tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 16px;
+    background: var(--fill);
+
+    &--speaking::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 3px solid var(--accent);
+      border-radius: inherit;
+      pointer-events: none;
+    }
+
+    &:hover .call__volume,
+    .call__volume:focus-within {
+      opacity: 1;
+    }
+  }
+
+  &__video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+
+    &--mirrored {
+      transform: scaleX(-1);
+    }
+  }
+
+  &__tile--screen &__video {
+    object-fit: contain;
+  }
+
+  &__blank {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    margin: 0;
+    padding: 24px;
+    color: var(--text);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  &__name,
+  &__volume,
+  &__full {
+    position: absolute;
+    border-radius: 10px;
+    background: rgba(18, 18, 18, 0.75);
+    color: #e0e0e0;
+  }
+
+  &__name {
+    bottom: 10px;
+    left: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 20px);
+    padding: 4px 10px;
+    font-size: 13px;
+
+    svg {
+      flex-shrink: 0;
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  &__volume {
+    top: 10px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    opacity: 0;
+    transition: opacity 0.18s var(--ease);
+
+    input {
+      width: 96px;
+      accent-color: var(--accent);
+    }
+  }
+
+  &__full {
+    top: 10px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    cursor: pointer;
+  }
+
+  &__choices {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 8px;
+  }
+
+  &__choice {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+
+    &--answer,
+    &--answer:hover {
+      background: var(--gold);
+      color: #121212;
+    }
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes call-in {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+
+// The last chats scroll clear of the bar.
+html:not(.is-mobile):has(.call--mini) .friends__scroll {
+  padding-bottom: 80px;
+}
+
+html.is-mobile {
+  .call--mini {
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-width: 360px;
+    margin-inline: auto;
+  }
+
+  &:has(.call--mini) .friends__scroll {
+    padding-bottom: 132px;
+  }
+
+  // The list's tab icons float above the nav dock; the bar and the toasts sit above both.
+  &:has(.friends__tab-pill):not(:has(.friends--chat-open)) {
+    .call--mini,
+    .toast--hint {
+      bottom: calc(var(--dock-clearance) + 68px);
+    }
+  }
+}

@@ -43,6 +43,8 @@ class MessageArgs {
 @InvokeArg
 class MutedArgs {
   lateinit var chats: List<String>
+  /** Null while the app does not know yet: the saved list stays. */
+  var blocked: List<String>? = null
 }
 
 /**
@@ -75,8 +77,9 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  // A tap that cold-started the app arrives before JS listens, so it waits here.
+  // A tap that started the app arrives before JS listens, so it waits here.
   private var launchAction: JSObject? = null
+  private var jsListens = false
 
   override fun load(webView: WebView) {
     super.load(webView)
@@ -94,6 +97,8 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
   override fun onResume() {
     visible = true
     ChatNotification.clear(activity)
+    // The open app rings by itself (messapp/call-ring.ts).
+    CallNotification.clear(activity)
   }
 
   override fun onPause() {
@@ -102,7 +107,10 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    pushData(intent)?.let { trigger("action", it) }
+    val data = pushData(intent) ?: return
+    // MainActivity keeps this intent for a rebuilt activity; the tap counts once.
+    intent.removeExtra("type")
+    if (jsListens) trigger("action", data) else launchAction = data
   }
 
   fun onToken(token: String) {
@@ -187,7 +195,8 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
   /** The chats that stay quiet while the app is closed; the inbox handles the open app. */
   @Command
   fun setMuted(invoke: Invoke) {
-    ChatNotification.setMuted(activity.applicationContext, invoke.parseArgs(MutedArgs::class.java).chats.toSet())
+    val args = invoke.parseArgs(MutedArgs::class.java)
+    ChatNotification.setMuted(activity.applicationContext, args.chats.toSet(), args.blocked?.toSet())
     invoke.resolve()
   }
 
@@ -201,6 +210,7 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
   fun takeLaunchAction(invoke: Invoke) {
     val action = launchAction
     launchAction = null
+    jsListens = true
     invoke.resolve(JSObject().put("data", action))
   }
 }

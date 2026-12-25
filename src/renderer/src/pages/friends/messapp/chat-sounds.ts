@@ -24,10 +24,18 @@ export const setPlaysMessageSounds = (on: boolean) => {
 };
 
 let context: AudioContext | null = null;
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** A running context keeps the sound device and its threads awake, even in silence. */
+const sleepAfter = (seconds: number) => {
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => void context?.suspend(), seconds * 1000);
+};
 
 const play = async (notes: Note[], volume: number) => {
   if (!playsMessageSounds()) return;
   try {
+    clearTimeout(sleepTimer);
     context ??= new AudioContext();
     if (context.state !== "running") {
       const asked = Date.now();
@@ -47,6 +55,8 @@ const play = async (notes: Note[], volume: number) => {
       oscillator.start(now + at);
       oscillator.stop(now + at + duration + 0.02);
     }
+    // Longer than any tone, and than the gap between two rings.
+    sleepAfter(5);
   } catch (err) {
     logger.error("Failed to play a message sound", err);
   }
@@ -69,4 +79,27 @@ export const playSent = () =>
       { frequency: 980, at: 0.05, duration: 0.08 },
     ],
     0.025
+  );
+
+// Calls: a rising phrase for one coming in, a soft double tone while waiting for an answer.
+export const playRing = () =>
+  void play(
+    [
+      { frequency: 660, at: 0, duration: 0.25 },
+      { frequency: 880, at: 0.2, duration: 0.25 },
+      { frequency: 1100, at: 0.4, duration: 0.45 },
+      { frequency: 660, at: 1, duration: 0.25 },
+      { frequency: 880, at: 1.2, duration: 0.25 },
+      { frequency: 1100, at: 1.4, duration: 0.45 },
+    ],
+    0.08
+  );
+
+export const playCalling = () =>
+  void play(
+    [
+      { frequency: 440, at: 0, duration: 0.8 },
+      { frequency: 480, at: 0, duration: 0.8 },
+    ],
+    0.02
   );
