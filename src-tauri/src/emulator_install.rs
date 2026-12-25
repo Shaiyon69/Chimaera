@@ -349,7 +349,7 @@ pub async fn install(app: &AppHandle, binary: &str, option_id: &str) -> Value {
     let Some(option) = options.iter().find(|o| o["id"] == option_id && o["kind"] != "link" && o["downloadUrl"].is_string()) else {
         return json!({ "ok": false, "reason": "option_not_installable" });
     };
-    let default_downloads = app.path().download_dir().unwrap_or_default();
+    let default_downloads = crate::extraction::default_downloads(app).unwrap_or_default();
     let install_dir = crate::installer::downloads_path(&app.state::<Store>(), &default_downloads).join(k.display_name);
     let url = option["downloadUrl"].as_str().unwrap_or_default();
     let name = option["fileName"].as_str().unwrap_or(url);

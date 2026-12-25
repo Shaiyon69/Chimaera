@@ -29,7 +29,7 @@ static LOCK: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 const DEFAULT_PROFILE: &str = "Default";
 
 fn root(app: &AppHandle) -> Result<PathBuf, String> {
-    let default = app.path().download_dir().map_err(|e| e.to_string())?;
+    let default = crate::extraction::default_downloads(app)?;
     Ok(crate::installer::downloads_path(&app.state::<Store>(), &default).join("Chimaera").join("mods"))
 }
 

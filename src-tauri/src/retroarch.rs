@@ -212,7 +212,7 @@ fn detect_cores_dir(exe: &str) -> Option<PathBuf> {
 /// detectRetroArchWithFallback: the usual places, the downloads folders (their
 /// `RetroArch/` included) and the managed `retroarch/emulator` folder.
 fn detect(app: &AppHandle, resolve_version: bool) -> Result<Option<(PathBuf, Option<String>)>, String> {
-    let default_downloads = app.path().download_dir().map_err(|e| e.to_string())?;
+    let default_downloads = crate::extraction::default_downloads(app)?;
     let mut dirs = emulators::download_dirs(&app.state::<Store>(), &default_downloads);
     dirs.push(managed_dir(app)?.join("emulator"));
     Ok(emulators::detect(&RETROARCH, &dirs, resolve_version))
@@ -1289,7 +1289,7 @@ pub async fn install(app: &AppHandle, option_id: &str) -> Value {
     };
     let Some(url) = option["downloadUrl"].as_str() else { return json!({ "ok": false, "reason": "option_not_installable" }) };
     let store = app.state::<Store>();
-    let (Ok(temp), Ok(default_downloads)) = (temp_dir(app), app.path().download_dir()) else { return fail("install_failed") };
+    let (Ok(temp), Ok(default_downloads)) = (temp_dir(app), crate::extraction::default_downloads(app)) else { return fail("install_failed") };
     let file_name = option["fileName"].as_str().unwrap_or("RetroArch.7z");
     let archive = temp.join(Path::new(file_name).file_name().unwrap_or_default());
     let target = crate::installer::downloads_path(&store, &default_downloads).join("RetroArch");

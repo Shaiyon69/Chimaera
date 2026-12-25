@@ -37,8 +37,10 @@ pub(crate) fn seven_zip(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().resource_dir().map_err(|e| e.to_string())?.join("binaries").join(name))
 }
 
-fn default_downloads(app: &AppHandle) -> PathBuf {
-    app.path().download_dir().unwrap_or_default()
+/// Where downloads go unless the player picked a folder. Linux without a configured Downloads
+/// folder (no `xdg-user-dirs`) gets the usual `~/Downloads`.
+pub fn default_downloads(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().download_dir().or_else(|_| app.path().home_dir().map(|home| home.join("Downloads"))).map_err(|e| e.to_string())
 }
 
 /// Per extraction: sends throttled, never-decreasing progress to the renderer.
@@ -95,7 +97,7 @@ impl Job {
             } else {
                 json!("complete")
             };
-            let has_installer = installer::download_installer(&d, &default_downloads(&self.app)).is_some();
+            let has_installer = installer::download_installer(&d, &default_downloads(&self.app).unwrap_or_default()).is_some();
             self.put_download(json!({ "status": status, "queued": false, "extracting": false, "hasInstaller": has_installer }));
         }
         let _ = self.app.emit("on-extraction-failed", json!([self.shop, self.object_id, failure]));
@@ -111,11 +113,11 @@ impl Job {
     async fn complete(&mut self, notify: bool) {
         let Some(d) = self.download() else { return };
         crate::game_installer::search_and_bind_download(&self.app, &self.shop, &self.object_id).await;
-        let has_installer = installer::download_installer(&d, &default_downloads(&self.app)).is_some();
+        let has_installer = installer::download_installer(&d, &default_downloads(&self.app).unwrap_or_default()).is_some();
         self.put_download(json!({ "extracting": false, "hasInstaller": has_installer }));
         let store = self.app.state::<Store>();
         let game = store.get("games", &self.key()).unwrap_or(Value::Null);
-        if let (true, Some(folder)) = (game.is_object(), installer::folder_path(&d, &default_downloads(&self.app))) {
+        if let (true, Some(folder)) = (game.is_object(), installer::folder_path(&d, &default_downloads(&self.app).unwrap_or_default())) {
             let size = tauri::async_runtime::spawn_blocking(move || crate::downloads::dir_size(&folder)).await.unwrap_or(0);
             let _ = crate::games::update(&store, &self.key(), |g| {
                 g.insert("installedSizeInBytes".into(), json!(size));
@@ -142,7 +144,7 @@ impl Job {
         let delete = self.download().and_then(|d| d["automaticallyDeleteArchiveFiles"].as_bool()).or(preferences["deleteArchiveFilesAfterExtractionByDefault"].as_bool()).unwrap_or(false);
         if delete {
             for path in &paths {
-                if let Err(e) = installer::delete_archive(&store, &default_downloads(&self.app), &path.to_string_lossy()) {
+                if let Err(e) = installer::delete_archive(&store, &default_downloads(&self.app).unwrap_or_default(), &path.to_string_lossy()) {
                     eprintln!("[extraction] could not delete {}: {e}", path.display());
                 }
             }
@@ -315,7 +317,7 @@ async fn extract_downloaded_file(job: &mut Job) -> bool {
         job.fail_missing_source();
         return false;
     };
-    let root = d["downloadPath"].as_str().map(PathBuf::from).unwrap_or_else(|| default_downloads(&job.app));
+    let root = d["downloadPath"].as_str().map(PathBuf::from).unwrap_or_else(|| default_downloads(&job.app).unwrap_or_default());
     let file = root.join(&folder_name);
     if !file.exists() {
         job.fail_missing_source();
@@ -385,7 +387,7 @@ async fn run(app: AppHandle, shop: String, object_id: String, automatic: bool) {
         crate::downloads::stop_seeding_for_extraction(&key).await;
     }
     let folder = d["folderName"].as_str().unwrap_or_default().to_string();
-    let target = installer::folder_path(&d, &default_downloads(&app));
+    let target = installer::folder_path(&d, &default_downloads(&app).unwrap_or_default());
     match target {
         None => job.fail_missing_source(),
         Some(target) if !target.exists() => job.fail_missing_source(),

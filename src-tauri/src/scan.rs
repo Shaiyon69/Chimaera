@@ -829,7 +829,7 @@ fn file_pass(app: &AppHandle, catalogue: &Catalogue, extra: Vec<PathBuf>, includ
             }
         }
         eprintln!("[scan] resolved {} installed Steam games from the catalogue", steam_executables.len());
-        let default = app.path().download_dir().map_err(|e| e.to_string())?;
+        let default = crate::extraction::default_downloads(app)?;
         directories.push(crate::installer::downloads_path(&store, &default));
     }
     directories.extend(extra);

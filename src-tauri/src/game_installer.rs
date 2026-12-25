@@ -211,7 +211,7 @@ async fn search_and_bind(app: &AppHandle, shop: &str, object_id: &str, since: u6
     }
     let version = app.package_info().version.to_string();
     let Some(executables) = crate::scan::catalogue(&store, &version).await.and_then(|c| c.get(object_id).map(<[Known]>::to_vec)) else { return false };
-    let default = app.path().download_dir().unwrap_or_default();
+    let default = crate::extraction::default_downloads(app).unwrap_or_default();
     let root = installer::downloads_path(&store, &default);
     let folder = installer::folder_path(&download, &root);
     let download_root = download["downloadPath"].as_str().map(PathBuf::from).unwrap_or(root);
@@ -545,7 +545,7 @@ pub async fn open(app: &AppHandle, shop: &str, object_id: &str) -> Result<bool, 
         Compat::default()
     };
     let wine_prefix = compat.prefix.as_ref().map(|p| p.to_string_lossy().into_owned()).or_else(|| game["winePrefixPath"].as_str().filter(|p| !p.is_empty()).map(String::from));
-    let default = app.path().download_dir().map_err(|e| e.to_string())?;
+    let default = crate::extraction::default_downloads(app)?;
     let root = installer::downloads_path(&store, &default);
 
     let Some(game_path) = installer::folder_path(&download, &root).filter(|p| p.exists()) else { return Ok(true) };

@@ -35,7 +35,7 @@ fn object_id(args: &[Value]) -> &str {
 fn download_of(app: &AppHandle, args: &[Value]) -> Result<(Value, std::path::PathBuf), String> {
     let store = app.state::<Store>();
     let download = store.get("downloads", &games::game_key(shop(args), object_id(args)))?;
-    let default = app.path().download_dir().map_err(|e| e.to_string())?;
+    let default = crate::extraction::default_downloads(app)?;
     Ok((download, installer::downloads_path(&store, &default)))
 }
 
@@ -49,7 +49,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             Ok(std::fs::read_to_string(file).map(Value::String).unwrap_or(Value::Null))
         }
         "getDefaultDownloadsPath" => {
-            let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+            let dir = crate::extraction::default_downloads(app)?;
             Ok(json!(dir.to_string_lossy()))
         }
         "openExternal" => {
@@ -437,14 +437,14 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "deleteGameFolder" => {
             let (app, key) = (app.clone(), games::game_key(shop(args), object_id(args)));
             let delete_archive = args.get(2).and_then(|o| o["deleteSourceArchive"].as_bool()).unwrap_or(false);
-            let default = app.path().download_dir().map_err(|e| e.to_string())?;
+            let default = crate::extraction::default_downloads(&app)?;
             tauri::async_runtime::spawn_blocking(move || installer::delete_game_folder(&app.state::<Store>(), &default, &key, delete_archive))
                 .await
                 .map_err(|e| e.to_string())?
                 .map(|_| Value::Null)
         }
         "deleteArchive" => {
-            let default = app.path().download_dir().map_err(|e| e.to_string())?;
+            let default = crate::extraction::default_downloads(app)?;
             installer::delete_archive(&app.state::<Store>(), &default, arg_str(args, 0).unwrap_or_default()).map(|ok| json!(ok))
         }
         "createGameShortcut" => shortcuts::create_game_shortcut(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or("desktop")).await.map(|ok| json!(ok)),
@@ -949,7 +949,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             let (app, channel, args) = (app.clone(), channel.to_string(), args.to_vec());
             tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
                 let store = app.state::<Store>();
-                let default_downloads = app.path().download_dir().map_err(|e| e.to_string())?;
+                let default_downloads = crate::extraction::default_downloads(&app)?;
                 let dirs = emulators::download_dirs(&store, &default_downloads);
                 if channel == "detectEmulators" {
                     let mut map = serde_json::Map::new();
