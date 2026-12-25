@@ -6,6 +6,7 @@ export * from "./how-long-to-beat";
 export * from "./protondb-section";
 export * from "./controller-support";
 export * from "./achievements";
+export * from "./local-screenshots";
 export * from "./requirements-to-play";
 export * from "./supported-languages";
 export * from "./game-reviews";

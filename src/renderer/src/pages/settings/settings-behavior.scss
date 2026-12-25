@@ -13,8 +13,15 @@
     padding-inline: globals.$spacing-unit;
   }
 
-  &__open-screenshots-button {
-    align-self: flex-start;
+  &__screenshots-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: globals.$spacing-unit;
+  }
+
+  &__screenshot-command {
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 
   &__hydra-cloud-row {

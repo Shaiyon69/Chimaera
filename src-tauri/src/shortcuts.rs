@@ -60,6 +60,14 @@ pub fn focus_main(app: &AppHandle) {
 /// second-instance: bring the window up, unless a run link asks to stay out of the way.
 // shortcut: install-source, profile and install-theme links are ignored until themes and profiles are ported.
 pub fn handle_second_instance(app: &AppHandle, args: &[String]) {
+    if args.iter().any(|a| a == crate::screenshots::ARG) {
+        // The game keeps the focus.
+        return crate::screenshots::capture_focused(app);
+    }
+    #[cfg(desktop)]
+    if args.iter().any(|a| a == crate::overlay::ARG) {
+        return crate::overlay::toggle(app);
+    }
     let link = deep_link_arg(args).map(String::from);
     let run = link.as_deref().and_then(run_target);
     if run.is_none() || !prefers_hidden_on_game_start(app) {

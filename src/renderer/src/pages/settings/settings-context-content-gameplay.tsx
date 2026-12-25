@@ -6,16 +6,31 @@ import {
   Button,
   CheckboxField,
   ConfirmationModal,
+  SelectField,
   TextField,
 } from "@renderer/components";
 import { settingsContext } from "@renderer/context";
 import { useAppSelector } from "@renderer/hooks";
-import { FileDirectoryIcon, HistoryIcon } from "@primer/octicons-react";
-import { useLocation } from "react-router-dom";
+import {
+  FileDirectoryIcon,
+  HistoryIcon,
+  ImageIcon,
+} from "@primer/octicons-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { isAchievementSouvenirsEnabled } from "@shared";
 import type { UserPreferences } from "@types";
 
 import "./settings-behavior.scss";
+
+// Same default as src-tauri/src/hotkey.rs.
+const DEFAULT_SCREENSHOT_HOTKEY = "Ctrl+F10";
+const SCREENSHOT_HOTKEYS = [
+  DEFAULT_SCREENSHOT_HOTKEY,
+  "Ctrl+Shift+S",
+  "Ctrl+Alt+P",
+];
+const DEFAULT_OVERLAY_HOTKEY = "Ctrl+F9";
+const OVERLAY_HOTKEYS = [DEFAULT_OVERLAY_HOTKEY, "Ctrl+Shift+O", "Ctrl+Alt+O"];
 
 const buildForm = (preferences: UserPreferences | null) => ({
   autoplayGameTrailers: preferences?.autoplayGameTrailers ?? true,
@@ -39,6 +54,9 @@ const buildForm = (preferences: UserPreferences | null) => ({
     preferences?.hideLibraryAchievementProgress ?? false,
   autoplayAnimatedArtwork: preferences?.autoplayAnimatedArtwork ?? false,
   persistFiltersAndSorting: preferences?.persistFiltersAndSorting ?? false,
+  screenshotHotkey: preferences?.screenshotHotkey ?? DEFAULT_SCREENSHOT_HOTKEY,
+  overlayHotkey: preferences?.overlayHotkey ?? DEFAULT_OVERLAY_HOTKEY,
+  overlayHud: preferences?.overlayHud ?? true,
 });
 
 // Off by default on Linux, so the switch is needed there; other systems keep it hidden for now.
@@ -48,6 +66,7 @@ export function SettingsContextContentGameplay() {
   const { t } = useTranslation("settings");
   const { updateUserPreferences } = useContext(settingsContext);
   const { hash } = useLocation();
+  const navigate = useNavigate();
 
   const userPreferences = useAppSelector(
     (state) => state.userPreferences.value
@@ -57,11 +76,13 @@ export function SettingsContextContentGameplay() {
   const [showWaylandSouvenirsWarning, setShowWaylandSouvenirsWarning] =
     useState(false);
   const [screenshotsPath, setScreenshotsPath] = useState("");
-  // Captures stay on this disk, so no subscription is involved.
-  const canManageScreenshots = form.enableAchievementSouvenirs;
+  const [screenshotCommand, setScreenshotCommand] = useState("");
+  const [overlayCommand, setOverlayCommand] = useState("");
 
   useEffect(() => {
     void window.electron.getScreenshotsPath().then(setScreenshotsPath);
+    void window.electron.getScreenshotCommand().then(setScreenshotCommand);
+    void window.electron.getOverlayCommand().then(setOverlayCommand);
   }, []);
 
   useEffect(() => {
@@ -107,8 +128,6 @@ export function SettingsContextContentGameplay() {
   };
 
   const handleChooseScreenshotsPath = async () => {
-    if (!canManageScreenshots) return;
-
     const { canceled, filePaths } = await window.electron.showOpenDialog({
       defaultPath: screenshotsPath || undefined,
       properties: ["openDirectory"],
@@ -124,16 +143,12 @@ export function SettingsContextContentGameplay() {
   };
 
   const handleOpenScreenshotsPath = async () => {
-    if (!canManageScreenshots) return;
-
     const currentPath =
       screenshotsPath || (await window.electron.getScreenshotsPath());
     await window.electron.openFolder(currentPath);
   };
 
   const handleResetScreenshotsPath = async () => {
-    if (!canManageScreenshots) return;
-
     await updateUserPreferences({ achievementScreenshotsPath: undefined });
     setScreenshotsPath(await window.electron.getScreenshotsPath());
   };
@@ -230,11 +245,7 @@ export function SettingsContextContentGameplay() {
               disabled
               rightContent={
                 <>
-                  <Button
-                    theme="outline"
-                    disabled={!canManageScreenshots}
-                    onClick={handleChooseScreenshotsPath}
-                  >
+                  <Button theme="outline" onClick={handleChooseScreenshotsPath}>
                     <FileDirectoryIcon size={14} />
                     {t("change_screenshots_directory")}
                   </Button>
@@ -242,7 +253,6 @@ export function SettingsContextContentGameplay() {
                     <Button
                       className="settings-behavior__reset-screenshots-button"
                       theme="outline"
-                      disabled={!canManageScreenshots}
                       tooltip={t("reset_screenshots_directory")}
                       aria-label={t("reset_screenshots_directory")}
                       onClick={handleResetScreenshotsPath}
@@ -254,15 +264,86 @@ export function SettingsContextContentGameplay() {
               }
             />
 
-            <Button
-              className="settings-behavior__open-screenshots-button"
-              theme="outline"
-              disabled={!canManageScreenshots}
-              onClick={handleOpenScreenshotsPath}
-            >
-              <FileDirectoryIcon size={14} />
-              {t("open_screenshots_directory")}
-            </Button>
+            <div className="settings-behavior__screenshots-actions">
+              <Button theme="outline" onClick={() => navigate("/screenshots")}>
+                <ImageIcon size={14} />
+                {t("view_screenshots")}
+              </Button>
+              <Button theme="outline" onClick={handleOpenScreenshotsPath}>
+                <FileDirectoryIcon size={14} />
+                {t("open_screenshots_directory")}
+              </Button>
+            </div>
+
+            {window.electron.platform === "win32" ? (
+              <>
+                <SelectField
+                  label={t("screenshot_hotkey")}
+                  value={form.screenshotHotkey}
+                  onChange={(event) =>
+                    handleChange({ screenshotHotkey: event.target.value })
+                  }
+                  options={[
+                    ...SCREENSHOT_HOTKEYS.map((hotkey) => ({
+                      key: hotkey,
+                      value: hotkey,
+                      label: hotkey,
+                    })),
+                    {
+                      key: "off",
+                      value: "",
+                      label: t("screenshot_hotkey_off"),
+                    },
+                  ]}
+                />
+                <p>{t("screenshot_hotkey_hint")}</p>
+              </>
+            ) : (
+              <p>
+                {t("screenshot_command_hint")}{" "}
+                <code className="settings-behavior__screenshot-command">
+                  {screenshotCommand}
+                </code>
+              </p>
+            )}
+
+            {window.electron.platform === "win32" ? (
+              <>
+                <SelectField
+                  label={t("overlay_hotkey")}
+                  value={form.overlayHotkey}
+                  onChange={(event) =>
+                    handleChange({ overlayHotkey: event.target.value })
+                  }
+                  options={[
+                    ...OVERLAY_HOTKEYS.map((hotkey) => ({
+                      key: hotkey,
+                      value: hotkey,
+                      label: hotkey,
+                    })),
+                    {
+                      key: "off",
+                      value: "",
+                      label: t("screenshot_hotkey_off"),
+                    },
+                  ]}
+                />
+                <p>{t("overlay_hotkey_hint")}</p>
+              </>
+            ) : (
+              <p>
+                {t("overlay_command_hint")}{" "}
+                <code className="settings-behavior__screenshot-command">
+                  {overlayCommand}
+                </code>
+              </p>
+            )}
+
+            <CheckboxField
+              label={t("overlay_hud")}
+              checked={form.overlayHud}
+              onChange={() => handleChange({ overlayHud: !form.overlayHud })}
+            />
           </div>
         </div>
       )}

@@ -1,3 +1,5 @@
+import type { GameShop } from "./game.types";
+
 export interface PendingSouvenirAchievement {
   name: string;
   unlockTime: number;
@@ -98,4 +100,18 @@ export type SouvenirReportReason =
 export interface SouvenirReportValues {
   reason: SouvenirReportReason;
   description?: string;
+}
+
+export interface LocalScreenshot {
+  path: string;
+  thumbnailPath: string;
+  /** Steam indexes its own files, so only "chimaera" captures can be deleted here. */
+  source: "chimaera" | "steam";
+  capturedAt: number;
+}
+
+export interface LibraryScreenshot extends LocalScreenshot {
+  shop: GameShop;
+  objectId: string;
+  title: string;
 }

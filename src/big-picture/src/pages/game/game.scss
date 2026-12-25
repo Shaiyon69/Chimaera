@@ -762,6 +762,40 @@
     text-decoration: none;
   }
 
+  &__local-screenshots {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  &__local-screenshots-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin-top: 4px;
+    overflow: hidden;
+    border-radius: 0 0 12px 12px;
+
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+    }
+
+    // An odd last picture fills its row.
+    img:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+
   &__achievements-title {
     display: flex;
     align-items: center;
@@ -1506,4 +1540,53 @@
 
 .price-tag.game-page__hero-price {
   font-size: 18px;
+}
+
+.modal.local-screenshot-viewer {
+  width: min(100%, calc((100vh - 16rem) * 16 / 9));
+}
+
+.local-screenshot-viewer {
+  &__image {
+    display: block;
+    width: 100%;
+    max-height: calc(100vh - 20rem);
+    object-fit: contain;
+    outline: none;
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 16px;
+    font-variant-numeric: tabular-nums;
+
+    button {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border: none;
+      border-radius: 50%;
+      background: var(--secondary);
+      color: var(--text);
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        background: var(--secondary-hover);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 2px;
+      }
+
+      &:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+    }
+  }
 }

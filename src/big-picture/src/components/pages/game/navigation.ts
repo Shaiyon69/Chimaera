@@ -20,6 +20,7 @@ export const GAME_SIDEBAR_PROTONDB_ID = "game-sidebar-protondb";
 export const GAME_SIDEBAR_CONTROLLER_SUPPORT_ID =
   "game-sidebar-controller-support";
 export const GAME_SIDEBAR_ACHIEVEMENTS_ID = "game-sidebar-achievements";
+export const GAME_SIDEBAR_SCREENSHOTS_ID = "game-sidebar-screenshots";
 export const GAME_SIDEBAR_METADATA_ID = "game-sidebar-metadata";
 export const GAME_SIDEBAR_REQUIREMENTS_ID = "game-sidebar-requirements";
 export const GAME_SIDEBAR_LANGUAGES_ID = "game-sidebar-languages";

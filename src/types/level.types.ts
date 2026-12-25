@@ -290,6 +290,12 @@ export interface UserPreferences {
   enableSteamAchievements?: boolean;
   enableAchievementSouvenirs?: boolean;
   achievementScreenshotsPath?: string;
+  /** Windows only. Unset uses Ctrl+F10; empty turns it off. */
+  screenshotHotkey?: string;
+  /** Windows only. Unset uses Ctrl+F9; empty turns it off. */
+  overlayHotkey?: string;
+  /** Calls and new messages over a running game; on unless set to false. */
+  overlayHud?: boolean;
   autoplayGameTrailers?: boolean;
   hideToTrayOnGameStart?: boolean;
   /** Lets the user's phone start and install games here; off unless set to true. */

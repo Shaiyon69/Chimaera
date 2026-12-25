@@ -32,6 +32,10 @@ impl EmulatorPids {
         self.lock().insert(key.to_string(), pid);
     }
 
+    pub fn pid(&self, key: &str) -> Option<u32> {
+        self.lock().get(key).copied()
+    }
+
     /// Keys whose emulator still runs; dead entries are dropped.
     pub fn alive(&self, running: &std::collections::HashSet<u32>) -> Vec<String> {
         let mut all = self.lock();

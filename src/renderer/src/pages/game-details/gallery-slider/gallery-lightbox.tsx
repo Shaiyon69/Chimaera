@@ -16,6 +16,7 @@ export interface GalleryLightboxProps {
   index: number;
   onClose: () => void;
   onNavigate: (index: number) => void;
+  footer?: React.ReactNode;
 }
 
 export function GalleryLightbox({
@@ -24,8 +25,10 @@ export function GalleryLightbox({
   index,
   onClose,
   onNavigate,
+  footer,
 }: Readonly<GalleryLightboxProps>) {
   const mediaContainerRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
   const { t } = useTranslation("game_details");
 
   const hasPrevious = index > 0;
@@ -59,6 +62,7 @@ export function GalleryLightbox({
 
       if (!target) return;
       if (mediaContainerRef.current?.contains(target)) return;
+      if (footerRef.current?.contains(target)) return;
       if (target.closest("button")) return;
 
       onClose();
@@ -135,6 +139,12 @@ export function GalleryLightbox({
             />
           )}
         </div>
+
+        {footer && (
+          <div ref={footerRef} className="gallery-lightbox__footer">
+            {footer}
+          </div>
+        )}
       </dialog>
     </div>,
     document.body

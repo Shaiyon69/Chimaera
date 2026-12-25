@@ -100,6 +100,28 @@
     }
   }
 
+  &__footer {
+    position: absolute;
+    bottom: calc(globals.$spacing-unit * 2);
+    inset-inline: calc(globals.$spacing-unit * 2);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: globals.$spacing-unit;
+    z-index: 10;
+    // The empty band beside the controls still closes the viewer on click.
+    pointer-events: none;
+
+    > * {
+      pointer-events: auto;
+    }
+  }
+
+  &:has(&__footer) &__media {
+    max-height: calc(100vh - 160px);
+  }
+
   &__media-container {
     max-width: 90%;
     max-height: 90%;

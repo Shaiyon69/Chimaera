@@ -1,0 +1,57 @@
+.screenshots {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 8px 24px 24px 28px;
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+
+    // A set width: a long game name must not push the filter out of a narrow window.
+    .select-field__container {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+
+    .select-field {
+      width: min(100%, 360px);
+
+      select {
+        width: 100%;
+      }
+    }
+  }
+
+  &__actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  &__message {
+    max-width: 60ch;
+    margin: 0 auto;
+    padding: 64px 16px;
+    color: var(--muted);
+    font-size: 14px;
+    text-align: center;
+
+    h2 {
+      margin: 0 0 8px;
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    p {
+      margin: 0;
+    }
+  }
+}

@@ -116,11 +116,40 @@ fn process_keys(process: &sysinfo::Process) -> Vec<String> {
     keys
 }
 
-/// The processes that count as `game` running.
-pub fn game_pids(game: &Value) -> HashSet<u32> {
+/// The processes that count as one of `games` running, plus `launched` and everything it started:
+/// a Flatpak or a wrapper script opens the emulator's window from a child process.
+pub fn game_pids(games: &[Value], launched: Option<u32>) -> HashSet<u32> {
     let mut system = sysinfo::System::new();
     running_exes(&mut system);
-    system.processes().iter().filter(|(_, p)| game_matches(game, &process_keys(p).into_iter().collect())).map(|(pid, _)| pid.as_u32()).collect()
+    let matches = |p: &sysinfo::Process| {
+        let keys = process_keys(p).into_iter().collect();
+        games.iter().any(|game| game_matches(game, &keys))
+    };
+    let mut pids: HashSet<u32> = system.processes().iter().filter(|(_, p)| matches(p)).map(|(pid, _)| pid.as_u32()).collect();
+    if let Some(root) = launched {
+        let parents = system.processes().iter().filter_map(|(pid, p)| Some((pid.as_u32(), p.parent()?.as_u32()))).collect();
+        pids.extend(with_descendants(root, &parents));
+    }
+    pids
+}
+
+fn with_descendants(root: u32, parents: &HashMap<u32, u32>) -> HashSet<u32> {
+    let mut found = HashSet::from([root]);
+    loop {
+        let children: Vec<u32> = parents.iter().filter(|(pid, parent)| found.contains(parent) && !found.contains(pid)).map(|(pid, _)| *pid).collect();
+        if children.is_empty() {
+            return found;
+        }
+        found.extend(children);
+    }
+}
+
+/// The records a session under `key` can stand for. The session goes to the winner of a group of
+/// copies, so the copy that really runs can be another record.
+pub fn session_games(games: &[(String, Value)], key: &str) -> Vec<Value> {
+    let live: Vec<(String, Value)> = games.iter().filter(|(_, g)| !g["isDeleted"].as_bool().unwrap_or(false)).cloned().collect();
+    let winners = group_winners(&live);
+    live.into_iter().filter(|(k, _)| k == key || winners.get(k).is_some_and(|winner| winner == key)).map(|(_, game)| game).collect()
 }
 
 /// hasLinuxCompatibilityProcessMatch: only a Windows program under wine stands for the game by its
@@ -202,6 +231,8 @@ fn tick(app: &AppHandle, running: &HashSet<String>, pids: &HashSet<u32>, was_idl
     let store = app.state::<Store>();
     let sessions = app.state::<Sessions>();
     let now = Instant::now();
+    #[cfg(windows)]
+    let was_playing = !sessions.is_empty();
     let games = store.entries("games")?;
     #[cfg(desktop)]
     crate::tray::refresh(app, &games);
@@ -257,7 +288,17 @@ fn tick(app: &AppHandle, running: &HashSet<String>, pids: &HashSet<u32>, was_idl
     if !idle || !*was_idle {
         app.emit("on-games-running", [running_games]).map_err(|e| e.to_string())?;
     }
+    #[cfg(desktop)]
+    if idle != *was_idle {
+        crate::hud::refresh(app);
+    }
     *was_idle = idle;
+    #[cfg(windows)]
+    match (was_playing, !idle) {
+        (false, true) => crate::hotkey::apply(app),
+        (true, false) => crate::hotkey::release(app),
+        _ => {}
+    }
     Ok(())
 }
 
@@ -359,6 +400,25 @@ mod tests {
             ("custom:gog-1".into(), json!({ "shop": "custom", "launcher": "gog", "iconUrl": LN2_ART, "title": "LN2", "executablePath": r"C:\GOG\ln2.exe" })),
         ];
         assert_eq!(keys(credited_keys(&games, &running(&[r"C:\GOG\ln2.exe"]))), ["steam:860510"]);
+    }
+
+    #[test]
+    fn session_covers_the_copy_that_runs() {
+        let games = vec![
+            ("steam:860510".into(), json!({ "shop": "steam", "objectId": "860510", "title": "LN2" })),
+            ("custom:gog-1".into(), json!({ "shop": "custom", "launcher": "gog", "iconUrl": LN2_ART, "title": "LN2", "executablePath": r"C:\GOG\ln2.exe" })),
+            ("custom:x".into(), json!({ "shop": "custom", "title": "Other", "executablePath": r"C:\H\b.exe" })),
+        ];
+        let covered = session_games(&games, "steam:860510");
+        assert_eq!(covered.len(), 2);
+        assert!(covered.iter().any(|g| g["executablePath"] == r"C:\GOG\ln2.exe"));
+        assert_eq!(session_games(&games, "custom:x").len(), 1);
+    }
+
+    #[test]
+    fn descendants_follow_every_level_and_survive_a_loop() {
+        let parents = HashMap::from([(2, 1), (3, 2), (9, 8), (1, 3)]);
+        assert_eq!(with_descendants(1, &parents), HashSet::from([1, 2, 3]));
     }
 
     #[test]
