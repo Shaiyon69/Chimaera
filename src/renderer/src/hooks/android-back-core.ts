@@ -3,15 +3,23 @@ const ROOT_PAGES = new Set(["/", "/library", "/friends"]);
 
 export const EXIT_WINDOW_MS = 2000;
 
-export type BackAction = "close-overlay" | "step-back" | "ask" | "exit";
+export type BackAction =
+  | "close-overlay"
+  | "step-back"
+  | "leave-inner"
+  | "ask"
+  | "exit";
 
 export function backAction({
   overlayOpen,
+  innerOpen,
   pathname,
   search,
   sinceAskedMs,
 }: {
   overlayOpen: boolean;
+  /** The page itself shows something one level in, such as an opened server. */
+  innerOpen: boolean;
   pathname: string;
   search: string;
   sinceAskedMs: number;
@@ -20,6 +28,10 @@ export function backAction({
   // An open chat is /friends?open=<id>, one step above the friends list.
   const chatOpen =
     pathname === "/friends" && new URLSearchParams(search).has("open");
-  if (!ROOT_PAGES.has(pathname) || chatOpen) return "step-back";
+  // The store is /?browse, one step above Home.
+  const storeOpen =
+    pathname === "/" && new URLSearchParams(search).has("browse");
+  if (!ROOT_PAGES.has(pathname) || chatOpen || storeOpen) return "step-back";
+  if (innerOpen) return "leave-inner";
   return sinceAskedMs < EXIT_WINDOW_MS ? "exit" : "ask";
 }

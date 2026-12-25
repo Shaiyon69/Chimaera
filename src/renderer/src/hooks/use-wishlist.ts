@@ -4,16 +4,21 @@ import { logger } from "@renderer/logger";
 
 let entries: WishlistEntry[] = [];
 let loaded = false;
+let failed = false;
 const listeners = new Set<() => void>();
 
 const reload = async () => {
   try {
     entries = await window.electron.getWishlist();
     loaded = true;
-    listeners.forEach((listener) => listener());
+    failed = false;
   } catch (error) {
     logger.error("Failed to load the wishlist", error);
+    // A new list, so the readers render again and see the failure.
+    entries = [...entries];
+    failed = true;
   }
+  listeners.forEach((listener) => listener());
 };
 
 const subscribe = (listener: () => void) => {
@@ -46,5 +51,6 @@ export function useWishlist() {
     [has]
   );
 
-  return { wishlist: list, has, toggle };
+  // Not subscribed to: both flags only change together with a new list.
+  return { wishlist: list, loaded, failed, has, toggle };
 }

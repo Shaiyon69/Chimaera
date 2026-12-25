@@ -66,6 +66,12 @@
   &:not(:popover-open) {
     display: none;
   }
+
+  &__title {
+    display: block;
+    padding: 4px 8px 8px;
+    font-size: 14px;
+  }
 }
 
 @keyframes filter-facet-pop-in {

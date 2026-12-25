@@ -42,14 +42,14 @@ export function useScrollRestoration(
     };
 
     apply();
-    element.addEventListener("scroll", save, { passive: true });
+    element.addEventListener("scroll", save, { passive: true, capture: true });
     for (const type of INTERRUPT_EVENTS) {
       element.addEventListener(type, stopRestoring, { passive: true });
     }
 
     return () => {
       stopRestoring();
-      element.removeEventListener("scroll", save);
+      element.removeEventListener("scroll", save, { capture: true });
       for (const type of INTERRUPT_EVENTS) {
         element.removeEventListener(type, stopRestoring);
       }

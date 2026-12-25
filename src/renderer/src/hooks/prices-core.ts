@@ -1,4 +1,4 @@
-import type { GamePriceEntry } from "@types";
+import type { GamePriceEntry, WishlistEntry } from "@types";
 
 const MAX_RETRIES = 4;
 
@@ -113,3 +113,14 @@ export function createPriceLoader(fetch: Fetch, delayMs = 30, retryMs = 5000) {
 
 export const isOnSale = (entry?: GamePriceEntry | null) =>
   (entry?.price?.discountPercent ?? 0) > 0;
+
+/** Games on sale first, then the newest added. */
+export const sortWishlist = (
+  entries: WishlistEntry[],
+  priceOf: (entry: WishlistEntry) => GamePriceEntry | undefined
+) =>
+  [...entries].sort(
+    (a, b) =>
+      Number(isOnSale(priceOf(b))) - Number(isOnSale(priceOf(a))) ||
+      b.addedAt - a.addedAt
+  );

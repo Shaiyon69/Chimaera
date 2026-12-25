@@ -91,12 +91,15 @@ export const GameItem = memo(function GameItem({ game, wide }: GameItemProps) {
     });
   }, [game.genres, language, steamGenres]);
 
+  // The header picture is too small for a big card.
+  const coverUrl = (wide && priceEntry?.capsuleImage) || game.libraryImageUrl;
+
   const libraryImage = useMemo(() => {
-    if (game.libraryImageUrl) {
+    if (coverUrl) {
       return (
         <img
           className="game-item__cover"
-          src={game.libraryImageUrl}
+          src={coverUrl}
           alt=""
           loading="lazy"
           decoding="async"
@@ -110,7 +113,7 @@ export const GameItem = memo(function GameItem({ game, wide }: GameItemProps) {
         <QuestionIcon size={28} />
       </div>
     );
-  }, [game.libraryImageUrl]);
+  }, [coverUrl]);
 
   const rawProtonValue =
     game.tier ??

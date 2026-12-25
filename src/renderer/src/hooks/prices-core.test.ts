@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { GamePriceEntry } from "@types";
-import { createPriceLoader, isOnSale } from "./prices-core.js";
+import type { GamePriceEntry, WishlistEntry } from "@types";
+import { createPriceLoader, isOnSale, sortWishlist } from "./prices-core.js";
 
 const entry = (objectId: string, discountPercent = 0): GamePriceEntry => ({
   objectId,
@@ -148,4 +148,26 @@ test("an id that never loads does not use up the retries of others", async () =>
   offline = false;
   await wait(100);
   assert.ok(loader.get("2"), "retried on its own");
+});
+
+test("the wishlist shows games on sale first, then the newest added", () => {
+  const wish = (objectId: string, addedAt: number): WishlistEntry => ({
+    shop: "steam",
+    objectId,
+    title: null,
+    source: "steam",
+    addedAt,
+  });
+  const prices: Record<string, GamePriceEntry> = {
+    old: entry("old"),
+    sale: entry("sale", 50),
+  };
+  const sorted = sortWishlist(
+    [wish("old", 1), wish("sale", 2), wish("unpriced", 3)],
+    (e) => prices[e.objectId]
+  );
+  assert.deepEqual(
+    sorted.map((e) => e.objectId),
+    ["sale", "unpriced", "old"]
+  );
 });

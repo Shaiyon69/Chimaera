@@ -1,14 +1,20 @@
 import type { CatalogueSearchResult } from "@types";
 
-/** Small cards between two wide ones: two full rows, so a wide card stays special. */
-const SMALL_BETWEEN_WIDE = 4;
-
-/** Ids of the acclaimed games that get a full-width card. Adding games never changes earlier picks. */
-export function pickWideCards(games: CatalogueSearchResult[]): Set<string> {
+/**
+ * Ids of the games that get a big card: the first one, then an acclaimed game after at least
+ * `between` small cards, or any game after twice that. Adding games never changes earlier picks.
+ */
+export function pickWideCards(
+  games: CatalogueSearchResult[],
+  between: number
+): Set<string> {
   const wide = new Set<string>();
-  let small = SMALL_BETWEEN_WIDE;
+  let small = between * 2;
   for (const game of games) {
-    if (game.acclaimed && game.libraryImageUrl && small >= SMALL_BETWEEN_WIDE) {
+    if (
+      game.libraryImageUrl &&
+      small >= (game.acclaimed ? between : between * 2)
+    ) {
       wide.add(game.id);
       small = 0;
     } else {

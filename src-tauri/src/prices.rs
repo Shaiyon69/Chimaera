@@ -108,6 +108,7 @@ fn item_entry(item: &Value) -> Option<(String, Value)> {
         "isComingSoon": item["is_coming_soon"].as_bool().unwrap_or(false),
         "headerImage": asset("header"),
         "heroImage": asset("library_hero"),
+        "capsuleImage": asset("main_capsule_2x").or_else(|| asset("main_capsule")),
         "description": info["short_description"],
         "developers": names("developers"),
         "publishers": names("publishers"),
@@ -354,7 +355,7 @@ async fn check_discounts(app: &AppHandle) -> Result<(), String> {
         let heading = crate::i18n::t(&store, "notifications", "game_discounted", &[("title", &title)]);
         let body = crate::i18n::t(&store, "notifications", "game_discounted_body", &[("discount", &discount), ("price", price)]);
         if toast_each {
-            crate::notifications::toast(app, &heading, &body);
+            crate::notifications::game_toast(app, &heading, &body, entry["headerImage"].as_str());
         }
         if let Err(error) = crate::notifications::create(app, "GAME_DISCOUNTED", &heading, &body, entry["headerImage"].as_str(), Some(&format!("/game/steam/{id}"))) {
             eprintln!("[prices] could not store the discount notification: {error}");

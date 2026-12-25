@@ -1,7 +1,7 @@
 import { CheckboxField } from "@renderer/components/checkbox-field/checkbox-field";
 import { TextField } from "@renderer/components/text-field/text-field";
 import { useFormat } from "@renderer/hooks";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { FilterPopover } from "./filter-popover";
 import "./filter.scss";
 import List from "rc-virtual-list";
@@ -9,6 +9,8 @@ import { useTranslation } from "react-i18next";
 
 export interface FilterSectionProps {
   title: string;
+  /** Replaces the title on the button. */
+  icon?: ReactNode;
   items: {
     label: string;
     value: string | number;
@@ -26,6 +28,7 @@ export interface FilterSectionProps {
 
 export function FilterSection({
   title,
+  icon,
   items,
   groups,
   color,
@@ -89,7 +92,12 @@ export function FilterSection({
   }
 
   return (
-    <FilterPopover title={title} color={color} count={selectedItemsCount}>
+    <FilterPopover
+      title={title}
+      icon={icon}
+      color={color}
+      count={selectedItemsCount}
+    >
       <div className="filter-section">
         <div className="filter-section__content-inner">
           {selectedItemsCount > 0 && (

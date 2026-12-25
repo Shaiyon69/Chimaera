@@ -5,6 +5,8 @@ import "./filter-popover.scss";
 
 interface FilterPopoverProps {
   title: string;
+  /** Shown instead of the title, which becomes the tooltip and the accessible name. */
+  icon?: ReactNode;
   color?: string;
   count?: number;
   className?: string;
@@ -16,6 +18,7 @@ interface FilterPopoverProps {
 // React 18 doesn't type the attribute, so it goes through a spread.
 export function FilterPopover({
   title,
+  icon,
   color,
   count = 0,
   className,
@@ -31,14 +34,17 @@ export function FilterPopover({
         type="button"
         className={cn("filter-facet", className, {
           "filter-facet--on": count > 0,
+          "filter-facet--icon": icon,
         })}
         style={style}
+        title={icon ? title : undefined}
+        aria-label={icon ? title : undefined}
         {...{ popovertarget: id }}
       >
         <i className="filter-facet__orb" />
-        {title}
+        {icon ?? title}
         {count > 0 && <span className="filter-facet__count">{count}</span>}
-        <ChevronDown size={16} aria-hidden="true" />
+        {!icon && <ChevronDown size={16} aria-hidden="true" />}
       </button>
 
       <div
@@ -47,6 +53,7 @@ export function FilterPopover({
         style={style}
         {...{ popover: "auto" }}
       >
+        {icon && <strong className="filter-facet-pop__title">{title}</strong>}
         {children}
       </div>
     </>

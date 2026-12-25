@@ -14,6 +14,11 @@
   // The header bar overlaps the page top; keep the filter bar clear of it.
   scroll-margin-top: 64px;
 
+  // The phone's bar sits lower, under the status bar.
+  html.is-mobile & {
+    scroll-margin-top: calc(var(--safe-top, 0px) + 56px);
+  }
+
   &__header {
     display: flex;
     flex-direction: column;
@@ -163,7 +168,16 @@
       @include globals.enter-on-scroll;
     }
 
-    .catalogue__pagination-container,
+    // The list only grows, so cards off screen skip layout and paint.
+    > .game-item {
+      content-visibility: auto;
+      contain-intrinsic-height: auto 215px;
+    }
+
+    > .game-item--wide {
+      contain-intrinsic-height: auto 447px;
+    }
+
     .catalogue__result-count {
       grid-column: 1 / -1;
     }
@@ -182,21 +196,13 @@
         grid-template-columns: minmax(0, 1fr);
       }
 
-      .catalogue__pagination-container,
       .catalogue__result-count {
         grid-column: 1 / -1;
       }
     }
   }
 
-  &__pagination-container {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    margin-top: 16px;
-  }
-
-  // Phone only: loading, failed or finished, where the PC has page numbers.
+  // Loading, failed or finished, under the last card.
   &__more {
     grid-column: 1 / -1;
     display: flex;
@@ -305,6 +311,12 @@
       background: var(--fill-hover);
     }
 
+    &--icon {
+      min-width: 40px;
+      justify-content: center;
+      padding: 0 10px;
+    }
+
     &__orb {
       display: none;
     }
@@ -349,35 +361,6 @@
       height: 18px;
       color: inherit;
     }
-  }
-
-  .pagination {
-    gap: 10px;
-    align-items: center;
-  }
-
-  .pagination__button {
-    height: 44px;
-    min-width: 44px;
-    max-width: 44px;
-    min-height: 44px;
-    max-height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: var(--fill);
-    color: var(--text);
-
-    &:hover:not(:disabled) {
-      background: var(--fill-hover);
-    }
-  }
-
-  .pagination__page-input {
-    height: 44px;
-    min-height: 44px;
-    border: 0;
-    border-radius: 22px;
-    background: var(--fill);
   }
 }
 
@@ -430,9 +413,19 @@
   }
 }
 
-// Acclaimed games on the phone take both columns.
+// The picked games get a big card: both columns on the phone, two by two on the PC.
 .catalogue .game-item--wide {
   grid-column: 1 / -1;
+
+  .game-item__cover-wrapper {
+    // The capsule picture's own shape; a game without one shows its header whole.
+    aspect-ratio: 616 / 353;
+  }
+
+  .game-item__cover {
+    object-fit: contain;
+    object-position: top;
+  }
 
   .game-item__details {
     padding: 12px 16px 14px;
@@ -442,6 +435,21 @@
     font-size: 19px;
     line-height: 25px;
     font-weight: 600;
+  }
+}
+
+// Below this the grid can be a single column, where a big card fills the row as on the phone.
+@media (min-width: 900px) {
+  html:not(.is-mobile) .catalogue {
+    .catalogue__games-container {
+      // Small cards fill the holes that the big ones leave.
+      grid-auto-flow: dense;
+    }
+
+    .game-item--wide {
+      grid-column: span 2;
+      grid-row: span 2;
+    }
   }
 }
 

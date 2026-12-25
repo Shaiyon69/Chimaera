@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
-// Start loading the next page this far before the bottom.
-const NEAR_BOTTOM_PX = 400;
+// Start loading the next page this many screens before the bottom, so the end stays out of sight.
+const SCREENS_AHEAD = 3;
 
 /**
  * Infinite scroll on the element with id `scrollTargetId`: loads the next page when the
@@ -27,7 +27,8 @@ export function useFillScrollTarget(
     const check = () => {
       const { hasMore, loadMore, isLoading } = state.current;
       if (!hasMore || isLoading) return;
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX) {
+      const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (below <= el.clientHeight * SCREENS_AHEAD) {
         loadMore();
       }
     };

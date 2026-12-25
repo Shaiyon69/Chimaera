@@ -8,12 +8,17 @@ const game = (id: string, acclaimed = false, art: string | null = "a.jpg") =>
 
 test("wide cards keep four small cards between them", () => {
   const games = ["a", "b", "c", "d", "e", "f", "g"].map((id) => game(id, true));
-  assert.deepEqual([...pickWideCards(games)], ["a", "f"]);
+  assert.deepEqual([...pickWideCards(games, 4)], ["a", "f"]);
 });
 
-test("only acclaimed games with a picture go wide", () => {
-  const games = [game("a"), game("b", true, null), game("c", true)];
-  assert.deepEqual([...pickWideCards(games)], ["c"]);
+test("the first game with a picture goes wide", () => {
+  const games = [game("a", true, null), game("b"), game("c", true)];
+  assert.deepEqual([...pickWideCards(games, 4)], ["b"]);
+});
+
+test("a game that is not acclaimed waits twice as long", () => {
+  const games = [..."abcdefghij"].map((id) => game(id));
+  assert.deepEqual([...pickWideCards(games, 4)], ["a", "j"]);
 });
 
 test("the next page never changes cards already shown", () => {
@@ -23,5 +28,5 @@ test("the next page never changes cards already shown", () => {
     both.map(({ id }) => id),
     ["a", "b", "c", "d"]
   );
-  assert.deepEqual([...pickWideCards(first)], [...pickWideCards(both)]);
+  assert.deepEqual([...pickWideCards(first, 4)], [...pickWideCards(both, 4)]);
 });

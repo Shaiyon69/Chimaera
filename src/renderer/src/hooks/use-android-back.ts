@@ -13,13 +13,21 @@ import { useAppDispatch } from "./redux";
 const OVERLAYS =
   "dialog[open], [role=dialog], [role=menu], .context-menu, .filter-dropdown__menu, .friends__attach";
 
+// Levels inside a page that are not in the history: Back presses the first one's own button.
+const INNER_BACK = ["[data-server-back]", "[data-first-tab]"];
+
+const innerBack = () =>
+  INNER_BACK.map((selector) =>
+    document.querySelector<HTMLElement>(selector)
+  ).find(Boolean);
+
 /** A native popover closes on a real Escape only. An old WebView has none, and throws on the selector. */
 const openPopover = () =>
   "popover" in HTMLElement.prototype
     ? document.querySelector<HTMLElement>(":popover-open")
     : null;
 
-/** Android's Back: closes overlays, steps back to a dock page, then asks before exiting. */
+/** Android's Back: closes overlays, steps back to a dock page and its first view, then asks before exiting. */
 export function useAndroidBack() {
   const { t } = useTranslation("app");
   const dispatch = useAppDispatch();
@@ -39,8 +47,10 @@ export function useAndroidBack() {
       return;
     }
     const now = performance.now();
+    const inner = innerBack();
     const action = backAction({
       overlayOpen: document.querySelector(OVERLAYS) !== null,
+      innerOpen: inner !== undefined,
       pathname,
       search,
       sinceAskedMs: now - askedAt.current,
@@ -54,6 +64,8 @@ export function useAndroidBack() {
       // React Router numbers its entries; 0 has nothing of ours behind it.
       if (window.history.state?.idx > 0) navigate(-1);
       else navigate("/", { replace: true });
+    } else if (action === "leave-inner") {
+      inner?.click();
     } else if (action === "ask") {
       askedAt.current = now;
       dispatch(

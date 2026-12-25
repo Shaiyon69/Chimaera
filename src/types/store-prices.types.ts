@@ -19,6 +19,8 @@ export interface GamePriceEntry {
   headerImage?: string | null;
   /** Wide library art; entries cached by an older version lack it and the fields below. */
   heroImage?: string | null;
+  /** The store's main picture: large, with the game's name on it. */
+  capsuleImage?: string | null;
   description?: string | null;
   developers?: string[];
   publishers?: string[];

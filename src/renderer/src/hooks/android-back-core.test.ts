@@ -5,6 +5,7 @@ import { backAction } from "./android-back-core.js";
 const press = (over: Partial<Parameters<typeof backAction>[0]>) =>
   backAction({
     overlayOpen: false,
+    innerOpen: false,
     pathname: "/",
     search: "",
     sinceAskedMs: Infinity,
@@ -19,13 +20,21 @@ it("asks first, then exits, on the three dock pages", () => {
   }
 });
 
-it("steps back from any other page and from an open chat", () => {
+it("steps back from any other page, an open chat and the store", () => {
   for (const pathname of ["/settings", "/profile/1", "/game/steam/10"])
     assert.equal(press({ pathname, sinceAskedMs: 0 }), "step-back");
   assert.equal(
     press({ pathname: "/friends", search: "?open=1", sinceAskedMs: 0 }),
     "step-back"
   );
+  assert.equal(press({ search: "?browse", sinceAskedMs: 0 }), "step-back");
+});
+
+it("leaves an opened server or tab before asking, but an open chat first", () => {
+  const inner = { pathname: "/friends", innerOpen: true, sinceAskedMs: 0 };
+  assert.equal(press(inner), "leave-inner");
+  assert.equal(press({ ...inner, search: "?open=1" }), "step-back");
+  assert.equal(press({ ...inner, overlayOpen: true }), "close-overlay");
 });
 
 it("closes an open overlay before anything else", () => {
