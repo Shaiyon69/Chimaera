@@ -9,7 +9,9 @@ import {
   PlusIcon,
   ZapIcon,
 } from "@primer/octicons-react";
+import cn from "classnames";
 import { useTranslation } from "react-i18next";
+import { isMobile } from "@renderer/helpers";
 import type { GameCollection } from "@types";
 import { isSmartCollectionId } from "./smart-collections-core";
 import { useCloseOnLibraryScroll } from "./use-close-on-library-scroll";
@@ -76,6 +78,9 @@ export function CollectionsFilter({
     (collection) => collection.id === selectedCollectionId
   );
 
+  // A phone has no room for the name until a collection is picked.
+  const iconOnly = isMobile && !selectedCollection;
+
   const TriggerIcon = getTriggerIcon(
     selectedCollection,
     favoritesCollectionId,
@@ -91,17 +96,25 @@ export function CollectionsFilter({
       <DropdownMenuPrimitive.Trigger asChild {...tapTrigger}>
         <button
           type="button"
-          className="collections-filter__trigger"
+          className={cn("collections-filter__trigger", {
+            "collections-filter__trigger--icon": iconOnly,
+          })}
           aria-label={t("collections")}
         >
-          <TriggerIcon size={16} />
-          <span className="collections-filter__trigger-label">
-            {selectedCollection ? selectedCollection.name : t("collections")}
-          </span>
-          <ChevronDownIcon
-            size={LIBRARY_DROPDOWN_CHEVRON_SIZE}
-            className="collections-filter__chevron"
-          />
+          <TriggerIcon size={iconOnly ? 20 : 16} />
+          {!iconOnly && (
+            <>
+              <span className="collections-filter__trigger-label">
+                {selectedCollection
+                  ? selectedCollection.name
+                  : t("collections")}
+              </span>
+              <ChevronDownIcon
+                size={LIBRARY_DROPDOWN_CHEVRON_SIZE}
+                className="collections-filter__chevron"
+              />
+            </>
+          )}
         </button>
       </DropdownMenuPrimitive.Trigger>
 

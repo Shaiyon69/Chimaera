@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import cn from "classnames";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
+import { isMobile } from "@renderer/helpers";
 import { useCloseOnLibraryScroll } from "./use-close-on-library-scroll";
 import {
   LIBRARY_DROPDOWN_CHEVRON_SIZE,
@@ -23,6 +25,8 @@ interface LibraryMultiSelectProps {
   allLabel: string;
   triggerLabel: string;
   triggerIcon?: ReactNode;
+  /** Stands in for the label on a phone until something is picked. */
+  phoneIcon?: ReactNode;
   onChange: (value: string[]) => void;
   singleSelect?: boolean;
   disabled?: boolean;
@@ -35,12 +39,15 @@ export function LibraryMultiSelect({
   allLabel,
   triggerLabel,
   triggerIcon,
+  phoneIcon,
   onChange,
   singleSelect = false,
   disabled = false,
   ariaLabel,
 }: Readonly<LibraryMultiSelectProps>) {
   const [open, setOpen, tapTrigger] = useCloseOnLibraryScroll();
+
+  const iconOnly = isMobile && Boolean(phoneIcon) && value.length === 0;
 
   const handleSelect = (event: Event) => {
     if (!singleSelect) event.preventDefault();
@@ -79,18 +86,26 @@ export function LibraryMultiSelect({
       >
         <button
           type="button"
-          className="library-multi-select__trigger"
+          className={cn("library-multi-select__trigger", {
+            "library-multi-select__trigger--icon": iconOnly,
+          })}
           aria-label={ariaLabel}
           disabled={disabled}
         >
-          {triggerIcon}
-          <span className="library-multi-select__trigger-label">
-            {triggerLabel}
-          </span>
-          <ChevronDownIcon
-            size={LIBRARY_DROPDOWN_CHEVRON_SIZE}
-            className="library-multi-select__chevron"
-          />
+          {iconOnly ? (
+            phoneIcon
+          ) : (
+            <>
+              {triggerIcon}
+              <span className="library-multi-select__trigger-label">
+                {triggerLabel}
+              </span>
+              <ChevronDownIcon
+                size={LIBRARY_DROPDOWN_CHEVRON_SIZE}
+                className="library-multi-select__chevron"
+              />
+            </>
+          )}
         </button>
       </DropdownMenuPrimitive.Trigger>
 

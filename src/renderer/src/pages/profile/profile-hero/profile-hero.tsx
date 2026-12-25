@@ -3,8 +3,9 @@ import { userProfileContext } from "@renderer/context";
 import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import { Avatar, FullscreenMediaModal, Link } from "@renderer/components";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { useAppSelector, useDate, useFormat, useToast } from "@renderer/hooks";
-import { CopyIcon, Gamepad2Icon, PencilIcon } from "lucide-react";
+import { CopyIcon, Gamepad2Icon, PencilIcon, SettingsIcon } from "lucide-react";
 import { addSeconds } from "date-fns";
 
 import { GameVisibilityBadge } from "@renderer/components/game-visibility-badge/game-visibility-badge";
@@ -38,6 +39,7 @@ export function ProfileHero() {
   ).playing;
 
   const { t } = useTranslation("user_profile");
+  const navigate = useNavigate();
   const { formatDistance } = useDate();
 
   const { replaceBanner, modals: bannerModals } = useBannerUpload();
@@ -222,6 +224,17 @@ export function ProfileHero() {
                   title={t("copy_friend_code")}
                 >
                   <CopyIcon size={18} />
+                </button>
+              )}
+              {isMe && (
+                <button
+                  type="button"
+                  className="profile-hero__icon-button profile-hero__settings"
+                  onClick={() => navigate("/settings")}
+                  aria-label={t("settings", { ns: "sidebar" })}
+                  title={t("settings", { ns: "sidebar" })}
+                >
+                  <SettingsIcon size={18} />
                 </button>
               )}
             </div>

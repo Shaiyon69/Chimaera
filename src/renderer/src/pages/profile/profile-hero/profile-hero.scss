@@ -266,6 +266,17 @@
       flex-basis: 100%;
     }
 
+    // The actions wrap below the name here; settings stays in the card's corner.
+    &__settings {
+      position: absolute;
+      top: 20px;
+      right: 16px;
+    }
+
+    &__user-information:has(.profile-hero__settings) &__information {
+      padding-right: 52px;
+    }
+
     &__edit {
       flex: 1;
       justify-content: center;

@@ -1,3 +1,4 @@
+import { Shapes } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LibraryMultiSelect } from "./library-multi-select";
 import "./platform-filter.scss";
@@ -33,6 +34,7 @@ export function GenreFilter({
         value={selectedGenres}
         ariaLabel={allLabel}
         allLabel={allLabel}
+        phoneIcon={<Shapes size={20} aria-hidden="true" />}
         triggerLabel={getTriggerLabel()}
         onChange={onGenresChange}
         options={genres.map((genre) => ({ value: genre, label: genre }))}

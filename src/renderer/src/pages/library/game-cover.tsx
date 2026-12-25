@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { LibraryGame } from "@types";
 import { resolveImageSource } from "./library-game-card";
 
+const COVER_SIZE = 200;
+
 /** Cover with the library grid's fallback order; the title shows only when every image fails. */
 export function GameCover({
   game,
@@ -13,7 +15,7 @@ export function GameCover({
     game.libraryImageUrl,
     game.iconUrl,
   ]
-    .map(resolveImageSource)
+    .map((url) => resolveImageSource(url, COVER_SIZE))
     .filter((src, i, all) => src && all.indexOf(src) === i);
   const [index, setIndex] = useState(0);
   if (index >= sources.length)

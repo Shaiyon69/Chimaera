@@ -147,17 +147,16 @@
 
   // Phone only: whether the PC takes commands now.
   &__pc {
+    width: 36px;
     height: 36px;
-    padding: 0 14px;
-    border-radius: 18px;
+    flex-shrink: 0;
+    border-radius: 50%;
     background: linear-gradient(var(--fill), var(--fill)), var(--bar, #1e1e1e);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--muted);
-    font-size: 14px;
-    font-weight: 500;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
 
     &--on {
       color: var(--accent);
@@ -1070,9 +1069,21 @@ html.is-mobile .library {
     display: none;
   }
 
-  &__chip {
+  &__chip,
+  &__page-header .collections-filter__trigger,
+  &__page-header .library-multi-select__trigger {
     height: 36px;
     border-radius: 18px;
+  }
+
+  // Icons only: the same circle as the sort and view buttons.
+  &__chip--icon,
+  &__page-header .collections-filter__trigger--icon,
+  &__page-header .library-multi-select__trigger--icon {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+    color: var(--text);
   }
 
   &__games-grid {

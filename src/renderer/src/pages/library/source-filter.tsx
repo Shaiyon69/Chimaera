@@ -1,3 +1,4 @@
+import { Store } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LibraryMultiSelect } from "./library-multi-select";
 import { LIBRARY_SOURCES, type LibrarySource } from "./library-category";
@@ -33,6 +34,7 @@ export function SourceFilter({
         disabled={disabled}
         ariaLabel={allLabel}
         allLabel={allLabel}
+        phoneIcon={<Store size={20} aria-hidden="true" />}
         triggerLabel={selectedSource ? sourceLabels[selectedSource] : allLabel}
         triggerIcon={
           selectedSource ? <SourceIcon source={selectedSource} /> : undefined

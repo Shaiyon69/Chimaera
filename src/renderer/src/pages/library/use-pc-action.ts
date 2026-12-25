@@ -1,8 +1,9 @@
 import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, Play } from "lucide-react";
+import { Download, MonitorOff, Play } from "lucide-react";
 import {
   actionFor,
+  lastKnownPc,
   remoteKey,
   type PcState,
   type RemoteAction,
@@ -35,18 +36,36 @@ export const PcRemoteContext = createContext<PcRemote | null>(null);
 /** Null on the PC itself. */
 export const usePcRemote = () => useContext(PcRemoteContext);
 
-/** What the phone's button for this game does on the PC; null when it can do nothing now. */
+/**
+ * What the phone's button for this game does on the PC; null when it can do nothing.
+ * Without a PC it shows what the game last offered, and a tap explains how to connect.
+ */
 export function usePcAction(game: PcGame) {
   const { t } = useTranslation("my_pc");
   const remote = usePcRemote();
   if (!remote) return null;
 
-  const { pcs, rows, pendingKey, run } = remote;
-  const target = actionFor(pcs, game.shop, game.objectId);
+  const { pcs, installed, rows, pendingKey, run, explainOffline } = remote;
+  const isOffline = pcs.length === 0;
+  const target = actionFor(
+    isOffline ? [lastKnownPc(installed)] : pcs,
+    game.shop,
+    game.objectId
+  );
   if (!target) return null;
 
   const key = remoteKey(game.shop, game.objectId);
   const canLaunch = target.action === "launch";
+  if (isOffline) {
+    return {
+      canLaunch: false,
+      label: `${t(target.action)}, ${t("offline")}`,
+      // Before the first connection nobody knows what is installed.
+      Icon: !installed ? MonitorOff : canLaunch ? Play : Download,
+      disabled: false,
+      onClick: explainOffline,
+    };
+  }
   // The PC refuses to install a game that is not in its library.
   if (
     !canLaunch &&

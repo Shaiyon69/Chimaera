@@ -24,12 +24,21 @@ import { selectIsLibraryLoading, setHeaderTitle } from "@renderer/features";
 import {
   HeartIcon,
   TelescopeIcon,
+  DeviceDesktopIcon,
   FileDirectoryIcon,
   SearchIcon,
   SyncIcon,
   ZapIcon,
 } from "@primer/octicons-react";
-import { CirclePlus, Download, Monitor, MonitorOff } from "lucide-react";
+import {
+  CirclePlus,
+  Download,
+  HardDrive,
+  Heart,
+  LibraryBig,
+  Monitor,
+  MonitorOff,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { removeDiacritics } from "@shared";
 import { GameCollection, LibraryGame } from "@types";
@@ -59,7 +68,8 @@ import {
   readLibraryOrders,
   saveLibraryOrders,
 } from "./library-order";
-import type { LibraryCategory } from "./category-filter";
+import { ClassicsIcon, type LibraryCategory } from "./category-filter";
+import { LibraryChip } from "./library-chip";
 import { PlatformFilter } from "./platform-filter";
 import { GenreFilter } from "./genre-filter";
 import { SourceFilter } from "./source-filter";
@@ -961,18 +971,21 @@ export default function Library() {
           <div className="library__controls-row">
             {remote &&
               (remote.pcs.length > 0 ? (
-                <span className="library__pc library__pc--on" role="status">
-                  <Monitor size={16} aria-hidden="true" />
-                  {t("online", { ns: "my_pc" })}
+                <span
+                  className="library__pc library__pc--on"
+                  role="img"
+                  aria-label={t("online", { ns: "my_pc" })}
+                >
+                  <Monitor size={20} aria-hidden="true" />
                 </span>
               ) : (
                 <button
                   type="button"
                   className="library__pc"
+                  aria-label={t("offline", { ns: "my_pc" })}
                   onClick={remote.explainOffline}
                 >
-                  <MonitorOff size={16} aria-hidden="true" />
-                  {t("offline", { ns: "my_pc" })}
+                  <MonitorOff size={20} aria-hidden="true" />
                 </button>
               ))}
             <FilterOptions sortBy={sortBy} onSortChange={handleSortChange} />
@@ -981,51 +994,49 @@ export default function Library() {
               onViewModeChange={handleViewModeChange}
             />
             <span className="library__divider" aria-hidden="true" />
-            <button
-              type="button"
-              className={`library__chip${isAllSelected ? " library__chip--on" : ""}`}
-              aria-pressed={isAllSelected}
+            <LibraryChip
+              label={t("category_all")}
+              icon={<LibraryBig size={20} aria-hidden="true" />}
+              count={library.length}
+              on={isAllSelected}
               onClick={handleSelectAll}
-            >
-              {t("category_all")}
-              <span className="library__chip-count">{library.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`library__chip${showInstalledOnly ? " library__chip--on" : ""}`}
-              aria-pressed={showInstalledOnly}
+            />
+            <LibraryChip
+              label={t("installed_filter")}
+              icon={<HardDrive size={20} aria-hidden="true" />}
+              count={installedCount}
+              on={showInstalledOnly}
               onClick={() => handleShowInstalledOnlyChange(!showInstalledOnly)}
-            >
-              {t("installed_filter")}
-              <span className="library__chip-count">{installedCount}</span>
-            </button>
-            <button
-              type="button"
-              className={`library__chip${isFavoritesCollectionSelected ? " library__chip--on" : ""}`}
-              aria-pressed={isFavoritesCollectionSelected}
+            />
+            <LibraryChip
+              label={t("favorites")}
+              icon={<Heart size={20} aria-hidden="true" />}
+              count={favoritesCount}
+              on={isFavoritesCollectionSelected}
               onClick={() =>
                 handleCollectionSelect(
                   isFavoritesCollectionSelected ? null : FAVORITES_COLLECTION_ID
                 )
               }
-            >
-              {t("favorites")}
-              <span className="library__chip-count">{favoritesCount}</span>
-            </button>
+            />
             {(["pc", "classics"] as const).map((value) => (
-              <button
+              <LibraryChip
                 key={value}
-                type="button"
-                className={`library__chip${effectiveCategory === value ? " library__chip--on" : ""}`}
-                aria-pressed={effectiveCategory === value}
+                label={t(`category_${value}`)}
+                icon={
+                  value === "pc" ? (
+                    <DeviceDesktopIcon size={20} />
+                  ) : (
+                    <ClassicsIcon size={20} />
+                  )
+                }
+                on={effectiveCategory === value}
                 onClick={() =>
                   handleCategoryChange(
                     effectiveCategory === value ? "all" : value
                   )
                 }
-              >
-                {t(`category_${value}`)}
-              </button>
+              />
             ))}
             <CollectionsFilter
               collections={libraryCollections}
@@ -1059,11 +1070,12 @@ export default function Library() {
             <span className="library__grow" />
             <button
               type="button"
-              className="library__link"
+              className={isMobile ? "library__round" : "library__link"}
+              aria-label={t("add_game")}
               onClick={() => setShowAddGame(true)}
             >
-              <CirclePlus size={18} aria-hidden="true" />
-              {t("add_game")}
+              <CirclePlus size={isMobile ? 20 : 18} aria-hidden="true" />
+              {!isMobile && t("add_game")}
             </button>
           </div>
 

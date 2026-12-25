@@ -1,3 +1,4 @@
+import { Joystick } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LibraryMultiSelect } from "./library-multi-select";
 import "./platform-filter.scss";
@@ -38,6 +39,7 @@ export function PlatformFilter({
         disabled={disabled}
         ariaLabel={allLabel}
         allLabel={allLabel}
+        phoneIcon={<Joystick size={20} aria-hidden="true" />}
         triggerLabel={getTriggerLabel()}
         onChange={onPlatformsChange}
         options={platforms.map((platform) => ({

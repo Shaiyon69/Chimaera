@@ -159,6 +159,7 @@ async function renderLibrary(
     },
     "@primer/octicons-react": Object.fromEntries(
       [
+        "DeviceDesktopIcon",
         "HeartIcon",
         "TelescopeIcon",
         "FileDirectoryIcon",
@@ -226,6 +227,8 @@ async function renderLibrary(
     "./use-pc-action": { usePcRemote: () => null },
     "./library-games-skeleton": { LibraryGamesSkeleton: () => null },
     "./library-side-skeleton": { LibrarySideSkeleton: () => null },
+    "./category-filter": { ClassicsIcon: () => null },
+    "./library-chip": { LibraryChip: () => null },
     "./library-category": {
       categoryShowsPlatforms: () => false,
       categoryShowsSources: () => false,
