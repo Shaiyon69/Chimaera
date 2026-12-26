@@ -28,6 +28,16 @@ class MainActivity : TauriActivity() {
     super.onNewIntent(intent)
   }
 
+  private var insetsJs = ""
+
+  // Insets can arrive before the page does, and the navigation then drops them: try until it is there.
+  private fun sendInsets(view: WebView, js: String) {
+    if (js != insetsJs) return
+    view.evaluateJavascript(js) { sent ->
+      if (sent != "true") view.postDelayed({ sendInsets(view, js) }, 100)
+    }
+  }
+
   // WebView before M144 reports 0 for env(safe-area-inset-*), so the real bar sizes go to the
   // page as --android-inset-* (app.scss). The keyboard pads the WebView's parent instead, since
   // edge-to-edge stops adjustResize from shrinking the page under it.
@@ -44,12 +54,14 @@ class MainActivity : TauriActivity() {
       if (parent != null && parent.paddingBottom != ime) parent.setPadding(0, 0, 0, ime)
       // The gesture bar sits under the keyboard while it is open: no bottom inset then.
       val bottom = if (ime > 0) 0 else bars.bottom
-      val js = "(()=>{const s=document.documentElement.style;" +
+      insetsJs = "(()=>{if(!document.body||location.href==='about:blank')return false;" +
+        "const s=document.documentElement.style;" +
         "s.setProperty('--android-inset-top','${bars.top / density}px');" +
         "s.setProperty('--android-inset-bottom','${bottom / density}px');" +
         "s.setProperty('--android-inset-left','${bars.left / density}px');" +
-        "s.setProperty('--android-inset-right','${bars.right / density}px');})()"
-      view.post { (view as WebView).evaluateJavascript(js, null) }
+        "s.setProperty('--android-inset-right','${bars.right / density}px');return true;})()"
+      val js = insetsJs
+      view.post { sendInsets(view as WebView, js) }
       // Pass the bars on, so WebView's own inset handling (M136+) still runs, but not the
       // keyboard: the parent padding already made room, and WebView M139+ would shrink again.
       val withoutIme = WindowInsetsCompat.Builder(insets)
