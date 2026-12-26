@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import cn from "classnames";
 import {
   BellIcon,
@@ -251,6 +252,7 @@ export function FriendsList({
   const latest = useLatestMessages();
   const [pinned, setPinned] = useState(() => readPinned(userId));
   const muted = useMutedChats(userId);
+  const navigate = useNavigate();
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
     null
   );
@@ -868,6 +870,17 @@ export function FriendsList({
           position={menu}
           onClose={closeMenu}
           items={[
+            // The menu also opens on groups, which have no profile.
+            ...(accepted.some((f) => f.profile.id === menu.id)
+              ? [
+                  {
+                    id: "profile",
+                    label: t("user_profile:see_profile"),
+                    icon: <PersonIcon size={16} />,
+                    onClick: () => navigate(`/profile/${menu.id}`),
+                  },
+                ]
+              : []),
             {
               id: "pin",
               label: t(pinned.includes(menu.id) ? "unpin_chat" : "pin_chat"),

@@ -408,6 +408,26 @@
     white-space: nowrap;
   }
 
+  &__name--link,
+  &__avatar--link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+
+  &__name--link {
+    align-self: flex-start;
+    max-width: 100%;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
   &__name--unread {
     color: var(--text);
     font-weight: 600;

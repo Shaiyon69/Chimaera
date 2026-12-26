@@ -9,6 +9,7 @@ import type { ChatGroup, MessappProfile } from "./messapp/api";
 import { chatToken } from "./messapp/e2ee-chat";
 import { shownName } from "./messapp/profile-merge";
 import { PersonAvatar } from "./person-avatar";
+import { PersonName } from "./person-name";
 
 interface GroupMembersProps {
   userId: string;
@@ -78,9 +79,11 @@ export function GroupMembers({
           <li key={profile.id} className="friends__row">
             <PersonAvatar profile={profile} />
             <span className="friends__person">
-              <span className="friends__name">
-                {profile.id === userId ? t("you") : shownName(profile)}
-              </span>
+              <PersonName
+                id={profile.id}
+                name={profile.id === userId ? t("you") : shownName(profile)}
+                isFriend={friends.some((f) => f.id === profile.id)}
+              />
               {role === "admin" && (
                 <span className="friends__status">{t("admin")}</span>
               )}

@@ -3388,7 +3388,7 @@
     "playing": "Playing {{game}}",
     "last_played": "Last played {{game}}",
     "online": "Online",
-    "playing_time": "Playing {{game}} · {{time}}",
+    "playing_time": "Playing {{game}} for {{time}}",
     "signed_out": "Not signed in",
     "signed_out_hint": "Sign in with your Messapp account from the profile button at the top right, next to Settings.",
     "playing_now": "Playing now",

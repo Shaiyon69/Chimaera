@@ -34,7 +34,9 @@ import {
   serverErrorKey,
   type ChatServer,
 } from "./messapp/servers-core";
+import { useAcceptedFriends } from "./messapp/use-messapp";
 import { PersonAvatar } from "./person-avatar";
+import { PersonName } from "./person-name";
 
 type Penalty = "time_out" | "kick" | "ban";
 
@@ -203,6 +205,7 @@ export function ServerMembers({
     setBusy(false);
   };
 
+  const friends = useAcceptedFriends(userId);
   const nameOf = (profile: MessappProfile) =>
     shownName(profile) || t("unknown_person");
 
@@ -240,9 +243,11 @@ export function ServerMembers({
       <li key={profile.id} className="friends__row friends__member">
         <PersonAvatar profile={profile} />
         <span className="friends__person">
-          <span className="friends__name">
-            {profile.id === userId ? t("you") : nameOf(profile)}
-          </span>
+          <PersonName
+            id={profile.id}
+            name={profile.id === userId ? t("you") : nameOf(profile)}
+            isFriend={friends.some((f) => f.profile.id === profile.id)}
+          />
           {rank !== "member" && (
             <span className="friends__status">{t(rank)}</span>
           )}

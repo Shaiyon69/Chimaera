@@ -2221,6 +2221,17 @@ export function ChatPanel({
     tapMessage,
   };
 
+  const openProfile = () => navigate(`/profile/${peer.id}`);
+  const headerAvatar = (
+    <>
+      <PersonAvatar
+        profile={peer}
+        large
+        initials={group && groupInitials(group, userId)}
+      />
+      <PresenceDot status={presence.status} />
+    </>
+  );
   const header = (
     <header className="friends__header">
       {onBack && (
@@ -2233,14 +2244,19 @@ export function ChatPanel({
           <ArrowLeftIcon size={20} />
         </button>
       )}
-      <span className="friends__avatar">
-        <PersonAvatar
-          profile={peer}
-          large
-          initials={group && groupInitials(group, userId)}
-        />
-        <PresenceDot status={presence.status} />
-      </span>
+      {isGroup ? (
+        <span className="friends__avatar">{headerAvatar}</span>
+      ) : (
+        <button
+          type="button"
+          className="friends__avatar friends__avatar--link"
+          aria-label={t("user_profile:see_profile")}
+          title={t("user_profile:see_profile")}
+          onClick={openProfile}
+        >
+          {headerAvatar}
+        </button>
+      )}
       <div className="friends__header-main">
         <h3 className="friends__title">{shownName(peer)}</h3>
         {presence.playing ? (
@@ -2337,6 +2353,12 @@ export function ChatPanel({
         align="end"
         items={[
           {
+            label: t("user_profile:see_profile"),
+            icon: <PersonIcon size={16} />,
+            show: !isGroup,
+            onClick: openProfile,
+          },
+          {
             label: t("verify_encryption"),
             icon: <ShieldCheckIcon size={16} />,
             // In a group, each member is verified from their own chat.
@@ -2380,7 +2402,7 @@ export function ChatPanel({
           },
           {
             label: t(isGroup ? "leave_group" : "remove_friend_title"),
-            icon: <PersonIcon size={16} />,
+            icon: <XIcon size={16} />,
             onClick: () => setConfirmingRemove(true),
           },
           {
