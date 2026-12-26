@@ -236,6 +236,10 @@ declare global {
 
   type OverlayBrowserCommand =
     | { type: "open"; url: string }
+    /** Opens the page from the last time, if any. */
+    | { type: "resume" }
+    /** Ad and tracker blocking, in a new page window that waits for a `place`. */
+    | { type: "shield"; on: boolean }
     | { type: "place"; inset: OverlayInset }
     /** `blur` gives the keyboard back to the overlay. `hide` lasts until the next `place`. */
     | { type: "hide" | "back" | "forward" | "reload" | "blur" | "close" };
@@ -1623,7 +1627,7 @@ declare global {
     /** The overlay's web browser, see src-tauri/src/overlay_browser.rs. */
     overlayBrowser: (command: OverlayBrowserCommand) => Promise<void>;
     onOverlayBrowser: (
-      cb: (page: { url: string; loading: boolean }) => void
+      cb: (page: { url: string; loading: boolean; blocking: boolean }) => void
     ) => () => void;
     /** Tells the overlay's windows about the call in this one. */
     publishCall: (view: CallView | null) => Promise<void>;

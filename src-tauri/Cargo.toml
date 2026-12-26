@@ -55,7 +55,11 @@ regex = "1.13.1"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 rocksdb = { version = "0.25.0", default-features = false, features = ["zstd", "lz4"] }
 zstd = { version = "0.13", default-features = false }
+# Reads uBlock Origin's lists for the overlay's browser (ad_blocker.rs).
 xxhash-rust = { version = "0.8.21", features = ["xxh3", "xxh64"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "content-blocking"] }
 
 [target.'cfg(windows)'.dependencies]
 lnk = "0.6"
@@ -96,6 +100,17 @@ debug = false
 opt-level = 3
 debug = false
 [profile.dev.package.miniz_oxide]
+opt-level = 3
+debug = false
+
+# The same for the ad blocker: unoptimised, its lists take many seconds to read.
+[profile.dev.package.adblock]
+opt-level = 3
+debug = false
+[profile.dev.package.regex-automata]
+opt-level = 3
+debug = false
+[profile.dev.package.regex-syntax]
 opt-level = 3
 debug = false
 

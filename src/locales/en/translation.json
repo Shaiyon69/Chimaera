@@ -3854,6 +3854,9 @@
     "browser_forward": "Forward",
     "browser_reload": "Reload",
     "browser_address": "Search or type an address",
+    "browser_shield": "Block ads and trackers",
+    "browser_shield_on": "Ads and trackers are blocked. Press to turn it off for this window.",
+    "browser_shield_off": "Ads and trackers are not blocked. Press to turn it on.",
     "browser_covered": "The page is behind another window. Press here to bring it back.",
     "browser_loading": "Loading the page...",
     "browser_empty": "Search or type an address above to open a page."

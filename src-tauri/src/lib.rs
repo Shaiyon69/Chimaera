@@ -14,6 +14,8 @@ mod layer_shell;
 #[cfg(desktop)]
 mod overlay;
 #[cfg(desktop)]
+mod ad_blocker;
+#[cfg(desktop)]
 mod overlay_browser;
 #[cfg(desktop)]
 mod pinned_screen;

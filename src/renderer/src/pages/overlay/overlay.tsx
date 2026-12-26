@@ -1,5 +1,5 @@
 import { LogoArt } from "@renderer/components/game-art/logo-art";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { XIcon } from "@primer/octicons-react";
 import { Power } from "lucide-react";
@@ -32,13 +32,8 @@ import { useHud } from "./use-hud";
 import "./overlay.scss";
 
 const PANELS_KEY = "overlayPanels";
-/** The browser's last page, so a guide is still there the next time. */
-const PAGE_KEY = "overlayBrowserPage";
-
-const lastPage = () => {
-  const url = localStorage.getItem(PAGE_KEY);
-  return url ? { url } : null;
-};
+// Older versions kept the browser's last page here; it leaves no history now.
+localStorage.removeItem("overlayBrowserPage");
 
 const close = () => {
   window.electron
@@ -185,7 +180,7 @@ export default function Overlay() {
   const [open, setOpen] = useState(() =>
     readPanels(localStorage.getItem(PANELS_KEY))
   );
-  const [visit, setVisit] = useState(lastPage);
+  const [visit, setVisit] = useState<{ url: string } | null>(null);
 
   useEffect(() => {
     // app.scss paints the page with the app backdrop; the game must show through.
@@ -242,10 +237,6 @@ export default function Overlay() {
     bringToFront("browser");
   };
 
-  const rememberPage = useCallback((url: string) => {
-    localStorage.setItem(PAGE_KEY, url);
-  }, []);
-
   const openApp = (path: string) => {
     window.electron
       .openMainWindow(path)
@@ -254,7 +245,7 @@ export default function Overlay() {
   };
 
   const toggleFromDock = (panel: OverlayPanel) => {
-    if (panel === "browser") setVisit(lastPage());
+    if (panel === "browser") setVisit(null);
     toggle(panel);
   };
 
@@ -321,11 +312,7 @@ export default function Overlay() {
           />
         )}
         {open.includes("browser") && (
-          <OverlayBrowser
-            frame={frame("browser")}
-            visit={visit}
-            onVisited={rememberPage}
-          />
+          <OverlayBrowser frame={frame("browser")} visit={visit} />
         )}
         {open.includes("voice") && (
           <OverlayVoice frame={frame("voice")} call={call} />

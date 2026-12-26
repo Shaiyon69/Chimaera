@@ -45,6 +45,7 @@ pub fn toggle(app: &AppHandle) {
             return;
         }
         *place() = Place { ready: false, away: false, browser: false };
+        crate::ad_blocker::prepare(&app);
         if let Err(error) = create(&app) {
             eprintln!("[overlay] could not open: {error}");
         }

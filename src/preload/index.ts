@@ -1486,10 +1486,12 @@ contextBridge.exposeInMainWorld("electron", {
   closeOverlay: () => ipcRenderer.invoke("closeOverlay"),
   overlayBrowser: (command: unknown) =>
     ipcRenderer.invoke("overlayBrowser", command),
-  onOverlayBrowser: (cb: (page: { url: string; loading: boolean }) => void) => {
+  onOverlayBrowser: (
+    cb: (page: { url: string; loading: boolean; blocking: boolean }) => void
+  ) => {
     const listener = (
       _event: Electron.IpcRendererEvent,
-      page: { url: string; loading: boolean }
+      page: { url: string; loading: boolean; blocking: boolean }
     ) => cb(page);
     ipcRenderer.on("on-overlay-browser", listener);
     return () => {

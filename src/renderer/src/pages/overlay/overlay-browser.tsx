@@ -6,7 +6,13 @@ import {
   type FormEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ArrowRight, RotateCw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  RotateCw,
+  ShieldCheck,
+  ShieldOff,
+} from "lucide-react";
 
 import { logger } from "@renderer/logger";
 
@@ -45,12 +51,10 @@ const isCovered = (page: HTMLElement) => {
 export function OverlayBrowser({
   frame,
   visit,
-  onVisited,
 }: Readonly<{
   frame: WindowFrame;
-  /** The page to open; a new object opens it again. */
+  /** The page to open; a new object opens it again. Null opens the last one. */
   visit: { url: string } | null;
-  onVisited: (url: string) => void;
 }>) {
   const { t } = useTranslation("overlay");
   const body = useRef<HTMLDivElement>(null);
@@ -60,6 +64,7 @@ export function OverlayBrowser({
   const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [covered, setCovered] = useState(false);
+  const [blocking, setBlocking] = useState(true);
 
   // Follows this window, and steps aside for what is in front of it.
   const sync = useCallback(() => {
@@ -74,15 +79,23 @@ export function OverlayBrowser({
     send(hidden ? { type: "hide" } : { type: "place", inset });
   }, []);
 
-  const go = useCallback(
-    (url: string) => {
-      setTyped(url);
-      setStarted(true);
-      send({ type: "open", url });
+  /** For commands that may make a new page window, which waits for its place. */
+  const sendAndPlace = useCallback(
+    (command: OverlayBrowserCommand) => {
+      send(command);
       synced.current = "";
       sync();
     },
     [sync]
+  );
+
+  const go = useCallback(
+    (url: string) => {
+      setTyped(url);
+      setStarted(true);
+      sendAndPlace({ type: "open", url });
+    },
+    [sendAndPlace]
   );
 
   useEffect(() => {
@@ -101,16 +114,18 @@ export function OverlayBrowser({
 
   useEffect(() => {
     if (visit) go(visit.url);
-  }, [visit, go]);
+    else sendAndPlace({ type: "resume" });
+  }, [visit, go, sendAndPlace]);
 
   useEffect(
     () =>
       window.electron.onOverlayBrowser((page) => {
         setTyped(page.url);
         setLoading(page.loading);
-        onVisited(page.url);
+        setBlocking(page.blocking);
+        setStarted(true);
       }),
-    [onVisited]
+    []
   );
 
   useEffect(() => {
@@ -187,6 +202,17 @@ export function OverlayBrowser({
           aria-label={t("browser_address")}
           spellCheck={false}
         />
+        <button
+          type="button"
+          className={`overlay__icon-button ${blocking ? "" : "overlay__icon-button--on"}`}
+          onClick={() => sendAndPlace({ type: "shield", on: !blocking })}
+          disabled={!started}
+          aria-pressed={blocking}
+          aria-label={t("browser_shield")}
+          title={t(blocking ? "browser_shield_on" : "browser_shield_off")}
+        >
+          {blocking ? <ShieldCheck size={16} /> : <ShieldOff size={16} />}
+        </button>
       </form>
       <div ref={body} className="overlay__browser-page" aria-busy={loading}>
         <p className="overlay__muted">{t(message)}</p>
