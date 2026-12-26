@@ -35,7 +35,6 @@ import { ScanGamesModal, type ScanResult } from "./scan-games-modal";
 import { setFilters, setLibrarySearchQuery } from "@renderer/features";
 import cn from "classnames";
 import { SearchDropdown } from "@renderer/components";
-import { CurrencySelect } from "@renderer/components/currency-select/currency-select";
 import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
 import type { GameShop } from "@types";
 import type { SuggestionShop } from "@renderer/hooks/use-search-suggestions";
@@ -492,9 +491,6 @@ export function Header() {
 
         <span className="header__spacer" />
 
-        {/* Phones pick it in Settings, General. */}
-        {location.pathname === "/" && !isMobile && <CurrencySelect />}
-
         {(location.pathname === "/" || isOnWishlistPage) && (
           <button
             type="button"
@@ -539,9 +535,8 @@ export function Header() {
           )}
         </button>
 
-        {/* Your own profile card carries the settings button itself; on phones that is
-            its only place, except signed out, when there is no profile to open. */}
-        {!isOnOwnProfile && !(isMobile && messappUserId) && (
+        {/* Settings is on your profile; signed out there is no profile to open. */}
+        {!isOnOwnProfile && !messappUserId && (
           <button
             type="button"
             className={cn(
