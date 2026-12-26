@@ -98,9 +98,9 @@ fn state(hud: &Hud) -> MutexGuard<'_, State> {
     hud.0.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A game runs, the user wants this, and it can be drawn above the game.
+/// The user is in a game, wants this, and it can be drawn above the game.
 fn can_show(app: &AppHandle) -> bool {
-    if app.state::<crate::watcher::Sessions>().is_empty() {
+    if !crate::overlay::in_game(app) {
         return false;
     }
     let preferences = app.state::<Store>().get("", "userPreferences").unwrap_or_default();
@@ -205,7 +205,8 @@ fn wanted(app: &AppHandle) -> bool {
 
 /// Also without a game: the user pinned it, and would not know why it stayed away.
 fn pin_wanted(app: &AppHandle) -> bool {
-    pin(app).is_some() && !crate::overlay::is_open(app) && drawn_above(app)
+    let away = || !app.state::<crate::watcher::Sessions>().is_empty() && !crate::overlay::in_game(app);
+    pin(app).is_some() && !crate::overlay::is_open(app) && drawn_above(app) && !away()
 }
 
 /// Opens or closes the windows to match what there is to show. Call when a game starts or ends,

@@ -38,6 +38,8 @@ mod extraction;
 mod file_saves;
 mod file_system;
 mod game_installer;
+#[cfg(target_os = "linux")]
+mod game_focus;
 mod games;
 mod genres;
 mod epic;

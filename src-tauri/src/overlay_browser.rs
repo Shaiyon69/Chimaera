@@ -4,7 +4,8 @@
 //! It shows pages from anywhere, so it must stay powerless: its label is in no capability file,
 //! Tauri refuses the app's commands to outside pages, and lib.rs refuses it the local file schemes.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,6 +20,12 @@ const DATA_DIR: &str = "overlay-webview";
 const CLOSE_SCHEME: &str = "chimaera-close-overlay";
 /// One command at a time: a second "open" must find the window the first is still making.
 static BUSY: Mutex<()> = Mutex::new(());
+/// How long a page waits for the overlay to open again. It can hold hundreds of MB the game may need.
+const KEEP: Duration = Duration::from_secs(10 * 60);
+/// Since when the page waits, hidden. None while the overlay shows it, and when there is no page.
+static PARKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// The address the panel was told last, which is the one it opens again.
+static TOLD: Mutex<String> = Mutex::new(String::new());
 
 /// How far each side is from the overlay's, in CSS pixels.
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -46,6 +53,15 @@ pub enum Command {
     Close,
 }
 
+fn parked() -> MutexGuard<'static, Option<Instant>> {
+    PARKED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn tell(app: &AppHandle, url: &str, loading: bool) {
+    *TOLD.lock().unwrap_or_else(PoisonError::into_inner) = url.to_string();
+    let _ = app.emit("on-overlay-browser", json!({ "url": url, "loading": loading }));
+}
+
 fn is_web(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
@@ -57,14 +73,27 @@ pub fn run(app: &AppHandle, command: Command) -> Result<(), String> {
     let done = match (command, window) {
         (Command::Open { url }, window) => {
             let url = Url::parse(&url).ok().filter(is_web).ok_or("not a web address")?;
+            let waited = parked().take().is_some();
+            if let Some(window) = window.as_ref().filter(|_| waited) {
+                set_muted(window, false);
+            }
+            let same = url.as_str() == TOLD.lock().unwrap_or_else(PoisonError::into_inner).as_str();
             match window {
+                // Still there from the last time the overlay was open, so it does not load again.
+                Some(window) if waited && same => {
+                    let now = window.url().map_or(url.to_string(), |url| url.to_string());
+                    tell(app, &now, false);
+                    take_keyboard(app, LABEL)
+                }
                 Some(window) => window.navigate(url),
                 None => create(app, url),
             }
         }
         (_, None) => Ok(()),
-        (Command::Place { inset }, Some(window)) => place(app, &window, inset),
-        (Command::Hide, Some(window)) => window.hide(),
+        // Sent just before the overlay closed.
+        (Command::Place { .. }, _) if parked().is_some() => Ok(()),
+        (Command::Place { inset }, Some(window)) => crate::overlay::place_browser(true, |away| place(app, &window, inset, !away)),
+        (Command::Hide, Some(window)) => crate::overlay::place_browser(false, |_| window.hide()),
         (Command::Back, Some(window)) => window.eval("history.back()"),
         (Command::Forward, Some(window)) => window.eval("history.forward()"),
         (Command::Reload, Some(window)) => window.reload(),
@@ -77,8 +106,37 @@ pub fn run(app: &AppHandle, command: Command) -> Result<(), String> {
     done.map_err(|e| e.to_string())
 }
 
-/// With the overlay, however that closed.
+/// The overlay closed: the page waits, hidden and silent, so it is there at once the next time.
+pub fn park(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    // Windows ends an owned window with its owner, and without a game the overlay can't open again.
+    if cfg!(windows) || app.state::<crate::watcher::Sessions>().is_empty() {
+        return close(app);
+    }
+    let since = Instant::now();
+    *parked() = Some(since);
+    let _ = window.eval("document.querySelectorAll('video, audio').forEach((media) => media.pause())");
+    set_muted(&window, true);
+    let _ = window.hide();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(KEEP);
+        let _busy = BUSY.lock().unwrap_or_else(PoisonError::into_inner);
+        let expired = *parked() == Some(since);
+        if expired {
+            close(&app);
+        }
+    });
+}
+
+/// For players inside frames, which a script of the page can't pause.
+fn set_muted(_window: &WebviewWindow, _muted: bool) {
+    #[cfg(target_os = "linux")]
+    let _ = _window.with_webview(move |webview| webkit2gtk::WebViewExt::set_is_muted(&webview.inner(), _muted));
+}
+
 pub fn close(app: &AppHandle) {
+    *parked() = None;
     if let Some(window) = app.get_webview_window(LABEL) {
         crate::webview_memory::destroy(&window);
     }
@@ -116,7 +174,7 @@ fn create(app: &AppHandle, url: Url) -> tauri::Result<()> {
         .on_download(|_, _| false)
         .on_page_load(|window, page| {
             let loading = page.event() == PageLoadEvent::Started;
-            let _ = window.app_handle().emit("on-overlay-browser", json!({ "url": page.url().as_str(), "loading": loading }));
+            tell(window.app_handle(), page.url().as_str(), loading);
         });
     // Windows keeps an owned window above its owner.
     #[cfg(windows)]
@@ -142,7 +200,7 @@ fn create(app: &AppHandle, url: Url) -> tauri::Result<()> {
     take_keyboard(app, LABEL)
 }
 
-fn place(app: &AppHandle, window: &WebviewWindow, inset: Inset) -> tauri::Result<()> {
+fn place(app: &AppHandle, window: &WebviewWindow, inset: Inset, show: bool) -> tauri::Result<()> {
     let (app, target) = (app.clone(), window.clone());
     window.run_on_main_thread(move || {
         #[cfg(target_os = "linux")]
@@ -151,7 +209,7 @@ fn place(app: &AppHandle, window: &WebviewWindow, inset: Inset) -> tauri::Result
         let on_layer = false;
         let placed = if on_layer { Ok(()) } else { place_on_overlay(&app, &target, inset) };
         // Showing it again would take the keyboard at every step of a move.
-        let shown = if target.is_visible().unwrap_or(false) { Ok(()) } else { target.show() };
+        let shown = if !show || target.is_visible().unwrap_or(false) { Ok(()) } else { target.show() };
         if let Err(error) = placed.and(shown) {
             eprintln!("[overlay] could not place the browser: {error}");
         }

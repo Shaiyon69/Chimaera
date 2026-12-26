@@ -290,6 +290,12 @@ fn tick(app: &AppHandle, running: &HashSet<String>, pids: &HashSet<u32>, was_idl
     }
     #[cfg(desktop)]
     if idle != *was_idle {
+        #[cfg(target_os = "linux")]
+        if idle { crate::game_focus::stop() } else { crate::game_focus::start(app) }
+        if idle {
+            crate::overlay::close(app);
+            crate::overlay_browser::close(app);
+        }
         crate::hud::refresh(app);
     }
     *was_idle = idle;

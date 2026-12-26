@@ -140,18 +140,22 @@ fn window_app_ids(game: &Value) -> Vec<String> {
     steam_id.map(|id| format!("steam_app_{id}")).into_iter().chain(exe.map(str::to_lowercase)).collect()
 }
 
-/// The game's window in `niri msg -j windows`. X11 windows can all report one pid (xwayland-satellite
-/// or Steam), so the app id counts too. The focused one wins, then the largest.
+/// Whether niri's window is the game's. X11 windows can all report one pid (xwayland-satellite
+/// or Steam), so the app id counts too.
+#[cfg(any(target_os = "linux", test))]
+fn owns_window(window: &Value, pids: &HashSet<u32>, app_ids: &[String]) -> bool {
+    window["pid"].as_u64().is_some_and(|pid| pids.contains(&(pid as u32)))
+        || window["app_id"].as_str().is_some_and(|id| app_ids.contains(&id.to_lowercase()))
+}
+
+/// The game's window in `niri msg -j windows`. The focused one wins, then the largest.
 #[cfg(any(target_os = "linux", test))]
 fn pick_window(windows: &Value, pids: &HashSet<u32>, app_ids: &[String], only_focused: bool) -> Option<u64> {
     let area = |w: &Value| w["layout"]["window_size"].as_array().map_or(0, |s| s.iter().filter_map(Value::as_u64).product::<u64>());
     windows
         .as_array()?
         .iter()
-        .filter(|w| {
-            w["pid"].as_u64().is_some_and(|pid| pids.contains(&(pid as u32)))
-                || w["app_id"].as_str().is_some_and(|id| app_ids.contains(&id.to_lowercase()))
-        })
+        .filter(|w| owns_window(w, pids, app_ids))
         .filter(|w| !only_focused || w["is_focused"] == true)
         .max_by_key(|w| (w["is_focused"].as_bool().unwrap_or(false), area(w)))?["id"]
         .as_u64()
@@ -318,19 +322,41 @@ fn save_manual(app: &AppHandle, game: &Value, image: &RgbaImage) -> Result<PathB
 fn focused_game(app: &AppHandle) -> Result<Option<(Value, RgbaImage)>, String> {
     // An achievement souvenir may be using the clipboard: wait for it instead of losing the press.
     let _one_at_a_time = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    for program in running_programs(app)? {
+        if let Some(image) = grab_game_window(&program.games, &program.pids, true)? {
+            return Ok(Some((app.state::<Store>().get("games", &program.key)?, image)));
+        }
+    }
+    Ok(None)
+}
+
+/// What a running game's windows are known by.
+pub struct Program {
+    key: String,
+    games: Vec<Value>,
+    pids: HashSet<u32>,
+}
+
+#[cfg(target_os = "linux")]
+impl Program {
+    pub fn owns(&self, window: &Value) -> bool {
+        owns_window(window, &self.pids, &self.games.iter().flat_map(window_app_ids).collect::<Vec<_>>())
+    }
+}
+
+pub fn running_programs(app: &AppHandle) -> Result<Vec<Program>, String> {
     let running = app.state::<crate::watcher::Sessions>().running();
     let all = app.state::<Store>().entries("games")?;
-    for key in running.as_array().into_iter().flatten().filter_map(|session| session["id"].as_str()) {
-        let game = app.state::<Store>().get("games", key)?;
+    let keys = running.as_array().into_iter().flatten().filter_map(|session| session["id"].as_str());
+    let program = |key: &str| {
         let mut games = crate::watcher::session_games(&all, key);
         games.extend(crate::bundled_games::session_binaries(app, key).into_iter().map(|exe| json!({ "executablePath": exe })));
         // A classic has no program of its own: its emulator's window is the game.
         let emulator = app.state::<crate::classics_launch::EmulatorPids>().pid(key);
-        if let Some(image) = grab_game_window(&games, &crate::watcher::game_pids(&games, emulator), true)? {
-            return Ok(Some((game, image)));
-        }
-    }
-    Ok(None)
+        let pids = crate::watcher::game_pids(&games, emulator);
+        Program { key: key.to_string(), games, pids }
+    };
+    Ok(keys.map(program).collect())
 }
 
 /// cleanupOldScreenshots, over the captures this app recorded.
