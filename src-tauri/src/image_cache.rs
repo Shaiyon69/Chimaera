@@ -57,8 +57,12 @@ fn original_url(path: &str) -> Option<String> {
     matches!(parsed.scheme(), "http" | "https").then(|| decoded.into_owned())
 }
 
+/// An empty file is a miss: a power loss right after a save leaves one behind.
 fn find_cached(dir: &Path, key: &str) -> Option<PathBuf> {
-    EXTENSIONS.iter().map(|(_, ext)| dir.join(format!("{key}.{ext}"))).find(|file| file.is_file())
+    EXTENSIONS
+        .iter()
+        .map(|(_, ext)| dir.join(format!("{key}.{ext}")))
+        .find(|file| file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() > 0))
 }
 
 /// Reads a stored picture and marks it used, for the size cap's least-recently-used order.
@@ -276,6 +280,16 @@ mod tests {
     fn cache_key_matches_electron() {
         // createHash("sha256").update("https://example.com/a.png").digest("hex")
         assert_eq!(cache_key("https://example.com/a.png"), "494a30704d4f32ac0b81739d18a66d3638d440cbc6f5669f6af66f840edee5ab");
+    }
+
+    #[test]
+    fn an_empty_cached_file_is_a_miss() {
+        let dir = std::env::temp_dir().join(format!("image-cache-{}", uuid::Uuid::new_v4()));
+        store(&dir, "key", "jpg", b"").unwrap();
+        assert!(find_cached(&dir, "key").is_none());
+        store(&dir, "key", "jpg", b"picture").unwrap();
+        assert!(find_cached(&dir, "key").is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
