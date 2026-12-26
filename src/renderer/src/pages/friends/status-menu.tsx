@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
@@ -13,10 +14,11 @@ export function StatusMenu() {
   return (
     <DropdownMenu
       align="end"
-      title={label}
+      className="friends__statuses"
       items={PRESENCE_STATUSES.map((status) => ({
-        label: t(status === "dnd" ? "dnd_choice" : status),
+        label: t(status),
         icon: <PresenceDot status={status} />,
+        checked: status === mine,
         onClick: () => setMyStatus(status),
       }))}
     >
@@ -24,8 +26,10 @@ export function StatusMenu() {
         type="button"
         className="friends__menu friends__my-status"
         aria-label={label}
+        title={label}
       >
         <PresenceDot status={mine} />
+        <ChevronDownIcon size={12} />
       </button>
     </DropdownMenu>
   );

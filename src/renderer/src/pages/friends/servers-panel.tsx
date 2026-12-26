@@ -400,14 +400,18 @@ export function ServersPanel({
       {opened && serverPage(opened)}
       {list && !opened && (
         <>
-          <button
-            type="button"
-            className="friends__new-group"
-            onClick={() => setAdding(true)}
-          >
-            <PlusIcon size={14} />
-            {t("add_server")}
-          </button>
+          <div className="friends__list-head">
+            <h3 className="friends__heading">{t("servers")}</h3>
+            <button
+              type="button"
+              className="friends__menu"
+              aria-label={t("add_server")}
+              title={t("add_server")}
+              onClick={() => setAdding(true)}
+            >
+              <PlusIcon size={18} />
+            </button>
+          </div>
           {list.servers.length === 0 ? (
             <p className="friends__empty">{t("no_servers")}</p>
           ) : (

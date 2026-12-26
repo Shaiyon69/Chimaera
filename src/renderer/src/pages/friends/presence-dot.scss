@@ -1,0 +1,18 @@
+// Color and shape of a status; where a dot sits and its size are its parent's.
+.friends__online {
+  background: var(--good);
+}
+
+// A moon.
+.friends__online--idle {
+  background: radial-gradient(
+    circle at 20% 20%,
+    var(--bg) 36%,
+    var(--idle) 41%
+  );
+}
+
+.friends__online--dnd {
+  background: linear-gradient(#121212, #121212) center / 60% 2px no-repeat
+    var(--danger);
+}

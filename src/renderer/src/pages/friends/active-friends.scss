@@ -1,7 +1,7 @@
 // Stands on its own: the home page shows it before friends.scss has loaded.
 .active-friends {
-  --size: 52px;
-  --column: 72px;
+  --size: 76px;
+  --column: 112px;
 
   display: flex;
   flex-shrink: 0;
@@ -13,17 +13,12 @@
   list-style: none;
   scrollbar-width: none;
 
-  &--games {
-    --size: 76px;
-    --column: 112px;
-  }
-
   &__person {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    width: var(--column);
+    width: 100%;
     padding: 6px 4px;
     border: 0;
     border-radius: 16px;
@@ -31,7 +26,7 @@
     color: var(--text);
     cursor: pointer;
     font: inherit;
-    font-size: 12px;
+    font-size: 14px;
 
     &:hover {
       background-color: var(--fill);
@@ -43,17 +38,9 @@
     }
   }
 
-  &--games &__person {
-    font-size: 14px;
-  }
-
   // Too many for cards, but maybe too few to fill the row: they spread over it.
-  &--games > li {
+  > li {
     flex: 1 0 var(--column);
-  }
-
-  &--games &__person {
-    width: 100%;
   }
 
   &__avatar {
@@ -89,34 +76,15 @@
       font-weight: 600;
     }
 
-    // Shapes as in friends.scss: filled, ring, bar.
     .friends__online {
       position: absolute;
-      right: -2px;
-      bottom: -2px;
-      width: 14px;
-      height: 14px;
+      right: 2px;
+      bottom: 2px;
+      width: 18px;
+      height: 18px;
       border: 3px solid var(--backdrop, #121212);
       border-radius: 50%;
-      background: #7fa7e0;
     }
-
-    .friends__online--idle {
-      background: var(--bg);
-      box-shadow: inset 0 0 0 2px #adc6ff;
-    }
-
-    .friends__online--dnd {
-      background: linear-gradient(#121212, #121212) center / 60% 2px no-repeat
-        #e5676f;
-    }
-  }
-
-  &--games &__avatar .friends__online {
-    right: 2px;
-    bottom: 2px;
-    width: 18px;
-    height: 18px;
   }
 
   // A note over the picture, as in Messenger.
@@ -250,13 +218,10 @@
   }
 }
 
-html.is-mobile .active-friends--games {
+.active-friends--compact {
   --size: 60px;
-  --column: 88px;
-
-  // To the screen's edges, past the page's padding.
-  margin: 0 -12px;
-  padding: 0 12px;
+  // Leaves part of the next friend in view, so the row shows that it scrolls.
+  --column: 80px;
 
   .active-friends__person {
     font-size: 13px;
@@ -289,5 +254,20 @@ html.is-mobile .active-friends--games {
     .active-friends__text {
       max-width: 100%;
     }
+  }
+}
+
+// To the phone's edges, past the page's padding.
+html.is-mobile .home > .active-friends {
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+
+// The list's panel has the cards' own color.
+.friends__list .active-friends--cards .active-friends__person {
+  background-color: var(--fill);
+
+  &:hover {
+    background-color: var(--fill-hover);
   }
 }

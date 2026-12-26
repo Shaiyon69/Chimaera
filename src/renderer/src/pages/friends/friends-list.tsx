@@ -704,13 +704,17 @@ export function FriendsList({
           </>
         )}
 
+        {!filter && (
+          <ActiveFriends
+            friends={activeNow}
+            presenceOf={presenceOf}
+            isCompact
+            onSelect={onSelect}
+          />
+        )}
+
         {!filter && tab === "chats" && (
           <div className="friends__tab-panel" role="tabpanel">
-            <ActiveFriends
-              friends={activeNow}
-              presenceOf={presenceOf}
-              onSelect={onSelect}
-            />
             {status}
             {friendsStatus === "ready" && chats.length === 0 && (
               <p className="friends__empty">{t("no_chats")}</p>
@@ -725,17 +729,21 @@ export function FriendsList({
 
         {!filter && tab === "groups" && (
           <div className="friends__tab-panel" role="tabpanel">
-            {/* Groups are always encrypted, so this PC must be set up first. */}
-            {e2eePhase === "ready" && accepted.length > 0 && (
-              <button
-                type="button"
-                className="friends__new-group"
-                onClick={() => setCreatingGroup(true)}
-              >
-                <PlusIcon size={14} />
-                {t("new_group")}
-              </button>
-            )}
+            <div className="friends__list-head">
+              <h3 className="friends__heading">{t("groups")}</h3>
+              {/* Groups are always encrypted, so this PC must be set up first. */}
+              {e2eePhase === "ready" && accepted.length > 0 && (
+                <button
+                  type="button"
+                  className="friends__menu"
+                  aria-label={t("new_group")}
+                  title={t("new_group")}
+                  onClick={() => setCreatingGroup(true)}
+                >
+                  <PlusIcon size={18} />
+                </button>
+              )}
+            </div>
             {!groups?.length && (
               <p className="friends__empty">{t("no_groups")}</p>
             )}

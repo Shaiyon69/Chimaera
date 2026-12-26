@@ -23,7 +23,6 @@ export function HomeFriends() {
         .filter((friend) => presenceOf(friend.profile.id).online)
         .sort((a, b) => isPlaying(b) - isPlaying(a))}
       presenceOf={presenceOf}
-      showGames
       // A friend in a game opens that game's page; otherwise their chat.
       onSelect={({ profile }) => {
         const { playing } = presenceOf(profile.id);

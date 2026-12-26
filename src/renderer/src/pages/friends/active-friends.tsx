@@ -19,13 +19,14 @@ interface ActiveFriendsProps<T> {
   /** In the order to show them. */
   friends: T[];
   presenceOf: (id: string) => FriendPresence;
-  /** Bigger, with the game each friend plays: on wide cards for a few friends, else in bubbles. */
-  showGames?: boolean;
+  /** For a narrow place: a phone, or the chat list. */
+  isCompact?: boolean;
   onSelect: (friend: T) => void;
 }
 
-/** Up to this many share the row as cards. */
-const MAX_CARDS = isMobile ? 2 : 5;
+/** Up to this many share the row as cards; more are bubbles. */
+const MAX_CARDS = 5;
+const MAX_COMPACT_CARDS = 2;
 
 /** A plain mouse wheel moves the row, and the page again once the row is at its end. */
 const onWheel = (event: WheelEvent) => {
@@ -111,23 +112,23 @@ function CardBody({
   );
 }
 
-/** Friends online now, in one row that scrolls sideways. */
+/** Friends online now, in one row: a few fill it, many scroll sideways. */
 export function ActiveFriends<T extends { profile: MessappProfile }>({
   friends,
   presenceOf,
-  showGames,
+  isCompact = isMobile,
   onSelect,
 }: Readonly<ActiveFriendsProps<T>>) {
   const { t } = useTranslation("messapp");
   if (!friends.length) return null;
 
-  const cards = showGames && friends.length <= MAX_CARDS;
+  const cards = friends.length <= (isCompact ? MAX_COMPACT_CARDS : MAX_CARDS);
 
   return (
     <ul
       ref={listenToWheel}
       className={cn("active-friends", {
-        "active-friends--games": showGames,
+        "active-friends--compact": isCompact,
         "active-friends--cards": cards,
       })}
       aria-label={t("active_now")}
@@ -160,7 +161,7 @@ export function ActiveFriends<T extends { profile: MessappProfile }>({
               aria-label={label}
               onClick={() => onSelect(friend)}
             >
-              {showGames && !cards && playing && (
+              {!cards && playing && (
                 <span className="active-friends__game">
                   <span>{playing.title}</span>
                 </span>

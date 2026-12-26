@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { CheckIcon } from "@primer/octicons-react";
+import cn from "classnames";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { useTapTrigger } from "./tap-trigger";
 import "./dropdown-menu.scss";
@@ -7,6 +9,8 @@ export interface DropdownMenuItem {
   icon?: React.ReactNode;
   label: string;
   disabled?: boolean;
+  /** Set on every item of a menu that picks one of them. */
+  checked?: boolean;
   show?: boolean;
   onClick?: () => void;
 }
@@ -14,6 +18,7 @@ export interface DropdownMenuItem {
 interface DropdownMenuProps {
   children: React.ReactNode;
   title?: string;
+  className?: string;
   loop?: boolean;
   items: DropdownMenuItem[];
   sideOffset?: number;
@@ -28,6 +33,7 @@ interface DropdownMenuProps {
 export function DropdownMenu({
   children,
   title,
+  className,
   items,
   sideOffset = 5,
   side = "bottom",
@@ -55,15 +61,16 @@ export function DropdownMenu({
           alignOffset={alignOffset}
           collisionPadding={collisionPadding}
           onCloseAutoFocus={onCloseAutoFocus}
-          className="dropdown-menu__content"
+          className={cn("dropdown-menu__content", className)}
         >
           {title && (
-            <DropdownMenuPrimitive.Group className="dropdown-menu__group">
-              <div className="dropdown-menu__title-bar">{title}</div>
-            </DropdownMenuPrimitive.Group>
+            <>
+              <DropdownMenuPrimitive.Group className="dropdown-menu__group">
+                <div className="dropdown-menu__title-bar">{title}</div>
+              </DropdownMenuPrimitive.Group>
+              <DropdownMenuPrimitive.Separator className="dropdown-menu__separator" />
+            </>
           )}
-
-          <DropdownMenuPrimitive.Separator className="dropdown-menu__separator" />
 
           <DropdownMenuPrimitive.Group className="dropdown-menu__group">
             {items.map(
@@ -73,6 +80,10 @@ export function DropdownMenu({
                     key={item.label}
                     aria-label={item.label}
                     onSelect={item.onClick}
+                    {...(item.checked !== undefined && {
+                      role: "menuitemradio",
+                      "aria-checked": item.checked,
+                    })}
                     className={`dropdown-menu__item ${item.disabled ? "dropdown-menu__item--disabled" : ""}`}
                     disabled={item.disabled}
                   >
@@ -82,6 +93,9 @@ export function DropdownMenu({
                       </div>
                     )}
                     {item.label}
+                    {item.checked && (
+                      <CheckIcon size={14} className="dropdown-menu__check" />
+                    )}
                   </DropdownMenuPrimitive.Item>
                 )
             )}

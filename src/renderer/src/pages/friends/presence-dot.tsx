@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 
 import type { FriendPresence } from "./messapp/presence-core";
+import "./presence-dot.scss";
 
-/** Filled is online, a ring is idle, a bar is Do Not Disturb: shape tells them apart, not hue. */
+/** Green is online, a yellow moon idle, a red bar Do Not Disturb: the shape tells them apart too. */
 export function PresenceDot({
   status,
 }: Readonly<{ status: FriendPresence["status"] }>) {
