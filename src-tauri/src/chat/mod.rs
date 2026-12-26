@@ -31,6 +31,10 @@ use store::ChatStore;
 /// One chat operation at a time: ratchet state must be saved before the next one reads it.
 static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Held for writing while an account is deleted: `status` can skip `BUSY`, and opening the
+/// store then would make its file and key again.
+static DELETING: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 async fn open(data_dir: &Path, token: &str) -> Result<(Rest, ChatStore), String> {
     let server = Rest::new(token).await?;
     let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &Secrets)?;
@@ -38,8 +42,14 @@ async fn open(data_dir: &Path, token: &str) -> Result<(Rest, ChatStore), String>
 }
 
 pub async fn status(data_dir: &Path, token: &str) -> Result<Value, String> {
-    let _busy = BUSY.lock().await;
+    let _open = DELETING.read().await;
     let (server, store) = open(data_dir, token).await?;
+    // A finished setup never changes back, so it is answered without waiting for a sync or
+    // import: every chat waits for this answer before it shows its messages.
+    if store.get("self", "done")?.is_some() {
+        return setup::status(&server, &store, &server.user).await.map(|s| json!(s));
+    }
+    let _busy = BUSY.lock().await;
     setup::status(&server, &store, &server.user).await.map(|s| json!(s))
 }
 
@@ -62,6 +72,8 @@ pub async fn setup(data_dir: &Path, token: &str, device_name: &str) -> Result<Va
 /// Deletes the account online, then this device's keys and history. Once the account is gone
 /// a local leftover is only logged: an error would say that the account still exists.
 pub async fn delete_account(data_dir: &Path, token: &str) -> Result<Value, String> {
+    // Before `BUSY`: `status` takes them in this order too.
+    let _deleting = DELETING.write().await;
     let _busy = BUSY.lock().await;
     let server = Rest::new(token).await?;
     server.delete_account().await?;
