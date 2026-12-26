@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAppSelector } from "@renderer/hooks";
 import { useSessionStart, type PresenceLines } from "@renderer/rich-presence";
@@ -19,6 +19,9 @@ import {
 
 const SHARE_KEY = "messapp:share-playing";
 const SHARE_EVENT = "messapp:share-playing-changed";
+const TRACK_RETRY_MS = 5_000;
+// New on each run, so it does not follow the user around.
+const DEVICE = crypto.randomUUID();
 
 // shortcut: channels are public, so any signed-in user can join one by name; fine for
 // "playing" data, move to private channels with RLS on realtime.messages if that changes.
@@ -149,38 +152,71 @@ export function usePresenceBroadcast(
   const coverUrl = gameRunning?.coverImageUrl || gameRunning?.iconUrl || null;
   const accent = useCoverAccent(coverUrl);
 
-  const playing: PlayingNow | null = gameRunning && {
-    title: gameRunning.title,
-    objectId: gameRunning.objectId,
-    shop: gameRunning.shop,
-    iconUrl: gameRunning.iconUrl,
-    startedAt,
-    accent,
-    // The Rich Presence lines, so friends see the same status as on Discord.
-    details: lines?.details ?? null,
-    state: lines?.state ?? null,
-  };
+  // A game hidden from others stays hidden here too, as it does in the shared library.
+  const playing: PlayingNow | null =
+    gameRunning && !gameRunning.isHiddenFromOthers
+      ? {
+          title: gameRunning.title,
+          objectId: gameRunning.objectId,
+          shop: gameRunning.shop,
+          iconUrl: gameRunning.iconUrl,
+          startedAt,
+          accent,
+          // The Rich Presence lines, so friends see the same status as on Discord.
+          details: lines?.details ?? null,
+          state: lines?.state ?? null,
+        }
+      : null;
   // A stable primitive, so the effect re-tracks only when the game actually changes.
   const playingKey = playing ? JSON.stringify(playing) : "";
+
+  // Set while the channel is joined.
+  const trackRef = useRef<(() => void) | null>(null);
+  const payloadRef = useRef<PresencePayload | null>(null);
+
+  // Declared first, so the join below already has something to send. A change is sent on the
+  // open channel: leaving to rejoin would show friends "offline" for a moment.
+  useEffect(() => {
+    payloadRef.current = {
+      ...toPayload(
+        playingKey ? (JSON.parse(playingKey) as PlayingNow) : null,
+        share,
+        status
+      ),
+      device: DEVICE,
+    };
+    trackRef.current?.();
+  }, [playingKey, share, status]);
 
   useEffect(() => {
     if (!userId) return;
 
-    const payload = toPayload(
-      playingKey ? (JSON.parse(playingKey) as PlayingNow) : null,
-      share,
-      status
-    );
     const entry = joinPresence(userId);
-    const track = () => void entry.channel.track(payload);
+    let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const track = async () => {
+      clearTimeout(retry);
+      const payload = payloadRef.current;
+      // Joining again tracks by itself.
+      if (!entry.subscribed || !payload) return;
+      const result = await entry.channel.track(payload);
+      // A newer payload has its own try.
+      if (result === "ok" || !live || payload !== payloadRef.current) return;
+      clearTimeout(retry);
+      retry = setTimeout(track, TRACK_RETRY_MS);
+    };
+    trackRef.current = track;
     entry.onSubscribed.add(track);
-    if (entry.subscribed) track();
+    void track();
 
     return () => {
+      live = false;
+      clearTimeout(retry);
+      trackRef.current = null;
       entry.onSubscribed.delete(track);
       leavePresence(userId, entry);
     };
-  }, [userId, playingKey, share, status]);
+  }, [userId]);
 }
 
 /** Live presence of the given friends, keyed by their user id. */
@@ -188,7 +224,8 @@ export function usePresence(friendIds: string[]) {
   const [presence, setPresence] = useState<Map<string, FriendPresence>>(
     new Map()
   );
-  const idsKey = friendIds.join(",");
+  // Sorted, so a list in a new order does not leave and rejoin every channel.
+  const idsKey = friendIds.toSorted().join(",");
 
   useEffect(() => {
     if (!idsKey) return;

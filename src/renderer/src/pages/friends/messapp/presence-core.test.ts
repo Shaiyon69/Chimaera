@@ -42,12 +42,30 @@ describe("toFriendPresence", () => {
     assert.equal(statusOf("nonsense", 3), "online");
   });
 
-  it("takes the newest entry across several windows", () => {
+  it("keeps the game when a device without one connects later", () => {
     const result = toFriendPresence([
       { playing: game, since: 5 },
       { playing: null, since: 9 },
     ]);
+    assert.equal(result.playing?.title, "Hades");
+  });
+
+  it("takes the newest game across several devices", () => {
+    const result = toFriendPresence([
+      { playing: { ...game, title: "Celeste" }, since: 9 },
+      { playing: game, since: 5 },
+    ]);
+    assert.equal(result.playing?.title, "Celeste");
+  });
+
+  it("ignores the entry a dropped connection of the same device left behind", () => {
+    const result = toFriendPresence([
+      { playing: game, status: "dnd", since: 5, device: "pc" },
+      { playing: null, status: "online", since: 9, device: "pc" },
+      { playing: null, status: "online", since: 7, device: "phone" },
+    ]);
     assert.equal(result.playing, null);
+    assert.equal(result.status, "online");
   });
 
   it("drops a malformed game", () => {

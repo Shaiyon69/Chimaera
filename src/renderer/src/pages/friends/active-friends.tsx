@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import cn from "classnames";
 
@@ -9,7 +9,11 @@ import type { MessappProfile } from "./messapp/api";
 import { steamArt } from "./messapp/friend-profile-core";
 import { fetchLastPlayed } from "./messapp/library-sync";
 import { useMinuteClock } from "./messapp/presence";
-import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
+import {
+  playtimeLabel,
+  type FriendPresence,
+  type PlayingNow,
+} from "./messapp/presence-core";
 import { firstName, shownName } from "./messapp/profile-merge";
 import { PersonAvatar } from "./person-avatar";
 import { PresenceDot } from "./presence-dot";
@@ -44,11 +48,28 @@ const listenToWheel = (row: HTMLUListElement | null) => {
 };
 
 /** The game a friend played last; asked for only while they play nothing. */
-const useLastPlayed = (profileId: string, wanted: boolean) => {
+const useLastPlayed = (profileId: string, playing: PlayingNow | null) => {
   const [game, setGame] =
     useState<Awaited<ReturnType<typeof fetchLastPlayed>>>(null);
+
+  // The game seen here is newer than the saved one, which their PC sends a moment after it ends.
+  const seen = useRef(false);
+  if (playing) seen.current = true;
   useEffect(() => {
-    if (!wanted) return;
+    if (!playing) return;
+    setGame({
+      shop: playing.shop,
+      object_id: playing.objectId,
+      title: playing.title,
+      icon_url: playing.iconUrl,
+    });
+    // Presence is a new object at every sync; only another game matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing?.shop, playing?.objectId]);
+
+  const wanted = !playing;
+  useEffect(() => {
+    if (!wanted || seen.current) return;
     let gone = false;
     fetchLastPlayed(profileId)
       .then((found) => {
@@ -74,7 +95,7 @@ function CardBody({
 }>) {
   const { t } = useTranslation("messapp");
   const time = playtimeLabel(playing?.startedAt, useMinuteClock());
-  const last = useLastPlayed(profile.id, !playing);
+  const last = useLastPlayed(profile.id, playing);
   const art = playing
     ? steamArt(playing.shop, playing.objectId)
     : last && steamArt(last.shop, last.object_id);

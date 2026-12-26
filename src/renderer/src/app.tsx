@@ -361,8 +361,16 @@ export function App() {
     setupExternalResources();
   }, [setupExternalResources]);
 
+  // Read through a ref, so a library change does not subscribe again: "nothing is running" is
+  // sent once, and missing it would leave friends seeing a game that ended.
+  const gamesRef = useRef({ library, downloadLibrary });
+  useEffect(() => {
+    gamesRef.current = { library, downloadLibrary };
+  }, [library, downloadLibrary]);
+
   useEffect(() => {
     const unsubscribe = window.electron.onGamesRunning((gamesRunning) => {
+      const { library, downloadLibrary } = gamesRef.current;
       if (gamesRunning.length) {
         const runningIds = new Set(gamesRunning.map((game) => game.id));
         const concealedExecutables = new Set(
@@ -402,7 +410,7 @@ export function App() {
     return () => {
       unsubscribe();
     };
-  }, [dispatch, library, downloadLibrary]);
+  }, [dispatch]);
 
   useEffect(() => {
     window.electron.getActiveClassicsImport().then((snapshot) => {

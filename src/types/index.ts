@@ -132,6 +132,7 @@ export interface GameRunning {
   objectId: string;
   shop: GameShop;
   sessionDurationInMillis: number;
+  isHiddenFromOthers?: boolean;
 }
 
 export interface Steam250Game {

@@ -26,6 +26,8 @@ const UPSERT_BATCH = 500;
 const DELETE_BATCH = 100;
 const FIRST_SYNC_MS = 5_000;
 const DEBOUNCE_MS = 30_000;
+/** After a game ends, so friends soon see it as the last played. */
+const GAME_ENDED_MS = 2_000;
 
 export const fetchServerRows = async (userId: string) => {
   const rows: LibraryRow[] = [];
@@ -41,6 +43,22 @@ export const fetchServerRows = async (userId: string) => {
     rows.push(...(data as LibraryRow[]));
     if (data.length < PAGE) return rows;
   }
+};
+
+/** Friends' libraries read during this run, so a profile opened again shows at once. */
+let friendRows = new Map<string, LibraryRow[]>();
+messapp.auth.onAuthStateChange((event) => {
+  // A new map, so a read still on its way ends up in the dropped one.
+  if (event === "SIGNED_OUT") friendRows = new Map();
+});
+
+export const knownFriendRows = (userId: string) => friendRows.get(userId);
+
+export const fetchFriendRows = async (userId: string) => {
+  const target = friendRows;
+  const rows = await fetchServerRows(userId);
+  target.set(userId, rows);
+  return rows;
 };
 
 /** The game someone played last, or null when they share none. */
@@ -167,6 +185,12 @@ export function useLibraryMirror(userId: string | null) {
 export function useLibrarySync(userId: string | null) {
   const games = useAppSelector((state) => state.library.value);
   const hasLoaded = useAppSelector((state) => state.library.hasLoaded);
+  const isPlaying = useAppSelector(
+    (state) => state.gameRunning.gameRunning !== null
+  );
+  const wasPlaying = useRef(false);
+  // Stays set until a sync starts, so a library change meanwhile does not bring back the long wait.
+  const gameEnded = useRef(false);
   const { updateLibrary } = useLibrary();
   // What the server holds after the last good sync; null means read it again first.
   const synced = useRef<{ userId: string; rows: LibraryRow[] } | null>(null);
@@ -174,6 +198,8 @@ export function useLibrarySync(userId: string | null) {
   const queue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
+    if (wasPlaying.current && !isPlaying) gameEnded.current = true;
+    wasPlaying.current = isPlaying;
     if (!userId || !hasLoaded) return;
 
     const run = async () => {
@@ -200,12 +226,15 @@ export function useLibrarySync(userId: string | null) {
       }
     };
 
+    const settled =
+      synced.current?.userId === userId ? DEBOUNCE_MS : FIRST_SYNC_MS;
     const timer = setTimeout(
       () => {
+        gameEnded.current = false;
         queue.current = queue.current.then(run);
       },
-      synced.current?.userId === userId ? DEBOUNCE_MS : FIRST_SYNC_MS
+      gameEnded.current ? GAME_ENDED_MS : settled
     );
     return () => clearTimeout(timer);
-  }, [userId, hasLoaded, games, updateLibrary]);
+  }, [userId, hasLoaded, games, isPlaying, updateLibrary]);
 }

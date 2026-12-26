@@ -24,6 +24,8 @@ export interface PresencePayload {
   status: PresenceStatus;
   playing: PlayingNow | null;
   since: number;
+  /** Tells one run of the app from another; older apps send none. */
+  device?: string;
 }
 
 export interface FriendPresence {
@@ -58,23 +60,30 @@ export const toFriendPresence = (
 ): FriendPresence => {
   if (!entries.length) return OFFLINE;
 
-  // One user can have several windows open; the newest entry wins.
-  const latest = entries.reduce((a, b) =>
-    (b.since ?? 0) > (a.since ?? 0) ? b : a
+  // A dropped connection leaves its old entry behind for a while, so only the newest entry of
+  // each device counts.
+  const newest = entries.toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
+  const current = newest.filter(
+    ({ device }, index) =>
+      !device || newest.findIndex((entry) => entry.device === device) === index
   );
+
+  // One user can have several devices online; the newest game wins, and a device without one
+  // (the phone) must not hide it.
+  const playing = current.map((entry) => entry.playing).find(isPlaying);
 
   return {
     online: true,
     // Chosen per device, so the quietest one wins over whichever connected last.
     status:
       PRESENCE_STATUSES.findLast((status) =>
-        entries.some((entry) => entry.status === status)
+        current.some((entry) => entry.status === status)
       ) ?? "online",
-    playing: isPlaying(latest.playing)
+    playing: playing
       ? {
-          ...latest.playing,
+          ...playing,
           // Small clock skew between PCs must not drop the time.
-          startedAt: validStart(latest.playing.startedAt, now + 60_000),
+          startedAt: validStart(playing.startedAt, now + 60_000),
         }
       : null,
   };
