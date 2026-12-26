@@ -7,6 +7,8 @@ export const CACHED_IMAGE_SCHEME = "cached-image";
  */
 export const cachedImage = <T extends string | null | undefined>(url: T): T => {
   if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return url;
+  // Already one of the app's own addresses on Windows and Android.
+  if (/^https?:\/\/[\w-]+\.localhost\//i.test(url)) return url;
   // Tauri serves custom schemes at a per-platform URL (http://cached-image.localhost/ on Windows).
   const tauri = (
     globalThis as {
