@@ -185,6 +185,7 @@
 
   // Matched letters in gold text, no box behind them.
   &__highlight {
+    background: none;
     color: #e8c77d;
     font-weight: 600;
   }

@@ -37,6 +37,7 @@
   &__list {
     height: min(400px, 50vh);
     padding: 12px;
+    scroll-padding: 12px;
     overflow-y: auto;
     scrollbar-width: thin;
   }

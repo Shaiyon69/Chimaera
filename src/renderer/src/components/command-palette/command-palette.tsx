@@ -2,8 +2,10 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
@@ -106,12 +108,15 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Focus goes back to where it was once the palette closes.
+  // Focus goes back to where it was once the palette closes, except to the header's search,
+  // which would open its own suggestions over the page.
   // Read while rendering, because the input already has the focus when effects run.
   const [previous] = useState(() => document.activeElement);
   useEffect(
     () => () => {
-      if (previous instanceof HTMLElement) previous.focus();
+      if (previous instanceof HTMLElement && !previous.closest(".header")) {
+        previous.focus();
+      }
     },
     [previous]
   );
@@ -223,13 +228,14 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
     : [...games.slice(0, RECENT_GAMES), ...places].slice(0, MAX_RESULTS);
   const active: Command | undefined = commands[activeIndex];
 
-  useEffect(() => {
-    if (active) {
-      document
-        .getElementById(`${listId}-${active.id}`)
-        ?.scrollIntoView({ block: "nearest" });
-    }
-  }, [active, listId]);
+  // The browser also reports a resting mouse when the list opens or scrolls under it.
+  const pointer = useRef<string | null>(null);
+  const onPointAt = (event: ReactMouseEvent, index: number) => {
+    const position = `${event.clientX},${event.clientY}`;
+    const moved = pointer.current !== null && pointer.current !== position;
+    pointer.current = position;
+    if (moved) setActiveIndex(index);
+  };
 
   const choose = (command: Command, alt: boolean) => {
     onClose();
@@ -242,7 +248,12 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActiveIndex((activeIndex + step + commands.length) % commands.length);
+      const next = (activeIndex + step + commands.length) % commands.length;
+      setActiveIndex(next);
+      // Only for the keys: scrolling to a row the mouse is on moves it away from the mouse.
+      document
+        .getElementById(`${listId}-${commands[next].id}`)
+        ?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter" && active) {
       event.preventDefault();
       choose(active, event.ctrlKey || event.metaKey);
@@ -273,6 +284,7 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
         onChange={(event) => {
           setQuery(event.target.value);
           setActiveIndex(0);
+          document.getElementById(listId)?.scrollTo(0, 0);
         }}
         onKeyDown={onKeyDown}
       />
@@ -293,7 +305,7 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
             className={cn("command-palette__item", {
               "command-palette__item--active": index === activeIndex,
             })}
-            onMouseMove={() => setActiveIndex(index)}
+            onMouseMove={(event) => onPointAt(event, index)}
             onClick={(event) => choose(command, event.ctrlKey || event.metaKey)}
           >
             <span className="command-palette__icon" aria-hidden="true">
@@ -304,9 +316,8 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
           </button>
         ))}
       </div>
-      {active?.runAlt && (
-        <p className="command-palette__footer">{t("alt_hint")}</p>
-      )}
+      {/* Always there: the centred dialog would jump if this came and went. */}
+      {!isMobile && <p className="command-palette__footer">{t("alt_hint")}</p>}
     </Modal>
   );
 }
