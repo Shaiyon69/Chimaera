@@ -10,8 +10,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcut, ShortcutState};
 use crate::store::Store;
 
 /// Two modifiers or an F key, so that they do not take a key a game uses.
-const SCREENSHOT: &str = "Ctrl+F10";
-const OVERLAY: &str = "Ctrl+F9";
+const SCREENSHOT: &str = "Ctrl+F2";
+const OVERLAY: &str = "Ctrl+F1";
 
 /// Registers the keys in the `screenshotHotkey` and `overlayHotkey` preferences; an empty one means
 /// no hotkey. With no game running it only checks that the keys are free, so a new choice is

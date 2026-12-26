@@ -23,13 +23,13 @@ import type { UserPreferences } from "@types";
 import "./settings-behavior.scss";
 
 // Same default as src-tauri/src/hotkey.rs.
-const DEFAULT_SCREENSHOT_HOTKEY = "Ctrl+F10";
+const DEFAULT_SCREENSHOT_HOTKEY = "Ctrl+F2";
 const SCREENSHOT_HOTKEYS = [
   DEFAULT_SCREENSHOT_HOTKEY,
   "Ctrl+Shift+S",
   "Ctrl+Alt+P",
 ];
-const DEFAULT_OVERLAY_HOTKEY = "Ctrl+F9";
+const DEFAULT_OVERLAY_HOTKEY = "Ctrl+F1";
 const OVERLAY_HOTKEYS = [DEFAULT_OVERLAY_HOTKEY, "Ctrl+Shift+O", "Ctrl+Alt+O"];
 
 const buildForm = (preferences: UserPreferences | null) => ({
