@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -33,6 +34,7 @@ import { logger } from "@renderer/logger";
 
 import type { MessappProfile } from "./messapp/api";
 import { callTime } from "./messapp/call-core";
+import { fitTiles, tallColumns } from "./messapp/call-grid-core";
 import { canShareScreen } from "./messapp/call-media";
 import { useCallBridge } from "./messapp/call-bridge";
 import { useIncomingCall, type IncomingCall } from "./messapp/call-ring";
@@ -54,6 +56,7 @@ import { playCalling, playRing } from "./messapp/chat-sounds";
 import { shownName } from "./messapp/profile-merge";
 import { usePlayer } from "./messapp/use-player";
 import { usePeople } from "./messapp/use-people";
+import { tintFor } from "../library/library-game-row";
 import { PersonAvatar } from "./person-avatar";
 // The pictures' styles.
 import "./friends.scss";
@@ -134,24 +137,17 @@ function CallStatus({ call }: Readonly<{ call: CallState }>) {
 
 interface ControlProps {
   label: string;
-  /** Pressed in: the thing it names is not as usual. */
-  on?: boolean;
-  danger?: boolean;
+  /** Green: others get this from me. Red: I closed it. Blue: a setting is on. */
+  tone?: "live" | "off" | "on" | "leave";
   onClick: () => unknown;
   children: ReactNode;
 }
 
-function Control({
-  label,
-  on,
-  danger,
-  onClick,
-  children,
-}: Readonly<ControlProps>) {
+function Control({ label, tone, onClick, children }: Readonly<ControlProps>) {
   return (
     <button
       type="button"
-      className={`call__control ${on ? "call__control--on" : ""} ${danger ? "call__control--leave" : ""}`}
+      className={`call__control ${tone ? `call__control--${tone}` : ""}`}
       aria-label={label}
       title={label}
       onClick={() => void onClick()}
@@ -166,7 +162,7 @@ const MuteControl = ({ muted }: Readonly<{ muted: boolean }>) => {
   return (
     <Control
       label={t(muted ? "call_unmute" : "call_mute")}
-      on={muted}
+      tone={muted ? "off" : undefined}
       onClick={toggleMute}
     >
       {muted ? <MicOff size={20} /> : <Mic size={20} />}
@@ -177,7 +173,7 @@ const MuteControl = ({ muted }: Readonly<{ muted: boolean }>) => {
 const LeaveControl = () => {
   const { t } = useTranslation("messapp");
   return (
-    <Control label={t("call_leave")} danger onClick={leaveCall}>
+    <Control label={t("call_leave")} tone="leave" onClick={leaveCall}>
       <PhoneOff size={20} />
     </Control>
   );
@@ -195,14 +191,14 @@ function Controls({ call }: Readonly<{ call: CallState }>) {
       <MuteControl muted={muted} />
       <Control
         label={t(call.deafened ? "call_undeafen" : "call_deafen")}
-        on={call.deafened}
+        tone={call.deafened ? "off" : undefined}
         onClick={toggleDeafen}
       >
         {call.deafened ? <HeadphoneOff size={20} /> : <Headphones size={20} />}
       </Control>
       <Control
         label={t(tracks.camera ? "call_camera_off" : "call_camera_on")}
-        on={Boolean(tracks.camera)}
+        tone={tracks.camera ? "live" : undefined}
         onClick={toggleCamera}
       >
         {tracks.camera ? <Video size={20} /> : <VideoOff size={20} />}
@@ -215,7 +211,7 @@ function Controls({ call }: Readonly<{ call: CallState }>) {
       {canShareScreen() && (
         <Control
           label={t(tracks.screen ? "call_screen_off" : "call_screen_on")}
-          on={Boolean(tracks.screen)}
+          tone={tracks.screen ? "live" : undefined}
           onClick={toggleScreen}
         >
           {tracks.screen ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
@@ -223,7 +219,7 @@ function Controls({ call }: Readonly<{ call: CallState }>) {
       )}
       <Control
         label={t(call.reducesNoise ? "call_noise_off" : "call_noise_on")}
-        on={call.reducesNoise}
+        tone={call.reducesNoise ? "on" : undefined}
         onClick={toggleNoise}
       >
         <AudioLines size={20} />
@@ -243,6 +239,11 @@ interface TileProps {
   /** Left out where there is nothing to hear. */
   volume?: number;
   onVolume: (volume: number) => void;
+  focused: boolean;
+  /** Its place in the stage, where that is not the next free one. */
+  column?: CSSProperties["gridColumn"];
+  /** Left out where it is the only tile. */
+  onFocus?: () => void;
 }
 
 function Tile({
@@ -254,14 +255,27 @@ function Tile({
   speaking,
   volume,
   onVolume,
+  focused,
+  column,
+  onFocus,
 }: Readonly<TileProps>) {
   const { t } = useTranslation("messapp");
   const ref = useRef<HTMLLIElement>(null);
   const isScreen = media?.kind === "screen";
+  const title = isScreen ? t("call_screen_of", { name }) : name;
+  const focusLabel = focused
+    ? t("call_unfocus")
+    : t("call_focus", { name: title });
   return (
     <li
       ref={ref}
-      className={`call__tile ${isScreen ? "call__tile--screen" : ""} ${speaking && !isScreen ? "call__tile--speaking" : ""}`}
+      className={`call__tile ${isScreen ? "call__tile--screen" : ""} ${speaking && !isScreen ? "call__tile--speaking" : ""} ${focused ? "call__tile--focused" : ""}`}
+      style={
+        {
+          "--tint": tintFor(shownName(profile))[0],
+          gridColumn: column,
+        } as CSSProperties
+      }
     >
       {media ? (
         <Picture
@@ -275,12 +289,21 @@ function Tile({
       ) : (
         <PersonAvatar profile={profile} large />
       )}
+      {onFocus && (
+        <button
+          type="button"
+          className="call__focus"
+          aria-label={focusLabel}
+          title={focusLabel}
+          onClick={onFocus}
+        />
+      )}
       {isScreen && mine && <ScreenCheck tile={ref} />}
       <span className="call__name">
         {muted && !isScreen && (
           <MicOff size={14} role="img" aria-label={t("call_is_muted")} />
         )}
-        <span>{isScreen ? t("call_screen_of", { name }) : name}</span>
+        <span>{title}</span>
       </span>
       {volume !== undefined && !isMobile && (
         <label className="call__volume">
@@ -315,12 +338,35 @@ function Tile({
   );
 }
 
+/** The size of the room the tiles have. */
+const useStage = (shown: boolean) => {
+  const ref = useRef<HTMLUListElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const stage = ref.current;
+    if (!shown || !stage) return;
+    const measure = () =>
+      setSize({ width: stage.clientWidth, height: stage.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [shown]);
+  return { ref, ...size };
+};
+
 function ActiveCall({ call }: Readonly<{ call: CallState }>) {
   const { t } = useTranslation("messapp");
   const { place, me, peers, media, speaking, deafened } = call;
   // A voice channel is joined to talk while doing something else.
   const [expanded, setExpanded] = useState(place.kind !== "channel");
   const [volumes, setVolumes] = useState<Record<string, number>>({});
+  // What I pressed; a new shared screen comes before it.
+  const [chosen, setChosen] = useState<{
+    key: string | null;
+    screen?: string;
+  } | null>(null);
+  const stage = useStage(expanded);
   const people = usePeople([me, ...peers].map((peer) => peer.profileId));
 
   useEffect(() => {
@@ -360,36 +406,20 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
   );
 
   const everyone = [me, ...peers];
-  const tilesOf = (kind: "screen" | "camera") =>
+  const tiles = (["screen", "camera"] as const).flatMap((kind) =>
     everyone.flatMap((peer) => {
-      const mine = peer === me;
       const item = media.find((m) => m.peerId === peer.id && m.kind === kind);
-      if (kind === "screen" && !item) return [];
-      const profile = people.get(peer.profileId) ?? {
-        ...place.profile,
-        id: peer.profileId,
-        username: "?",
-        display_name: null,
-        avatar_url: null,
-      };
-      return [
-        <Tile
-          key={`${peer.id}/${kind}`}
-          name={mine ? t("call_you") : shownName(profile)}
-          profile={profile}
-          media={item}
-          mine={mine}
-          muted={peer.muted}
-          speaking={speaking.includes(peer.id)}
-          volume={
-            mine || kind === "screen" ? undefined : volumeOf(peer.profileId)
-          }
-          onVolume={(volume) =>
-            setVolumes((all) => ({ ...all, [peer.profileId]: volume }))
-          }
-        />,
-      ];
-    });
+      return kind === "screen" && !item
+        ? []
+        : [{ key: `${peer.id}/${kind}`, peer, kind, item }];
+    })
+  );
+  // A friend's shared screen takes the stage by itself; my own only when I press it.
+  const screen = tiles.find((t) => t.kind === "screen" && t.peer !== me)?.key;
+  const wanted = chosen?.screen === screen && chosen ? chosen.key : screen;
+  const focused =
+    tiles.length > 1 ? tiles.find(({ key }) => key === wanted)?.key : undefined;
+  const small = tiles.filter(({ key }) => key !== focused);
 
   if (!expanded) {
     const talking = peers.some((peer) => speaking.includes(peer.id));
@@ -425,12 +455,23 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
     );
   }
 
-  const screens = tilesOf("screen");
-  const faces = tilesOf("camera");
-  const columns = Math.ceil(Math.sqrt(faces.length));
+  const size = fitTiles(tiles.length, stage.width, stage.height);
+  const isTall = stage.height > stage.width;
+  const hasScreen = tiles.some((t) => t.key === focused && t.kind === "screen");
+  // On a phone a screen is as wide as the stage, so the people get the room below it.
+  const fills = isTall && (!focused || hasScreen);
+  const columns = tallColumns(small.length);
+  const columnOf = (tile: (typeof tiles)[number]) => {
+    const index = small.indexOf(tile);
+    if (index < 0) return undefined;
+    // The first column only centers the small tiles.
+    if (!fills) return focused ? index + 2 : undefined;
+    const isAlone = index === small.length - 1 && index % columns === 0;
+    return isAlone ? "1 / -1" : undefined;
+  };
   return (
     <section
-      className={`call call--open ${screens.length ? "call--sharing" : ""}`}
+      className="call call--open"
       aria-label={t("call_with", { title: place.title })}
     >
       {sounds}
@@ -445,17 +486,56 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
           <Minimize2 size={18} />
         </Control>
       </header>
-      {screens.length > 0 && <ul className="call__screens">{screens}</ul>}
       <ul
-        className="call__faces"
+        ref={stage.ref}
+        className={`call__stage ${fills ? "call__stage--tall" : ""} ${focused && !fills ? "call__stage--focused" : ""}`}
         style={
           {
+            "--stage-width": `${stage.width}px`,
+            "--stage-height": `${stage.height}px`,
+            "--tile-width": `${size.width}px`,
+            "--tile-height": `${size.height}px`,
+            "--small": small.length,
             "--columns": columns,
-            "--rows": Math.ceil(faces.length / columns),
           } as CSSProperties
         }
       >
-        {faces}
+        {tiles.map((tile) => {
+          const { key, peer, kind, item } = tile;
+          const mine = peer === me;
+          const profile = people.get(peer.profileId) ?? {
+            ...place.profile,
+            id: peer.profileId,
+            username: "?",
+            display_name: null,
+            avatar_url: null,
+          };
+          return (
+            <Tile
+              key={key}
+              name={mine ? t("call_you") : shownName(profile)}
+              profile={profile}
+              media={item}
+              mine={mine}
+              muted={peer.muted}
+              speaking={speaking.includes(peer.id)}
+              volume={
+                mine || kind === "screen" ? undefined : volumeOf(peer.profileId)
+              }
+              onVolume={(volume) =>
+                setVolumes((all) => ({ ...all, [peer.profileId]: volume }))
+              }
+              focused={key === focused}
+              column={columnOf(tile)}
+              onFocus={
+                tiles.length > 1
+                  ? () =>
+                      setChosen({ key: key === focused ? null : key, screen })
+                  : undefined
+              }
+            />
+          );
+        })}
       </ul>
       <Controls call={call} />
     </section>

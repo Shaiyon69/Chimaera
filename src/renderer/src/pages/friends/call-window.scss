@@ -109,7 +109,7 @@
     border-radius: 50%;
 
     &--speaking {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--good);
       outline-offset: 2px;
     }
   }
@@ -132,13 +132,22 @@
       background: var(--fill-hover);
     }
 
-    &--on {
-      background: var(--accent);
-      color: #121212;
+    &--on,
+    &--on:hover {
+      background: var(--accent-container);
+      color: color-mix(in srgb, var(--accent) 50%, #fff);
+    }
 
-      &:hover {
-        background: #c4d6ff;
-      }
+    &--live,
+    &--live:hover {
+      background: var(--good);
+      color: #121212;
+    }
+
+    &--off,
+    &--off:hover {
+      background: color-mix(in srgb, var(--danger) 24%, var(--bg));
+      color: color-mix(in srgb, var(--danger) 70%, #fff);
     }
 
     &--leave {
@@ -151,73 +160,188 @@
     }
   }
 
+  // One bar under the tiles, as slim as its buttons.
   &__controls {
     display: flex;
     flex-wrap: wrap;
+    align-self: center;
     justify-content: center;
-    gap: 12px;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 20px;
+    background: var(--glass-1);
+
+    .call__control {
+      width: 48px;
+      border-radius: 12px;
+
+      &--leave {
+        width: 64px;
+      }
+    }
   }
 
-  &__faces,
-  &__screens {
-    display: grid;
+  // The tiles' size comes from call-grid-core.ts; a last row that is not full is centered.
+  &__stage {
+    display: flex;
     flex: 1;
-    gap: 12px;
+    flex-wrap: wrap;
+    align-content: center;
+    justify-content: center;
+    gap: 8px;
     min-height: 0;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  &__faces {
-    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-    grid-auto-rows: minmax(0, 1fr);
+  // One tile takes the stage; the others are a row below it that scrolls sideways.
+  &__stage--focused {
+    --strip: 112px;
+    --strip-ratio: 16 / 9;
 
-    // Side by side in a tall window, landscape cameras would lose most of their picture.
-    @media (orientation: portrait) {
-      grid-template-columns: repeat(var(--rows), minmax(0, 1fr));
-    }
-  }
-
-  &__screens {
-    grid-auto-rows: minmax(0, 1fr);
-  }
-
-  // A shared screen takes the room; faces become a strip below it.
-  &--sharing &__faces {
-    display: flex;
-    flex: 0 0 120px;
-    justify-content: safe center;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) var(--strip);
+    grid-template-columns:
+      minmax(0, 1fr) repeat(
+        var(--small),
+        calc(var(--strip) * var(--strip-ratio))
+      )
+      minmax(0, 1fr);
+    align-content: stretch;
+    justify-content: stretch;
     overflow-x: auto;
+    overflow-y: hidden;
   }
 
-  &--sharing &__faces &__tile {
-    flex: 0 0 180px;
+  // A phone: the tiles fill the stage, and scroll once they would get too small.
+  &__stage--tall {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    grid-auto-rows: minmax(120px, 1fr);
+    align-content: stretch;
+    justify-content: stretch;
+    overflow-y: auto;
+
+    &:has(> .call__tile--focused) {
+      grid-template-rows: calc(var(--stage-width) * 9 / 16);
+    }
   }
 
   &__tile {
     position: relative;
+    container-type: size;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    min-width: 0;
-    min-height: 0;
-    border-radius: 16px;
-    background: var(--fill);
+    width: var(--tile-width);
+    height: var(--tile-height);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tint) 32%, #121212);
+
+    &--screen {
+      background: #000;
+    }
+
+    .call__stage--focused & {
+      grid-row: 2;
+      width: auto;
+      height: auto;
+    }
+
+    .call__stage--tall & {
+      width: auto;
+      height: auto;
+    }
+
+    // The people scroll under it.
+    .call__stage--tall &--focused {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      grid-row: 1;
+      grid-column: 1 / -1;
+      box-shadow: 0 8px var(--bg);
+    }
+
+    // It stays in place while the row below it scrolls.
+    .call__stage--focused &--focused {
+      position: sticky;
+      left: 0;
+      grid-row: 1;
+      grid-column: 1 / -1;
+      width: var(--stage-width);
+    }
+
+    // As wide as a screen, so no black bars stand around it.
+    .call__stage--focused &--screen#{&}--focused {
+      --width: min(
+        var(--stage-width),
+        calc((var(--stage-height) - var(--strip) - 8px) * 16 / 9)
+      );
+
+      left: calc((var(--stage-width) - var(--width)) / 2);
+      align-self: center;
+      width: var(--width);
+      aspect-ratio: 16 / 9;
+    }
+
+    .call__stage--focused &:not(#{&}--focused) .call__name {
+      bottom: 6px;
+      left: 6px;
+      max-width: calc(100% - 12px);
+      padding: 2px 8px;
+      font-size: 12px;
+    }
 
     &--speaking::after {
       content: "";
       position: absolute;
       inset: 0;
-      border: 3px solid var(--accent);
+      border: 3px solid var(--good);
       border-radius: inherit;
+      box-shadow: inset 0 0 0 2px #121212;
       pointer-events: none;
     }
 
     &:hover .call__volume,
     .call__volume:focus-within {
       opacity: 1;
+    }
+
+    // The photo's box has its size inline.
+    .profile-avatar,
+    .friends__letter {
+      width: clamp(36px, 40cqmin, 136px) !important;
+      height: clamp(36px, 40cqmin, 136px) !important;
+      border-radius: 50%;
+      font-size: clamp(18px, 17cqmin, 56px);
+    }
+
+    .profile-avatar img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+    }
+  }
+
+  // The whole tile, under its other buttons.
+  &__focus {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+
+    &:hover {
+      background: rgb(255 255 255 / 0.05);
+    }
+
+    :fullscreen > & {
+      display: none;
     }
   }
 
@@ -231,7 +355,8 @@
     }
   }
 
-  &__tile--screen &__video {
+  &__tile--screen &__video,
+  &__tile--focused &__video {
     object-fit: contain;
   }
 
@@ -265,9 +390,13 @@
     max-width: calc(100% - 20px);
     padding: 4px 10px;
     font-size: 13px;
+    // Presses go to the tile.
+    pointer-events: none;
 
+    // Muted, in red like the button.
     svg {
       flex-shrink: 0;
+      color: var(--danger);
     }
 
     span {
@@ -335,7 +464,7 @@
 
     &--answer,
     &--answer:hover {
-      background: var(--gold);
+      background: var(--good);
       color: #121212;
     }
   }
@@ -343,6 +472,11 @@
   button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  // The tile would cut off an outline around it.
+  .call__focus:focus-visible {
+    outline-offset: -3px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -363,6 +497,58 @@ html:not(.is-mobile):has(.call--mini) .friends__scroll {
 }
 
 html.is-mobile {
+  .call--open {
+    gap: 12px;
+    padding-inline: 10px;
+  }
+
+  .call__stage--focused {
+    --strip: 96px;
+    // Square, so more people show at once.
+    --strip-ratio: 1;
+  }
+
+  .call__controls {
+    flex-wrap: nowrap;
+    max-width: 100%;
+
+    // Seven buttons stay in one row on a narrow phone.
+    .call__control {
+      flex-shrink: 1;
+      width: 44px;
+      min-width: 0;
+
+      &--leave {
+        width: 52px;
+      }
+    }
+  }
+
+  // On its side there is little height: one bar on top, and a focused tile alone.
+  @media (orientation: landscape) and (max-height: 500px) {
+    .call--open {
+      display: grid;
+      grid-template:
+        "header controls" auto "stage stage" minmax(0, 1fr) / minmax(0, 1fr)
+        auto;
+      gap: 8px 16px;
+      padding-block: calc(var(--safe-top, 0px) + 8px)
+        calc(var(--safe-bottom, 0px) + 8px);
+    }
+
+    .call__stage {
+      grid-area: stage;
+    }
+
+    .call__stage--focused {
+      --strip: 0px;
+
+      .call__tile:not(.call__tile--focused) {
+        display: none;
+      }
+    }
+  }
+
   .call--mini {
     right: 16px;
     left: 16px;
@@ -372,7 +558,7 @@ html.is-mobile {
   }
 
   &:has(.call--mini) .friends__scroll {
-    padding-bottom: 132px;
+    padding-bottom: calc(var(--dock-clearance) + 132px);
   }
 
   // The list's tab icons float above the nav dock; the bar and the toasts sit above both.

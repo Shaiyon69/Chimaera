@@ -90,7 +90,7 @@ interface Session {
   ringing?: ReturnType<typeof setInterval>;
   ending?: ReturnType<typeof setTimeout>;
   /** Settles once the server was asked to ring closed phones too. */
-  phones?: Promise<void>;
+  phones?: Promise<string>;
   stopMeter?: () => void;
 }
 
@@ -306,15 +306,14 @@ const ringPhones = (call: Session) => {
     target_room_id: place.id,
     call_id: me.id,
     is_video: Boolean(me.tracks.camera),
-  });
+  }).then(() => me.id);
 };
 
 const quietPhones = (call: Session, missed: boolean) => {
   const { phones } = call;
-  const call_id = call.state.me.id;
   call.phones = undefined;
-  // After the ring, or it could arrive first and stop nothing.
-  void phones?.then(() =>
+  // After the ring, or it could arrive first and stop nothing. By its id: mine may be new by now.
+  void phones?.then((call_id) =>
     tellPhones("stop_ringing_phones", { call_id, missed })
   );
 };
@@ -409,7 +408,7 @@ const comeBack = (call: Session) => {
 
 const end = (call: Session, notice?: CallNotice) => {
   if (session !== call) return;
-  const { place, phase, me } = call.state;
+  const { place, phase, me, peers } = call.state;
   session = null;
   stopRinging(call);
   clearTimeout(call.ending);
@@ -426,7 +425,8 @@ const end = (call: Session, notice?: CallNotice) => {
   // They may have been offline and never heard it, so only this side knows. A decline was seen.
   const missed =
     phase === "ringing" && place.kind === "dm" && notice !== "call_declined";
-  if (phase === "ringing") quietPhones(call, missed);
+  // A group's phones ring on after the first one joins, but not for an empty call.
+  if (phase === "ringing" || !peers.length) quietPhones(call, missed);
   if (missed) {
     void messapp
       .rpc("record_missed_call", {
