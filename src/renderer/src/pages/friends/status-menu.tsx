@@ -1,4 +1,3 @@
-import { ChevronDownIcon } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
@@ -29,7 +28,6 @@ export function StatusMenu() {
         title={label}
       >
         <PresenceDot status={mine} />
-        <ChevronDownIcon size={12} />
       </button>
     </DropdownMenu>
   );
