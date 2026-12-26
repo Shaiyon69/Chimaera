@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlayIcon } from "@primer/octicons-react";
 
+import { OpenLinkContext } from "./open-link";
 import { useNear } from "./use-chat-file";
 import { previewOf } from "./use-link-preview";
 import { youtubeId } from "./messapp/link-preview-core";
@@ -32,6 +33,7 @@ export function LinkCard({
   only,
 }: Readonly<LinkCardProps>) {
   const { t } = useTranslation("messapp");
+  const openLink = useContext(OpenLinkContext);
   const [state, setState] = useState<"idle" | "loading" | "none">("idle");
   const [loaded, setLoaded] = useState<LinkPreview>();
   const preview = sent ?? loaded;
@@ -75,7 +77,7 @@ export function LinkCard({
     preview?.title ||
     (video ? t("youtube_video") : link.replace(/^https?:\/\//i, ""));
   const image = preview?.image && `data:image/jpeg;base64,${preview.image}`;
-  const open = () => void window.electron.openExternal(link);
+  const open = () => openLink(link);
 
   return (
     <div ref={frameRef} className="friends__card">

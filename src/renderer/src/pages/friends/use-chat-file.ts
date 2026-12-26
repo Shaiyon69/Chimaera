@@ -26,7 +26,10 @@ export function useNear(ref: RefObject<HTMLElement | null>, margin = "200px") {
         if (entry.isIntersecting) setNear(true);
       },
       // A margin counts only around the box that scrolls, not around the window.
-      { root: element.closest(".friends__messages"), rootMargin: margin }
+      {
+        root: element.closest(".friends__messages, .overlay__messages"),
+        rootMargin: margin,
+      }
     );
     observer.observe(element);
     return () => observer.disconnect();

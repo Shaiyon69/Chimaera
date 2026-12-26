@@ -38,9 +38,9 @@
 
   &__logo {
     grid-column: 2;
-    max-width: 296px;
-    height: 120px;
-    object-fit: contain;
+    --logo-max-width: 420px;
+    --logo-max-height: 130px;
+    --logo-size: 230px;
   }
 
   &__game {
@@ -325,9 +325,12 @@
     margin-top: 8px;
     padding: 0 16px;
 
-    // Asking to be sure: inverted, beside the changed words.
+    // Asking to be sure: inverted, beside the changed words, and in front of
+    // the windows, because the longer text can reach under one.
     &--asking,
     &--asking:hover {
+      position: relative;
+      z-index: 1;
       background: var(--text);
       color: var(--bg);
     }
@@ -446,6 +449,18 @@
       color: var(--text);
       font: inherit;
       font-size: 14px;
+    }
+  }
+
+  // Sites can take seconds: the page alone does not show that something happens.
+  &__browser-loading {
+    color: var(--accent);
+    animation: overlay-browser-spin 1s linear infinite;
+  }
+
+  @keyframes overlay-browser-spin {
+    to {
+      transform: rotate(360deg);
     }
   }
 
@@ -687,6 +702,14 @@
 
   &__line--mine &__bubble {
     background: var(--accent-container);
+  }
+
+  // As in the Friends page: a few emoji alone stand large, without a bubble.
+  &__line &__bubble--jumbo {
+    padding: 2px 4px;
+    background: none;
+    font-size: 40px;
+    line-height: 1.2;
   }
 
   &__file {

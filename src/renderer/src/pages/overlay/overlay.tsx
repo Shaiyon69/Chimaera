@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { XIcon } from "@primer/octicons-react";
@@ -8,6 +9,7 @@ import { usePlayTimeFormat } from "@renderer/hooks/use-game-card";
 import { logger } from "@renderer/logger";
 import type { LibraryGame, UserAchievement } from "@types";
 
+import { OpenLinkContext } from "../friends/open-link";
 import { Notes } from "./call-people";
 import { OverlayAchievements } from "./overlay-achievements";
 import { OverlayChats } from "./overlay-chats";
@@ -123,15 +125,15 @@ const useRunningGame = (id: string | undefined) => {
 
 /** Its logo, or its name when it has none. */
 function GameName({ game }: Readonly<{ game: LibraryGame }>) {
-  const [failed, setFailed] = useState(false);
-  const logo = game.customLogoImageUrl || game.logoImageUrl;
-  if (!logo || failed) return <h1 className="overlay__game">{game.title}</h1>;
+  const name = <h1 className="overlay__game">{game.title}</h1>;
+  const logos = [game.customLogoImageUrl, game.logoImageUrl];
+  if (!logos.some(Boolean)) return name;
   return (
-    <img
+    <LogoArt
       className="overlay__logo"
-      src={logo}
+      sources={logos}
       alt={game.title}
-      onError={() => setFailed(true)}
+      fallback={name}
     />
   );
 }
@@ -337,7 +339,12 @@ export default function Overlay() {
           />
         )}
         {/* Hidden, not removed: closing the panel must not lose a half-typed message. */}
-        <OverlayChats frame={frame("chats")} hidden={!open.includes("chats")} />
+        <OpenLinkContext.Provider value={openPage}>
+          <OverlayChats
+            frame={frame("chats")}
+            hidden={!open.includes("chats")}
+          />
+        </OpenLinkContext.Provider>
       </div>
       <div className="overlay__alerts">
         {call?.ring && <RingingCall ring={call.ring} />}

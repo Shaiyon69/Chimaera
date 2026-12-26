@@ -22,12 +22,12 @@ const send = (command: OverlayBrowserCommand) => {
     .catch((err) => logger.error("The overlay's browser failed", err));
 };
 
-/** Anything in front of the page: a window over this one, or a call that rings. */
+/** Anything in front of the page: a window over this one, a call that rings, or an open photo. */
 const isCovered = (page: HTMLElement) => {
   const own = page.closest<HTMLElement>(".overlay__window");
   const box = page.getBoundingClientRect();
   const others = document.querySelectorAll<HTMLElement>(
-    ".overlay__window:not([hidden]), .overlay__alerts > *"
+    ".overlay__window:not([hidden]), .overlay__alerts > *, .photo-viewer"
   );
   return [...others].some(
     (other) =>
@@ -166,7 +166,10 @@ export function OverlayBrowser({
           aria-label={t("browser_reload")}
           title={t("browser_reload")}
         >
-          <RotateCw size={16} />
+          <RotateCw
+            size={16}
+            className={loading ? "overlay__browser-loading" : undefined}
+          />
         </button>
         <input
           value={typed}

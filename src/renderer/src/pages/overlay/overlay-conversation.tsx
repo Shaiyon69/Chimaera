@@ -15,14 +15,27 @@ import cn from "classnames";
 
 import { logger } from "@renderer/logger";
 
+import { ChatFile } from "../friends/chat-file";
+import { LinkCard } from "../friends/link-card";
+import { MessageText } from "../friends/message-text";
 import { openDm, type MessappProfile } from "../friends/messapp/api";
+import type { MessageAttachment } from "../friends/messapp/attachments";
 import { dmCallTopic } from "../friends/messapp/call-core";
+import { isJumboEmoji } from "../friends/messapp/chat-feel-core";
 import { isExpired, readDisappear } from "../friends/messapp/disappearing-core";
 import { E2EE_FLAG, chatToken } from "../friends/messapp/e2ee-chat";
 import { toChatLine, type ChatLine } from "../friends/messapp/e2ee-lines";
+import { parseMessageEffect } from "../friends/messapp/effects-core";
+import { fileKind } from "../friends/messapp/file-kinds-core";
 import { readHidden } from "../friends/messapp/hidden-messages";
+import { firstLink, isOnlyLink } from "../friends/messapp/link-preview-core";
 import { shownName } from "../friends/messapp/profile-merge";
+import { loadSealedFile } from "../friends/messapp/sealed-file";
 import { onRoomsSynced } from "../friends/messapp/synced-rooms";
+import { PhotoViewer } from "../friends/photo-viewer";
+import { SpoilerImage } from "../friends/spoiler-image";
+import { previewWanted } from "../friends/use-link-preview";
+import "../friends/friends.scss";
 import type { OverlayChat } from "./overlay-chats";
 import { OverlayCallButton } from "./overlay-voice";
 import { findLock, nextAttempt, type SendAttempt } from "./overlay-core";
@@ -54,6 +67,11 @@ export function OverlayConversation({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<{
+    attachment: MessageAttachment;
+    line: ChatLine;
+    hide?: () => void;
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const attemptRef = useRef<SendAttempt | null>(null);
   /** Everyone here was checked and nothing locks the chat. */
@@ -73,6 +91,12 @@ export function OverlayConversation({
       setLines(page.map((message) => toChatLine(message, userId)));
     },
     [userId]
+  );
+
+  const loadFile = useCallback(
+    async (attachment: MessageAttachment) =>
+      roomId ? loadSealedFile(roomId, attachment) : null,
+    [roomId]
   );
 
   const checkPeers = useCallback(async () => {
@@ -237,6 +261,40 @@ export function OverlayConversation({
     (line) => !hidden.includes(line.id) && !isExpired(line, now)
   );
 
+  const renderFile = (line: ChatLine, attachment: MessageAttachment) => {
+    const kind = fileKind(attachment.file_type, attachment.file_name);
+    if (kind === "image") {
+      return (
+        <SpoilerImage
+          key={attachment.id}
+          attachment={attachment}
+          mine={line.mine}
+          sender={nameOf(line.sender)}
+          load={loadFile}
+          onOpen={(hide) => setPhoto({ attachment, line, hide })}
+        />
+      );
+    }
+    if (kind === "file") {
+      // Name only: the save dialog would open behind the overlay.
+      return (
+        <div key={attachment.id} className="overlay__bubble overlay__file">
+          <PaperclipIcon size={14} />
+          {attachment.file_name}
+        </div>
+      );
+    }
+    return (
+      <ChatFile
+        key={attachment.id}
+        attachment={attachment}
+        mine={line.mine}
+        load={loadFile}
+        onOpen={() => {}}
+      />
+    );
+  };
+
   const renderLine = (line: ChatLine, previous?: ChatLine) => {
     if (line.system) {
       return (
@@ -251,6 +309,11 @@ export function OverlayConversation({
         </li>
       );
     }
+    const text = line.text && parseMessageEffect(line.text).text;
+    const link = text ? firstLink(text) : null;
+    // A link sent by itself shows as its card only, as in the Friends page.
+    const onlyCard =
+      link !== null && isOnlyLink(text ?? "") && !line.attachments.length;
     const isNewSender = previous?.sender !== line.sender || previous.system;
     return (
       <li
@@ -260,18 +323,28 @@ export function OverlayConversation({
         {isGroup && !line.mine && isNewSender && (
           <span className="overlay__sender">{nameOf(line.sender)}</span>
         )}
-        <div className="overlay__bubble">
-          {line.attachments.map((file) => (
-            <span key={file.id} className="overlay__file">
-              <PaperclipIcon size={14} />
-              {file.file_name}
-            </span>
-          ))}
-          {line.text === null
-            ? tc("unreadable")
-            : line.text ||
-              (line.attachments.length === 0 && tc("sent_attachment"))}
-        </div>
+        {line.attachments.map((file) => renderFile(line, file))}
+        {!onlyCard && (text !== "" || !line.attachments.length) && (
+          <div
+            className={cn("overlay__bubble", {
+              "overlay__bubble--jumbo": isJumboEmoji(text),
+            })}
+          >
+            {text === null ? (
+              tc("unreadable")
+            ) : (
+              <MessageText text={text || tc("sent_attachment")} />
+            )}
+          </div>
+        )}
+        {link && (
+          <LinkCard
+            link={link}
+            preview={line.preview?.url === link ? line.preview : undefined}
+            autoLoad={previewWanted.has(line.id)}
+            only={onlyCard}
+          />
+        )}
       </li>
     );
   };
@@ -343,6 +416,22 @@ export function OverlayConversation({
           <PaperAirplaneIcon size={16} />
         </button>
       </form>
+      {photo && (
+        <PhotoViewer
+          attachment={photo.attachment}
+          mine={photo.line.mine}
+          sender={nameOf(photo.line.sender)}
+          load={loadFile}
+          onHide={
+            photo.hide &&
+            (() => {
+              photo.hide?.();
+              setPhoto(null);
+            })
+          }
+          onClose={() => setPhoto(null)}
+        />
+      )}
     </>
   );
 }

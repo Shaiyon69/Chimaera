@@ -139,6 +139,7 @@ import {
   saveDisappear,
 } from "./messapp/disappearing-core";
 import { chatFiles } from "./messapp/file-cache";
+import { loadSealedFile } from "./messapp/sealed-file";
 import { firstLink, isOnlyLink } from "./messapp/link-preview-core";
 import { hideMessage, readHidden } from "./messapp/hidden-messages";
 import {
@@ -632,20 +633,7 @@ export function ChatPanel({
     async (attachment: MessageAttachment, mine: boolean) => {
       if (e2ee) {
         if (!roomId) return null;
-        return chatFiles.get(attachment.id, async () => {
-          // Rust downloads and decrypts; only the plain file crosses over.
-          const file = await window.electron.chatFile(
-            await chatToken(),
-            roomId,
-            attachment.message_id,
-            fileIndex(attachment)
-          );
-          // A plain loop: a callback per byte takes far longer on a phone.
-          const raw = atob(file.data);
-          const bytes = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-          return new Blob([bytes], { type: file.mime });
-        });
+        return loadSealedFile(roomId, attachment);
       }
       if (!keyring) return null;
       return chatFiles.get(

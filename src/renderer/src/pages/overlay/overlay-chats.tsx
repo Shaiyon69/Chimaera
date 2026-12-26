@@ -9,6 +9,7 @@ import {
   type MessappProfile,
 } from "../friends/messapp/api";
 import { chatToken } from "../friends/messapp/e2ee-chat";
+import { stripEffects } from "../friends/messapp/effects-core";
 import { groupInitials, groupTitle } from "../friends/messapp/groups-core";
 import { shownName } from "../friends/messapp/profile-merge";
 import { sortByRecency, type LastMessage } from "../friends/messapp/recency";
@@ -19,6 +20,7 @@ import {
   currentUserId,
   useAcceptedFriends,
 } from "../friends/messapp/use-messapp";
+import { EmojiText } from "../friends/emoji-text";
 import { PersonAvatar } from "../friends/person-avatar";
 import { OverlayConversation } from "./overlay-conversation";
 import { OverlayWindow, type WindowFrame } from "./overlay-window";
@@ -147,7 +149,7 @@ function Chats({ userId }: Readonly<{ userId: string }>) {
     if (chat.group) return tc("group");
     const message = last.get(chat.profile.id);
     if (!message || message.cached || message.text === null) return null;
-    const text = message.text || tc("sent_attachment");
+    const text = stripEffects(message.text) || tc("sent_attachment");
     return message.mine ? `${tc("you")}: ${text}` : text;
   };
 
@@ -176,7 +178,9 @@ function Chats({ userId }: Readonly<{ userId: string }>) {
                     {shownName(chat.profile)}
                   </span>
                   {preview && (
-                    <span className="overlay__preview">{preview}</span>
+                    <span className="overlay__preview">
+                      <EmojiText text={preview} />
+                    </span>
                   )}
                 </span>
               </button>

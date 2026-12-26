@@ -1,5 +1,5 @@
 // Lazy chunk: the remark chain loads only once a message holds markup.
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useContext, useMemo } from "react";
 import ReactMarkdown, {
   type Components,
   type ExtraProps,
@@ -11,6 +11,7 @@ import { remarkEmojis } from "./messapp/emoji-core";
 import { remarkBareLinks } from "./messapp/link-preview-core";
 import { codeLanguage, safeHttpUrl } from "./messapp/markdown-core";
 import { remarkMentions, type MentionNames } from "./messapp/mentions-core";
+import { OpenLinkContext } from "./open-link";
 
 const CodeBlock = lazy(() => import("./code-block"));
 
@@ -24,6 +25,25 @@ const textOf = (node: Element) =>
     .map((child) => (child.type === "text" ? child.value : ""))
     .join("")
     .replace(/\n$/, "");
+
+function Link({
+  url,
+  children,
+}: Readonly<{ url: string; children: React.ReactNode }>) {
+  const openLink = useContext(OpenLinkContext);
+  return (
+    <a
+      href={url}
+      className="friends__link"
+      onClick={(event) => {
+        event.preventDefault();
+        openLink(url);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
 
 // Module-level, so react-markdown's memo is not defeated by fresh objects.
 const COMPONENTS: Components = {
@@ -51,18 +71,7 @@ const COMPONENTS: Components = {
   a({ href, children }) {
     const url = safeHttpUrl(href);
     if (!url) return <span>{children}</span>;
-    return (
-      <a
-        href={url}
-        className="friends__link"
-        onClick={(event) => {
-          event.preventDefault();
-          window.electron.openExternal(url);
-        }}
-      >
-        {children}
-      </a>
-    );
+    return <Link url={url}>{children}</Link>;
   },
   // Remote images would leak the reader's IP to whoever hosts them.
   img: () => null,
