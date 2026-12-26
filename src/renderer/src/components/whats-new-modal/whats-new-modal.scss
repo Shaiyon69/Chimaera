@@ -43,3 +43,8 @@
     gap: globals.$spacing-unit;
   }
 }
+
+// The phone's sheet already sets the width.
+html.is-mobile .whats-new {
+  width: 100%;
+}
