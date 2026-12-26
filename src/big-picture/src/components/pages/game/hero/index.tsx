@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import {
   ArchiveIcon,
   BookmarkSimpleIcon,
@@ -475,8 +476,8 @@ export function Hero({
       <div className="game-page__hero-overlay">
         <div className="game-page__hero-name owned-row">
           {preferredAssets.logoSrc ? (
-            <img
-              src={preferredAssets.logoSrc}
+            <LogoArt
+              sources={[preferredAssets.logoSrc]}
               alt={preferredAssets.title}
               className="game-page__hero-logo"
             />

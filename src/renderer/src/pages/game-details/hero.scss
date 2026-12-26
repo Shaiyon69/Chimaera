@@ -500,21 +500,10 @@ $hero-height: 350px;
   }
 
   &__game-logo {
-    width: 200px;
-    max-width: 100%;
-    height: auto;
+    --logo-max-width: clamp(200px, 30vw, 640px);
+    --logo-max-height: clamp(110px, 12vw, 250px);
+    --logo-size: clamp(140px, 17vw, 330px);
     align-self: flex-end;
-    object-fit: contain;
-    object-position: left bottom;
-
-    @media (min-width: 768px) {
-      width: 250px;
-    }
-
-    @media (min-width: 1024px) {
-      width: 300px;
-      max-height: 150px;
-    }
   }
 
   &__game-logo-text {

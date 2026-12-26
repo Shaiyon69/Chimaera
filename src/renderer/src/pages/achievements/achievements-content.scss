@@ -214,9 +214,9 @@ $logo-max-width: 200px;
             align-items: center;
 
             &__game-logo {
-              width: $logo-max-width;
-              height: $logo-height;
-              object-fit: contain;
+              --logo-max-width: 320px;
+              --logo-max-height: 118px;
+              --logo-size: 170px;
               @include globals.transition-paint;
 
               &:hover {

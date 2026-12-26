@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import "./styles.scss";
 
 import { SparkleIcon, TrophyIcon } from "@phosphor-icons/react";
@@ -100,10 +101,8 @@ export function HorizontalLibraryGameCard({
 
         <div className="horizontal-library-game-card__logo" aria-hidden="true">
           {logoImageUrl ? (
-            <img
-              src={logoImageUrl}
-              alt=""
-              draggable={false}
+            <LogoArt
+              sources={[logoImageUrl]}
               className="horizontal-library-game-card__logo-image"
             />
           ) : (

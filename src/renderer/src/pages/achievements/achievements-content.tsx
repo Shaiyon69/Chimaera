@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import { setHeaderTitle } from "@renderer/features";
 import { useAppDispatch, useUserDetails } from "@renderer/hooks";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -349,8 +350,8 @@ export function AchievementsContent({
                     })}
                   >
                     {logoImage ? (
-                      <img
-                        src={logoImage}
+                      <LogoArt
+                        sources={[logoImage]}
                         className="achievements-content__achievements-list__section__container__hero__content__game-logo"
                         alt={gameTitle}
                       />

@@ -178,11 +178,9 @@
   }
 
   &__logo {
-    max-height: 120px;
-    max-width: 400px;
-    width: auto;
-    height: auto;
-    object-fit: contain;
+    --logo-max-width: 420px;
+    --logo-max-height: 150px;
+    --logo-size: 220px;
     filter: drop-shadow(0 4px 12px rgb(var(--shade) / 0.6));
   }
 

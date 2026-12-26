@@ -61,6 +61,9 @@ function renderCard(
       }),
     },
     "@renderer/components/game-art/art-accent": { tintFromArt: () => {} },
+    "@renderer/components/game-art/image-source": {
+      resolveImageSource: (url?: string | null) => url ?? "",
+    },
     "@shared": { getDisplayedPlayTimeInMilliseconds: () => 0 },
     "@renderer/helpers": {
       CLASSICS_PS_PLATFORM_LABELS: {},

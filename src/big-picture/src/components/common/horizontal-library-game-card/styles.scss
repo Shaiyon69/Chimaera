@@ -67,12 +67,9 @@
   }
 
   &__logo-image {
-    width: auto;
-    max-width: 100%;
-    height: auto;
-    max-height: 100%;
-    object-fit: contain;
-    object-position: left center;
+    --logo-max-width: 100%;
+    --logo-max-height: 110px;
+    --logo-size: 160px;
     filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35));
   }
 

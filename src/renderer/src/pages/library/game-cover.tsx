@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LibraryGame } from "@types";
-import { resolveImageSource } from "./library-game-card";
+import { resolveImageSource } from "@renderer/components/game-art/image-source";
 
 const COVER_SIZE = 200;
 

@@ -74,10 +74,10 @@
 }
 
 .home-page-hero__logo-image {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: left center;
+  --logo-max-width: 520px;
+  --logo-max-height: 260px;
+  --logo-size: 330px;
+  align-self: center;
 }
 
 .home-page-hero__logo-fallback {

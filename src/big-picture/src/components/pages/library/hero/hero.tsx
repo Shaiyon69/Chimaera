@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import type { LibraryGame } from "@types";
 import {
   ClockIcon,
@@ -176,8 +177,8 @@ export function LibraryHero({
         <div className="hero__content__left">
           <div className="hero__logo">
             {preferredAssets.logoSrc ? (
-              <img
-                src={preferredAssets.logoSrc}
+              <LogoArt
+                sources={[preferredAssets.logoSrc]}
                 alt={featuredGame.title}
                 className="hero__logo__image"
               />

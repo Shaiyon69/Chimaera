@@ -67,15 +67,16 @@
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
-  width: 337px;
+  width: 420px;
+  max-width: 100%;
   height: 210px;
 }
 
 .hero__logo__image {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: left center;
+  --logo-max-width: 420px;
+  --logo-max-height: 210px;
+  --logo-size: 260px;
+  align-self: center;
 }
 
 .hero__logo__fallback {
@@ -228,9 +229,9 @@
   }
 
   .hero__logo {
-    width: min(100%, 337px);
+    width: min(100%, 420px);
     height: auto;
-    aspect-ratio: 337 / 210;
+    aspect-ratio: 2 / 1;
   }
 
   .hero__actions {

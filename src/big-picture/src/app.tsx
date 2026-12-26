@@ -38,6 +38,7 @@ import { BigPictureI18nBridge, ensureBigPictureI18nResources } from "./i18n";
 
 import "./styles/globals.scss";
 import "./styles/price-tag.scss";
+import "./styles/logo-art.scss";
 
 export default function App() {
   ensureBigPictureI18nResources();

@@ -1,0 +1,34 @@
+.logo-art {
+  display: block;
+  max-width: 100%;
+
+  // Its size is not known yet: the whole file would flash at the wrong one.
+  img {
+    display: block;
+    width: 0;
+    height: 0;
+    opacity: 0;
+  }
+
+  &--ready:has(img) {
+    position: relative;
+    overflow: hidden;
+    width: min(
+      var(--logo-max-width),
+      var(--logo-max-height) * var(--logo-ratio),
+      var(--logo-size) * var(--logo-root)
+    );
+    aspect-ratio: var(--logo-ratio);
+
+    img {
+      position: absolute;
+      left: var(--logo-left, 0);
+      top: var(--logo-top, 0);
+      width: var(--logo-scale, 100%);
+      height: auto;
+      max-width: none;
+      max-height: none;
+      opacity: 1;
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import { useArtAccent } from "@renderer/components/game-art/art-accent";
 import cn from "classnames";
 
@@ -26,7 +27,6 @@ import {
 } from "@renderer/components";
 import { GameVisibilityBadge } from "@renderer/components/game-visibility-badge/game-visibility-badge";
 import {
-  cachedImage,
   iconImage,
   formatBytes,
   getDisplayedPlayTimeInMilliseconds,
@@ -330,10 +330,6 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
     return normalizePathForCss(displayHeroSource);
   }, [renderClassicsBlurred, activeHeroCandidate, displayHeroSource]);
 
-  const logoImage = cachedImage(game.customLogoImageUrl ?? game.logoImageUrl);
-  const [logoFailed, setLogoFailed] = useState(false);
-  useEffect(() => setLogoFailed(false), [logoImage]);
-
   const { label: classicsPlatformLabel, icon: classicsEmulatorIcon } =
     resolveClassicsBadge(
       game.shop,
@@ -467,16 +463,14 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
         </div>
 
         <div className="library-game-card-large__logo-container">
-          {logoImage && !logoFailed ? (
-            <img
-              src={logoImage}
-              alt={game.title}
-              className="library-game-card-large__logo"
-              onError={() => setLogoFailed(true)}
-            />
-          ) : (
-            <h3 className="library-game-card-large__title">{game.title}</h3>
-          )}
+          <LogoArt
+            sources={[game.customLogoImageUrl, game.logoImageUrl]}
+            alt={game.title}
+            className="library-game-card-large__logo"
+            fallback={
+              <h3 className="library-game-card-large__title">{game.title}</h3>
+            }
+          />
         </div>
 
         <div className="library-game-card-large__info-bar">

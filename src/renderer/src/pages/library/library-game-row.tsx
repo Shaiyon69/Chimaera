@@ -20,7 +20,7 @@ import { isMobile } from "@renderer/helpers";
 import { useAppSelector, useGameCard } from "@renderer/hooks";
 import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { FriendsPlayingBadge } from "./friends-playing-badge";
-import { resolveImageSource } from "./library-game-card";
+import { resolveImageSource } from "@renderer/components/game-art/image-source";
 import { usePcAction, usePcRemote } from "./use-pc-action";
 
 // Short side of the row art in CSS pixels; a phone row shows a strip about 285 by 81.

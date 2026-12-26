@@ -87,12 +87,9 @@
 }
 
 .downloads-game-card__logo-image {
-  width: auto;
-  max-width: min(72%, 220px);
-  height: auto;
-  max-height: 60%;
-  object-fit: contain;
-  object-position: center;
+  --logo-max-width: min(80%, 240px);
+  --logo-max-height: 90px;
+  --logo-size: 120px;
   filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.52))
     drop-shadow(0 2px 8px rgba(0, 0, 0, 0.38));
 }

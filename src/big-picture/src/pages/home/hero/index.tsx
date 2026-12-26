@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import {
   DownloadSimpleIcon,
   PlayIcon,
@@ -69,7 +70,6 @@ export function HomePageHero({
     }, [])
   );
   const [isAddingToLibrary, setIsAddingToLibrary] = useState(false);
-  const [shouldShowLogoFallback, setShouldShowLogoFallback] = useState(false);
   const preferredAssets = useMemo(
     () => resolvePreferredGameAssets(gameState.libraryGame, featuredGame),
     [featuredGame, gameState.libraryGame]
@@ -105,10 +105,6 @@ export function HomePageHero({
   useEffect(() => {
     updateLibrary();
   }, [updateLibrary]);
-
-  useEffect(() => {
-    setShouldShowLogoFallback(false);
-  }, [preferredAssets.logoSrc]);
 
   const openGamePage = () => {
     if (!featuredGame) return;
@@ -271,18 +267,16 @@ export function HomePageHero({
       <div className="home-page-hero__content">
         <div className="home-page-hero__main">
           <div className="home-page-hero__logo">
-            {preferredAssets.logoSrc && !shouldShowLogoFallback ? (
-              <img
-                src={preferredAssets.logoSrc}
-                alt={featuredGame.title}
-                className="home-page-hero__logo-image"
-                onError={() => setShouldShowLogoFallback(true)}
-              />
-            ) : (
-              <span className="home-page-hero__logo-fallback">
-                {featuredGame.title}
-              </span>
-            )}
+            <LogoArt
+              sources={[preferredAssets.logoSrc]}
+              alt={featuredGame.title}
+              className="home-page-hero__logo-image"
+              fallback={
+                <span className="home-page-hero__logo-fallback">
+                  {featuredGame.title}
+                </span>
+              }
+            />
           </div>
 
           {featuredGame.description && (

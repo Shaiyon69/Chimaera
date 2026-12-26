@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import {
   DotsThreeVerticalIcon,
   PauseIcon,
@@ -147,11 +148,9 @@ export function DownloadsGameCard({
 
             {logoImageUrl ? (
               <div className="downloads-game-card__logo" aria-hidden="true">
-                <img
+                <LogoArt
                   className="downloads-game-card__logo-image"
-                  src={logoImageUrl}
-                  alt=""
-                  draggable={false}
+                  sources={[logoImageUrl]}
                 />
               </div>
             ) : null}

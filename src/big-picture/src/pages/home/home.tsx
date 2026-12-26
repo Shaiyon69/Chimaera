@@ -99,6 +99,8 @@ const toFeaturedGame = (entries: GamePriceEntry[]): TrendingGame | null => {
   return {
     ...toStoreGame(entry, false),
     libraryHeroImageUrl: entry.heroImage ?? null,
+    // The price list has no logo; a game without this file shows its title.
+    logoImageUrl: `https://shared.steamstatic.com/store_item_assets/steam/apps/${entry.objectId}/logo.png`,
     description: entry.description ?? null,
     uri: "",
   };

@@ -1,0 +1,3 @@
+// The build keeps renderer styles out of #big-picture, so the shared LogoArt
+// needs its styles here too (see vite-scope-big-picture-css.ts).
+@use "../../../renderer/src/components/game-art/logo-art";

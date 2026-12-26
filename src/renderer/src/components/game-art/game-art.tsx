@@ -1,5 +1,5 @@
 import { useState, type ReactEventHandler, type ReactNode } from "react";
-import { resolveImageSource } from "@renderer/pages/library/library-game-card";
+import { resolveImageSource } from "./image-source";
 
 export interface GameArtProps {
   /** Best first. Empty entries are skipped: custom games store "" for missing art. */

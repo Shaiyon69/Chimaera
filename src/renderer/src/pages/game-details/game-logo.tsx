@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import type { Game, ShopDetailsWithAssets } from "@types";
 
 interface GameLogoProps {
@@ -27,7 +28,12 @@ export function GameLogo({ game, shopDetails }: Readonly<GameLogoProps>) {
 
   if (logoImage) {
     return (
-      <img src={logoImage} className="game-details__game-logo" alt={title} />
+      <LogoArt
+        sources={[logoImage]}
+        className="game-details__game-logo"
+        alt={title}
+        fallback={<span className="game-details__game-logo-text">{title}</span>}
+      />
     );
   }
 

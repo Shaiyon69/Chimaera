@@ -1,7 +1,8 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react";
 import cn from "classnames";
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { BIG_PICTURE_SIDEBAR_ITEM_IDS } from "../../../../layout";
 import {
   getContrastTextColor,
@@ -123,12 +124,6 @@ export function DownloadsHero({
   isMoveModeActive = false,
   nextListFocusId,
 }: Readonly<DownloadsHeroProps>) {
-  const [shouldShowLogoFallback, setShouldShowLogoFallback] = useState(false);
-
-  useEffect(() => {
-    setShouldShowLogoFallback(false);
-  }, [snapshot?.id, snapshot?.logoImageUrl]);
-
   const pauseResumeNavigationOverrides = useMemo<FocusOverrides>(
     () => ({
       left: getItemFocusTarget(BIG_PICTURE_SIDEBAR_ITEM_IDS.downloads),
@@ -251,18 +246,16 @@ export function DownloadsHero({
               aria-disabled={!isInteractive}
             >
               <div className="downloads-hero__logo">
-                {snapshot.logoImageUrl && !shouldShowLogoFallback ? (
-                  <img
-                    src={snapshot.logoImageUrl}
-                    alt={snapshot.title}
-                    className="downloads-hero__logo-image"
-                    onError={() => setShouldShowLogoFallback(true)}
-                  />
-                ) : (
-                  <span className="downloads-hero__logo-fallback">
-                    {snapshot.title}
-                  </span>
-                )}
+                <LogoArt
+                  sources={[snapshot.logoImageUrl]}
+                  alt={snapshot.title}
+                  className="downloads-hero__logo-image"
+                  fallback={
+                    <span className="downloads-hero__logo-fallback">
+                      {snapshot.title}
+                    </span>
+                  }
+                />
               </div>
             </button>
 

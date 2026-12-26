@@ -39,10 +39,9 @@
   }
 
   &__hero-logo {
-    width: 337px;
-    max-width: 50%;
-    height: auto;
-    object-fit: contain;
+    --logo-max-width: min(50%, 520px);
+    --logo-max-height: 220px;
+    --logo-size: 280px;
   }
 
   &__content {

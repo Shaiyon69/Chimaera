@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import type { LibraryGame, ShopDetailsWithAssets } from "@types";
 import { motion } from "framer-motion";
 import { useMemo } from "react";
@@ -36,8 +37,8 @@ export function GameAchievementsHero({
 
       <div className="game-achievements-page__hero-overlay">
         {preferredAssets.logoSrc ? (
-          <img
-            src={preferredAssets.logoSrc}
+          <LogoArt
+            sources={[preferredAssets.logoSrc]}
             alt={preferredAssets.title}
             className="game-achievements-page__hero-logo"
           />

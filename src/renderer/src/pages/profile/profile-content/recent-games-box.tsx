@@ -1,3 +1,4 @@
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import { Link } from "@renderer/components";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
@@ -118,7 +119,7 @@ export function RecentGamesBox() {
         <span className="recent-games__featured-shade" aria-hidden="true" />
         <span className="recent-games__featured-content">
           <span className="recent-games__eyebrow">{lastPlayed(featured)}</span>
-          <GameArt
+          <LogoArt
             className="recent-games__featured-logo"
             sources={[featured.customLogoImageUrl, featured.logoImageUrl]}
             alt={featured.title}
