@@ -26,12 +26,14 @@
     &--wide {
       min-height: 0;
       aspect-ratio: 1920 / 620;
+      container-type: inline-size;
 
-      // The banner is short in a small window: a full-size logo pushes Play out of it.
-      @media (max-width: 1200px) {
-        .home__continue-title img {
-          max-height: 52px;
-        }
+      // Grows with the banner, and leaves room for Play in a small one.
+      .home__continue-title {
+        --logo-max-width: 46cqi;
+        --logo-max-height: 15cqi;
+        --logo-size: 19cqi;
+        font-size: clamp(28px, 3.4cqi, 72px);
       }
     }
   }
@@ -93,12 +95,9 @@
     cursor: pointer;
     @include globals.art-title;
 
-    img {
-      display: block;
-      max-width: 300px;
-      max-height: 96px;
-      object-fit: contain;
-    }
+    --logo-max-width: 300px;
+    --logo-max-height: 130px;
+    --logo-size: 170px;
   }
 
   &__continue-actions {
@@ -109,6 +108,119 @@
     .home__chip {
       @include globals.art-title;
       cursor: default;
+    }
+  }
+
+  &__trophies {
+    position: absolute;
+    right: 24px;
+    bottom: 24px;
+    width: 280px;
+    padding: 14px;
+    border-radius: 16px;
+    background: rgb(18 18 18 / 0.72);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--muted);
+
+    strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    &--platinum {
+      flex-direction: row;
+      align-items: center;
+      gap: 14px;
+
+      strong {
+        font-size: 18px;
+        color: var(--gold);
+      }
+    }
+  }
+
+  &__trophies-award {
+    flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: #121212;
+    display: grid;
+    place-items: center;
+  }
+
+  &__trophies-count {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    strong {
+      font-size: 16px;
+    }
+
+    span {
+      margin-left: auto;
+    }
+  }
+
+  &__trophies-bar {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 6px;
+    border: 0;
+    border-radius: 3px;
+    overflow: hidden;
+    background: rgb(255 255 255 / 0.16);
+
+    &::-webkit-progress-bar {
+      background: transparent;
+    }
+
+    &::-webkit-progress-value {
+      border-radius: 3px;
+      background: var(--art-accent, var(--gold));
+    }
+  }
+
+  &__trophies-latest {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    img {
+      flex-shrink: 0;
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      object-fit: cover;
+    }
+  }
+
+  &__trophies-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  // Beside the cover, which takes up to 40% of the card.
+  &__continue--cover &__trophies {
+    right: calc(40% + 40px);
+
+    // No room between the title and the cover: under the buttons.
+    @media (max-width: 1200px) {
+      position: static;
     }
   }
 
@@ -368,6 +480,8 @@
     color: var(--text);
     display: flex;
     flex-direction: column;
+    // The app's button style says flex-start, which lets a long title run past the margins.
+    align-items: stretch;
     gap: 6px;
     text-align: left;
     cursor: pointer;
@@ -523,6 +637,20 @@ html.is-mobile .home {
     scroll-snap-align: start;
   }
 
+  .home__continue .home__trophies {
+    position: static;
+    width: 100%;
+  }
+
+  // The cover ends above the buttons, which need the card's full width.
+  .home__continue--cover {
+    min-height: 340px;
+  }
+
+  .home__continue-cover {
+    height: 120px;
+  }
+
   // Too narrow to write on the wide art: it sits whole above the text.
   .home__continue--wide {
     flex-direction: column;
@@ -536,6 +664,38 @@ html.is-mobile .home {
 
     .home__continue-body {
       background: none;
+    }
+
+    // The achievements fill the space beside the label and the logo. A long logo needs that space.
+    .home__continue-body:has(.home__trophies):not(:has(.logo-art--long)) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    }
+
+    .home__continue-title {
+      --logo-max-width: 100%;
+      --logo-max-height: 96px;
+      --logo-size: 130px;
+      width: 100%;
+      font-size: 28px;
+    }
+
+    .home__trophies {
+      grid-area: 1 / 2 / span 2;
+      align-self: center;
+    }
+
+    .home__trophies--platinum {
+      gap: 10px;
+    }
+
+    .home__trophies-award {
+      width: 44px;
+      height: 44px;
+    }
+
+    .home__continue-actions {
+      grid-column: 1 / -1;
     }
   }
 

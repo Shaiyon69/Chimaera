@@ -10,7 +10,10 @@ import { isMobile } from "@renderer/helpers";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { useRemotePcs } from "../friends/messapp/device-remote";
-import { remoteKey } from "../friends/messapp/device-remote-core";
+import {
+  remoteKey,
+  type LatestUnlock,
+} from "../friends/messapp/device-remote-core";
 import { fetchServerRows } from "../friends/messapp/library-sync";
 import type { LibraryRow } from "../friends/messapp/library-sync-core";
 import { PcRemoteContext, type PcRemote } from "./use-pc-action";
@@ -57,6 +60,17 @@ export function PcRemoteProvider({
     return keys ? new Set<string>(JSON.parse(keys)) : null;
   }, [shared, storageKey]);
 
+  const online = pcs.find((pc) => pc.latest)?.latest;
+  const sharedLatest = online ? JSON.stringify(online) : null;
+  const latestKey = `pc-latest-${phoneUserId}`;
+  useEffect(() => {
+    if (sharedLatest) localStorage.setItem(latestKey, sharedLatest);
+  }, [sharedLatest, latestKey]);
+  const latest = useMemo<LatestUnlock | null>(
+    () => JSON.parse(sharedLatest ?? localStorage.getItem(latestKey) ?? "null"),
+    [sharedLatest, latestKey]
+  );
+
   const run = useCallback<PcRemote["run"]>(
     async ({ shop, objectId, title }, target) => {
       setPendingKey(remoteKey(shop, objectId));
@@ -76,9 +90,9 @@ export function PcRemoteProvider({
   const value = useMemo(
     () =>
       isMobile
-        ? { pcs, installed, rows, pendingKey, run, explainOffline }
+        ? { pcs, installed, rows, latest, pendingKey, run, explainOffline }
         : null,
-    [pcs, installed, rows, pendingKey, run, explainOffline]
+    [pcs, installed, rows, latest, pendingKey, run, explainOffline]
   );
 
   return (

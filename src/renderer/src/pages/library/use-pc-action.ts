@@ -5,6 +5,7 @@ import {
   actionFor,
   lastKnownPc,
   remoteKey,
+  type LatestUnlock,
   type PcState,
   type RemoteAction,
 } from "../friends/messapp/device-remote-core";
@@ -23,6 +24,8 @@ export interface PcRemote {
   installed: Set<string> | null;
   /** The PC's whole library, empty until it loads. */
   rows: LibraryRow[];
+  /** From the last time a PC was connected. */
+  latest: LatestUnlock | null;
   pendingKey: string | null;
   run: (
     game: PcGame,

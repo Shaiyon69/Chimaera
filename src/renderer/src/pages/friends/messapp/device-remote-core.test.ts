@@ -3,6 +3,7 @@ import { it } from "node:test";
 import {
   actionFor,
   lastKnownPc,
+  latestUnlock,
   parseCommand,
   parseError,
   parsePcs,
@@ -37,7 +38,37 @@ it("keeps one state per PC and drops malformed ones", () => {
       { pcId: "a", installed: ["steam:10", 5], running: "steam:10" },
       { installed: [] },
     ]),
-    [{ pcId: "a", installed: ["steam:10"], running: "steam:10" }]
+    [
+      {
+        pcId: "a",
+        installed: ["steam:10"],
+        running: "steam:10",
+        latest: null,
+      },
+    ]
+  );
+});
+
+it("passes the newest achievement on, without a picture only the PC has", () => {
+  const list = [
+    { displayName: "New", icon: "https://x/new.jpg", unlocked: true },
+    { displayName: "Old", icon: "", unlocked: true },
+  ];
+  const latest = latestUnlock("steam:10", list);
+  const read = (value: unknown) =>
+    parsePcs([{ pcId: "a", installed: [], running: null, latest: value }])[0]
+      .latest;
+  assert.deepEqual(read(latest), {
+    key: "steam:10",
+    name: "New",
+    icon: "https://x/new.jpg",
+  });
+  assert.equal(read({ ...latest, icon: "local:/home/a.png" })?.icon, null);
+  assert.equal(read({ key: "steam:10" }), null);
+  assert.equal(latestUnlock("steam:10", []), null);
+  assert.equal(
+    latestUnlock("steam:10", [{ ...list[0], unlocked: false }]),
+    null
   );
 });
 

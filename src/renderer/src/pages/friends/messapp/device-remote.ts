@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { maxBy } from "lodash-es";
 
 import { canPlayGame } from "@renderer/components/game-context-menu/use-game-actions";
 import { useAppSelector } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 
+import { useAchievements } from "../../home/use-achievements";
 import { messapp } from "./client";
 import {
+  latestUnlock,
   parseCommand,
   parseError,
   parsePcs,
@@ -64,6 +67,18 @@ export function useRemoteHost(userId: string | null) {
   const [channel, setChannel] = useState<RealtimeChannel | null>(null);
   const hostId = allowed ? userId : null;
 
+  // The game on the phone's home page.
+  const lastPlayed = useMemo(
+    () =>
+      maxBy(
+        games.filter((game) => game.lastTimePlayed && !game.isConcealed),
+        (game) => new Date(game.lastTimePlayed!).getTime()
+      ),
+    [games]
+  );
+  const shared = hostId ? lastPlayed : undefined;
+  const achievements = useAchievements(shared?.shop, shared?.objectId);
+
   // A string, so the state is sent again only when it really changed.
   const state = useMemo(
     () =>
@@ -74,8 +89,11 @@ export function useRemoteHost(userId: string | null) {
           .map((game) => remoteKey(game.shop, game.objectId)),
         running:
           gameRunning && remoteKey(gameRunning.shop, gameRunning.objectId),
+        latest:
+          shared &&
+          latestUnlock(remoteKey(shared.shop, shared.objectId), achievements),
       } satisfies PcState),
-    [games, gameRunning]
+    [games, gameRunning, shared, achievements]
   );
 
   useEffect(() => {

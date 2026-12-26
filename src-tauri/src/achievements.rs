@@ -191,6 +191,10 @@ pub fn unlocked_count(unlocked: &[Value], catalogue: &[Value]) -> usize {
 pub(crate) fn store_counts(store: &Store, key: &str, unlocked: &[Value], catalogue: &[Value]) -> Result<(), String> {
     let count = unlocked_count(unlocked, catalogue);
     update(store, key, |game| {
+        // The phone copies its counts from the PC and has no unlocks to count.
+        if game.get("mirrored") == Some(&json!(true)) {
+            return;
+        }
         if !catalogue.is_empty() {
             game.insert("achievementCount".into(), json!(catalogue.len()));
         }
@@ -589,6 +593,15 @@ mod tests {
         recount_all(&store).unwrap();
         let game = store.get("games", "steam:1").unwrap();
         assert_eq!((game["unlockedAchievementCount"].as_i64(), game["achievementCount"].as_i64()), (Some(2), Some(3)));
+    }
+
+    #[test]
+    fn recount_keeps_counts_copied_from_the_pc() {
+        let store = Store::memory().unwrap();
+        let game = json!({ "mirrored": true, "achievementCount": 3, "unlockedAchievementCount": 2 });
+        store.put("games", "steam:3", &game).unwrap();
+        store_counts(&store, "steam:3", &[], &[json!({ "name": "A" })]).unwrap();
+        assert_eq!(store.get("games", "steam:3").unwrap(), game);
     }
 
     #[test]

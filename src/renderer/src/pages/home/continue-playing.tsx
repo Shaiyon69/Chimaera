@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import cn from "classnames";
-import { MonitorOff, Play } from "lucide-react";
+import { Download, MonitorOff, Play } from "lucide-react";
 import type { LibraryGame } from "@types";
 import { ConfirmationModal, useGameActions } from "@renderer/components";
 import { useGameCard } from "@renderer/hooks";
@@ -9,8 +9,10 @@ import { buildGameDetailsPath } from "@renderer/helpers";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
+import { LogoArt } from "@renderer/components/game-art/logo-art";
 import { getDisplayedPlayTimeInMilliseconds } from "@shared";
 import { usePcAction, usePcRemote } from "../library/use-pc-action";
+import { ContinueAchievements } from "./continue-achievements";
 
 /** The phone's button: the game starts, or Steam installs it, on the PC. */
 function PcPlayButton({ game }: Readonly<{ game: LibraryGame }>) {
@@ -75,6 +77,7 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
     <section
       className={cn("home__continue", {
         "home__continue--wide": heroes.some(Boolean),
+        "home__continue--cover": coverOnly,
       })}
       aria-label={t("continue_playing")}
       data-art-tint
@@ -100,7 +103,7 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
           className="home__continue-title"
           onClick={() => navigate(buildGameDetailsPath(game))}
         >
-          <GameArt
+          <LogoArt
             sources={[game.customLogoImageUrl, game.logoImageUrl]}
             alt={game.title}
             fallback={game.title}
@@ -117,7 +120,11 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
               onClick={handlePlayGame}
               disabled={isGameRunning}
             >
-              <Play size={18} aria-hidden="true" />
+              {canPlay || isGameRunning ? (
+                <Play size={18} aria-hidden="true" />
+              ) : (
+                <Download size={18} aria-hidden="true" />
+              )}
               {isGameRunning
                 ? t("playing_now")
                 : canPlay
@@ -132,6 +139,8 @@ export function ContinuePlaying({ game }: Readonly<{ game: LibraryGame }>) {
             </span>
           )}
         </div>
+
+        <ContinueAchievements game={game} />
       </div>
 
       <ConfirmationModal

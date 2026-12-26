@@ -2,12 +2,22 @@
 
 export type RemoteAction = "launch" | "install";
 
+/** The newest achievement of the game played last. */
+export interface LatestUnlock {
+  /** The game's `remoteKey`. */
+  key: string;
+  name: string;
+  icon: string | null;
+}
+
 /** What a PC shares through presence while it accepts commands. */
 export interface PcState {
   pcId: string;
   /** Keys of the games this PC can start. */
   installed: string[];
   running: string | null;
+  /** Missing from a PC on an older version. */
+  latest?: LatestUnlock | null;
 }
 
 export interface RemoteCommand {
@@ -51,6 +61,26 @@ export const parseError = (value: unknown): RemoteError | null =>
     ? null
     : (REMOTE_ERRORS.find((code) => code === value) ?? "failed");
 
+/** The newest unlock in a list that has it first; null while nothing is unlocked. */
+export const latestUnlock = (
+  key: string,
+  achievements: { displayName: string; icon: string; unlocked: boolean }[]
+): LatestUnlock | null => {
+  const newest = achievements[0];
+  return newest?.unlocked
+    ? { key, name: newest.displayName, icon: newest.icon || null }
+    : null;
+};
+
+const parseLatest = (value: unknown): LatestUnlock | null => {
+  const latest = value as Partial<LatestUnlock> | null | undefined;
+  if (!isText(latest?.key) || !isText(latest.name)) return null;
+  // A picture stored on the PC cannot load here.
+  const icon = latest.icon;
+  const isOnline = typeof icon === "string" && icon.startsWith("https://");
+  return { key: latest.key, name: latest.name, icon: isOnline ? icon : null };
+};
+
 /** The PCs in a presence state; a reconnecting PC can show twice, so the last entry per PC wins. */
 export const parsePcs = (entries: unknown[]): PcState[] => {
   const pcs = new Map<string, PcState>();
@@ -60,6 +90,7 @@ export const parsePcs = (entries: unknown[]): PcState[] => {
       pcId: entry.pcId,
       installed: entry.installed.filter(isText),
       running: isText(entry.running) ? entry.running : null,
+      latest: parseLatest(entry.latest),
     });
   }
   return [...pcs.values()];
