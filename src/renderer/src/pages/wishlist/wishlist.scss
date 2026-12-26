@@ -136,12 +136,8 @@ html.is-mobile .wishlist {
     right: 4px;
   }
 
-  // The sale's end date gets its own line in these narrow cards, so it needs no divider.
+  // The sale's end date gets its own line in these narrow cards.
   .price-tag__ends {
     flex-basis: 100%;
-
-    [aria-hidden] {
-      display: none;
-    }
   }
 }

@@ -8,7 +8,7 @@ export interface PriceTagProps {
   entry: GamePriceEntry | undefined;
   /** Owned games skip the "not for sale" note; OwnedTag marks them by the title. */
   owned?: boolean;
-  /** Adds "| Until <date>" after a sale price. */
+  /** Adds "Until <date>" after a sale price. */
   showSaleEnd?: boolean;
   className?: string;
   /** Big Picture keeps its strings in its own namespace, keyed `price_<key>`. */
@@ -72,7 +72,6 @@ export function PriceTag({
       {noPrice && <span className="price-tag__none">{noPrice}</span>}
       {showSaleEnd && onSale && price?.saleEndsAt && (
         <span className="price-tag__ends">
-          <span aria-hidden="true">| </span>
           {t("sale_ends", {
             date: new Date(price.saleEndsAt).toLocaleDateString(i18n.language, {
               month: "short",
