@@ -48,7 +48,7 @@ const placeOf = async (
       .select("profile_id")
       .eq("dm_room_id", roomId)
       .overrideTypes<{ profile_id: string }[], { merge: false }>(),
-    fetchGroups(),
+    fetchGroups(userId),
     fetchProfiles([from]),
   ]);
   if (error) throw error;

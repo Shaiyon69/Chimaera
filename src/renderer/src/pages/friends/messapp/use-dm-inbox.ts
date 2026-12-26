@@ -78,7 +78,7 @@ export function useDmInbox() {
       const [members, friends, groups] = await Promise.all([
         fetchDmMembers(),
         fetchFriends(userId),
-        fetchGroups(),
+        fetchGroups(userId),
       ]);
       const roomOfPeer = dmPeerRooms(members, userId);
 

@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { removeMyFiles } from "./attachments";
 import { createKeyring, type DmKeyring } from "./dm-crypto";
+import { clearLists } from "./list-cache";
 
 const friendsCacheKey = (userId: string) => `messapp:friends:${userId}`;
 
@@ -36,7 +37,7 @@ export const currentUserId = async () =>
 
 export type FriendsStatus = "loading" | "ready" | "error";
 
-/** Drops Chimaera's old key entry and cached friends, then ends the session. The shared
+/** Drops Chimaera's old key entry and cached lists, then ends the session. The shared
  * key vault stays, as on a Messapp sign-out: Messapp desktop and Purrch on this PC use it. */
 export const logoutMessapp = async (userId: string | null) => {
   try {
@@ -46,8 +47,15 @@ export const logoutMessapp = async (userId: string | null) => {
     logger.error("Failed to clear saved key", err);
   }
 
-  if (userId) localStorage.removeItem(friendsCacheKey(userId));
-  await signOut();
+  try {
+    await signOut();
+  } finally {
+    // Last, because a refresh that ends during the sign-out writes the lists again.
+    if (userId) {
+      localStorage.removeItem(friendsCacheKey(userId));
+      clearLists(userId);
+    }
+  }
 };
 
 /** Deletes the account for good, online and on this device. Safe to retry when it throws. */

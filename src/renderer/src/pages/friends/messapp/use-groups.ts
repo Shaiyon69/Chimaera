@@ -3,9 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { logger } from "@renderer/logger";
 
 import { fetchGroups, onChatEvent, type ChatGroup } from "./api";
+import { readList, writeList } from "./list-cache";
 import { onReturn } from "./on-return";
 
-/** The signed-in user's group chats; null until loaded, or when the server has none to offer. */
+/**
+ * The signed-in user's group chats, the last known ones first; null until loaded, or when the
+ * server has none to offer.
+ */
 export function useGroups(userId: string | null) {
   const [groups, setGroups] = useState<ChatGroup[] | null>(null);
 
@@ -13,10 +17,13 @@ export function useGroups(userId: string | null) {
 
   // A failed refresh keeps the last list; the friends list already reports the network.
   const refreshGroups = useCallback(async () => {
+    if (!userId) return;
     try {
-      const next = await fetchGroups();
+      const next = await fetchGroups(userId);
       // The answer may be for a user who signed out meanwhile.
-      if (userRef.current === userId) setGroups(next);
+      if (userRef.current !== userId) return;
+      setGroups(next);
+      writeList("groups", userId, next);
     } catch (err) {
       logger.error("Failed to load groups", err);
     }
@@ -24,7 +31,7 @@ export function useGroups(userId: string | null) {
 
   useEffect(() => {
     userRef.current = userId;
-    setGroups(null);
+    setGroups(userId ? readList<ChatGroup[]>("groups", userId) : null);
     if (!userId) return;
 
     void refreshGroups();

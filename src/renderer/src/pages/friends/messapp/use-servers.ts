@@ -4,6 +4,7 @@ import { logger } from "@renderer/logger";
 
 import { onServerEvent } from "./api";
 import { getCall, leaveCall } from "./call-session";
+import { readList, writeList } from "./list-cache";
 import { onReturn } from "./on-return";
 import { fetchServerList, writeChannelRead } from "./servers";
 import { isAfter, withActivity } from "./servers-core";
@@ -15,7 +16,20 @@ const saveRead = (userId: string, channelId: string, at: string) =>
 
 export type ServerList = Awaited<ReturnType<typeof fetchServerList>>;
 
-/** The signed-in user's servers with their channels; `list` is null until loaded. */
+// A Map is not JSON, so the read marks are kept as pairs.
+type SavedServerList = Omit<ServerList, "reads"> & {
+  reads: [string, string][];
+};
+
+const readServers = (userId: string): ServerList | null => {
+  const saved = readList<SavedServerList>("servers", userId);
+  return saved && { ...saved, reads: new Map(saved.reads) };
+};
+
+const writeServers = (userId: string, list: ServerList) =>
+  writeList("servers", userId, { ...list, reads: [...list.reads] });
+
+/** The signed-in user's servers with their channels, the last known ones first; `list` is null until loaded. */
 export function useServers(userId: string | null) {
   const [list, setList] = useState<ServerList | null>(null);
   const [failed, setFailed] = useState(false);
@@ -46,6 +60,7 @@ export function useServers(userId: string | null) {
         void saveRead(userId, id, at);
       }
       setList(next);
+      writeServers(userId, next);
       setFailed(false);
       // shortcut: heard only while the Friends page is open; watch app-wide if people get removed
       // mid-call elsewhere.
@@ -67,7 +82,7 @@ export function useServers(userId: string | null) {
   useEffect(() => {
     userRef.current = userId;
     readsRef.current = new Map();
-    setList(null);
+    setList(userId ? readServers(userId) : null);
     setFailed(false);
     if (!userId) return;
 
@@ -111,6 +126,11 @@ export function useServers(userId: string | null) {
             reads: new Map(current.reads).set(channelId, at),
           }
       );
+      const saved = readServers(userId);
+      if (saved) {
+        saved.reads.set(channelId, at);
+        writeServers(userId, saved);
+      }
       void saveRead(userId, channelId, at);
     },
     [userId]

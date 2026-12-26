@@ -524,8 +524,9 @@ export const fetchProfiles = async (ids: string[]) => {
   return (await Promise.all(requests)).flat();
 };
 
+/** `userId` only keeps accounts apart: a request still out for the last one is not shared. */
 export const fetchGroups = shareInFlight(
-  async (): Promise<ChatGroup[] | null> => {
+  async (_userId: string): Promise<ChatGroup[] | null> => {
     const rooms = await fetchGroupRooms();
     if (!rooms?.length) return rooms && [];
 
@@ -553,7 +554,8 @@ export const fetchGroups = shareInFlight(
           : [];
       }),
     }));
-  }
+  },
+  (userId) => userId
 );
 
 /** One-to-one rooms the signed-in user belongs to, with every member; RLS hides other
