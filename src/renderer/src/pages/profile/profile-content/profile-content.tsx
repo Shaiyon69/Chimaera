@@ -39,6 +39,7 @@ import { AnimatePresence } from "framer-motion";
 import { TelescopeIcon } from "@primer/octicons-react";
 import { useSearchParams } from "react-router-dom";
 import { ConfirmationModal } from "@renderer/components";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import "./profile-content.scss";
 
 type SortOption = "playtime" | "achievementCount" | "playedRecently";
@@ -62,6 +63,7 @@ export function ProfileContent() {
     loadMoreLibraryGames,
     hasMoreLibraryGames,
     isLoadingLibraryGames,
+    isAwaitingGames,
     souvenirs,
     hasMoreSouvenirs,
     isLoadingSouvenirs,
@@ -298,7 +300,9 @@ export function ProfileContent() {
                   pinnedGames={pinnedGames}
                   libraryGames={libraryGames}
                   hasMoreLibraryGames={hasMoreLibraryGames}
-                  isAwaitingInitialLibrary={isCorrectingPrefetchedSort}
+                  isAwaitingInitialLibrary={
+                    isAwaitingGames || isCorrectingPrefetchedSort
+                  }
                   userStats={userStats}
                   onLoadMore={handleLoadMore}
                   isMe={isMe}
@@ -315,16 +319,20 @@ export function ProfileContent() {
                   pinnedGames={pinnedGames}
                   libraryGames={libraryGames}
                   hasMoreLibraryGames={hasMoreLibraryGames}
-                  isAwaitingInitialLibrary={isCorrectingPrefetchedSort}
+                  isAwaitingInitialLibrary={
+                    isAwaitingGames || isCorrectingPrefetchedSort
+                  }
                   onLoadMore={handleLoadMore}
                 />
               )}
 
               {activeTab === "activity" && (
                 <div key="activity" className="profile-content__tab-panel">
-                  {userProfile.recentGames.length > 0 ? (
+                  {isAwaitingGames && <SkeletonRows count={4} />}
+                  {!isAwaitingGames && userProfile.recentGames.length > 0 && (
                     <RecentGamesBox />
-                  ) : (
+                  )}
+                  {!isAwaitingGames && !userProfile.recentGames.length && (
                     <div className="profile-content__no-games">
                       <div className="profile-content__telescope-icon">
                         <TelescopeIcon size={24} />

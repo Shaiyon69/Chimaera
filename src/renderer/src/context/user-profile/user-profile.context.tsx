@@ -9,15 +9,24 @@ import {
   type ProfileLibraryFilter,
 } from "@renderer/helpers";
 import { useAppSelector, useToast } from "@renderer/hooks";
-import { fetchFriends } from "@renderer/pages/friends/messapp/api";
+import {
+  fetchFriends,
+  type FriendRow,
+} from "@renderer/pages/friends/messapp/api";
 import {
   friendLibraryPage,
   friendStats,
   toFriendProfile,
 } from "@renderer/pages/friends/messapp/friend-profile-core";
-import { fetchServerRows } from "@renderer/pages/friends/messapp/library-sync";
+import {
+  fetchFriendRows,
+  knownFriendRows,
+} from "@renderer/pages/friends/messapp/library-sync";
 import type { LibraryRow } from "@renderer/pages/friends/messapp/library-sync-core";
-import { currentUserId } from "@renderer/pages/friends/messapp/use-messapp";
+import {
+  currentUserId,
+  readFriendsCache,
+} from "@renderer/pages/friends/messapp/use-messapp";
 import type {
   Badge,
   ProfileSouvenir,
@@ -64,6 +73,8 @@ export interface UserProfileContext {
   pinnedGames: UserGame[];
   hasMoreLibraryGames: boolean;
   isLoadingLibraryGames: boolean;
+  /** The profile is on screen, but its games are still on the way. */
+  isAwaitingGames: boolean;
   souvenirs: ProfileSouvenir[];
   souvenirsTotal: number;
   hasReachedSouvenirLimit: boolean;
@@ -105,6 +116,7 @@ export const userProfileContext = createContext<UserProfileContext>({
   pinnedGames: [],
   hasMoreLibraryGames: false,
   isLoadingLibraryGames: false,
+  isAwaitingGames: false,
   souvenirs: [],
   souvenirsTotal: 0,
   hasReachedSouvenirLimit: false,
@@ -124,6 +136,7 @@ export const { Consumer: UserProfileContextConsumer } = userProfileContext;
 /** The only id hydraApi answers; every other profile is a Messapp friend. */
 const LOCAL_USER_ID = "local";
 const LIBRARY_PAGE_SIZE = 12;
+const NOT_A_FRIEND = "Not a friend";
 
 const DEFAULT_PROFILE_LIBRARY_FILTER = getProfileLibraryFilter("all");
 
@@ -152,6 +165,7 @@ export function UserProfileContextProvider({
   const [libraryPage, setLibraryPage] = useState(0);
   const [hasMoreLibraryGames, setHasMoreLibraryGames] = useState(true);
   const [isLoadingLibraryGames, setIsLoadingLibraryGames] = useState(false);
+  const [isAwaitingGames, setIsAwaitingGames] = useState(false);
   const [souvenirs, setSouvenirs] = useState<ProfileSouvenir[]>([]);
   const [souvenirsTotal, setSouvenirsTotal] = useState(0);
   const [hasReachedSouvenirLimit, setHasReachedSouvenirLimit] = useState(false);
@@ -177,7 +191,7 @@ export function UserProfileContextProvider({
 
   // One read serves the profile, its stats and every library page.
   const getFriendRows = useCallback(() => {
-    friendRowsRef.current ??= fetchServerRows(userId).catch((error) => {
+    friendRowsRef.current ??= fetchFriendRows(userId).catch((error) => {
       friendRowsRef.current = null;
       throw error;
     });
@@ -477,23 +491,67 @@ export function UserProfileContextProvider({
     [fetchSouvenirsPage]
   );
 
-  const fetchFriendProfile = useCallback(async () => {
-    const myId = await currentUserId();
-    const friends = myId ? await fetchFriends(myId) : [];
-    const friend = friends.find(
-      (row) => row.profile.id === userId && row.friendship.status === "accepted"
-    );
-    if (!friend) throw new Error("Not a friend");
-    return toFriendProfile(friend, await getFriendRows());
-  }, [userId, getFriendRows]);
+  const showProfile = useCallback((profile: UserProfile) => {
+    setUserProfile(profile);
 
-  const getUserProfile = useCallback(async () => {
-    friendRowsRef.current = null;
+    if (profile.profileImageUrl) {
+      getHeroBackgroundFromImageUrl(profile.profileImageUrl).then((color) =>
+        setHeroBackground(color)
+      );
+    }
+  }, []);
+
+  const loadGames = useCallback(() => {
     const storedFilter = getProfileLibraryFilter(readStoredProfilePlatform());
 
     getUserStats(storedFilter);
 
     getUserLibraryGames(readStoredProfileSort(), true, storedFilter);
+  }, [getUserStats, getUserLibraryGames]);
+
+  /** Shows what this device already knows, then what the server says now. */
+  const loadFriendProfile = useCallback(
+    async (known: LibraryRow[] | undefined) => {
+      const myId = await currentUserId();
+      const find = (friends: FriendRow[]) =>
+        friends.find(
+          (row) =>
+            row.profile.id === userId && row.friendship.status === "accepted"
+        );
+
+      const saved = myId ? find(readFriendsCache(myId)) : undefined;
+      setIsAwaitingGames(!known);
+      if (saved) showProfile(toFriendProfile(saved, known ?? []));
+
+      try {
+        const [friends, rows] = await Promise.all([
+          myId ? fetchFriends(myId) : [],
+          known ? fetchFriendRows(userId) : getFriendRows(),
+        ]);
+        const friend = find(friends);
+        if (!friend) throw new Error(NOT_A_FRIEND);
+        showProfile(toFriendProfile(friend, rows));
+        setIsAwaitingGames(false);
+
+        if (known && JSON.stringify(known) !== JSON.stringify(rows)) {
+          friendRowsRef.current = Promise.resolve(rows);
+          loadGames();
+        }
+      } catch (error) {
+        const isGone = error instanceof Error && error.message === NOT_A_FRIEND;
+        // Without known games the page would claim that there are none.
+        if (!saved || !known || isGone) throw error;
+        // The saved profile stays on screen when only the network failed.
+        logger.error("Failed to refresh a friend's profile", error);
+      }
+    },
+    [userId, getFriendRows, showProfile, loadGames]
+  );
+
+  const getUserProfile = useCallback(async () => {
+    const known = isFriend ? knownFriendRows(userId) : undefined;
+    friendRowsRef.current = known ? Promise.resolve(known) : null;
+    loadGames();
     void getUserSouvenirs(readStoredSouvenirSort());
 
     const profileParams = new URLSearchParams();
@@ -501,35 +559,26 @@ export function UserProfileContextProvider({
     profileParams.append("shop", "launchbox");
 
     const request = isFriend
-      ? fetchFriendProfile()
-      : window.electron.hydraApi.get<UserProfile>(
-          `/users/${userId}?${profileParams.toString()}`,
-          { needsAuth: false }
-        );
+      ? loadFriendProfile(known)
+      : window.electron.hydraApi
+          .get<UserProfile>(`/users/${userId}?${profileParams.toString()}`, {
+            needsAuth: false,
+          })
+          .then(showProfile);
 
-    return request
-      .then(async (userProfile) => {
-        setUserProfile(userProfile);
-
-        if (userProfile.profileImageUrl) {
-          getHeroBackgroundFromImageUrl(userProfile.profileImageUrl).then(
-            (color) => setHeroBackground(color)
-          );
-        }
-      })
-      .catch((error) => {
-        logger.error("Failed to load profile", error);
-        if (!isMountedRef.current) return;
-        showErrorToast(t("user_not_found"));
-        navigate(-1);
-      });
+    return request.catch((error) => {
+      logger.error("Failed to load profile", error);
+      if (!isMountedRef.current) return;
+      showErrorToast(t("user_not_found"));
+      navigate(-1);
+    });
   }, [
     navigate,
-    getUserStats,
-    getUserLibraryGames,
+    loadGames,
     getUserSouvenirs,
     showErrorToast,
-    fetchFriendProfile,
+    showProfile,
+    loadFriendProfile,
     isFriend,
     userId,
     t,
@@ -577,6 +626,7 @@ export function UserProfileContextProvider({
         pinnedGames,
         hasMoreLibraryGames,
         isLoadingLibraryGames,
+        isAwaitingGames,
         souvenirs,
         souvenirsTotal,
         hasReachedSouvenirLimit,
