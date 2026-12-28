@@ -53,3 +53,29 @@ export const profileToRestore = (
 
   return patch;
 };
+
+/**
+ * Whose name and pictures this device holds. Installs from before this was kept only have the
+ * versions they saw, by account; null when those do not tell.
+ */
+export const profileOwner = (
+  owner: string | null,
+  seenBy: string[],
+  userId: string
+) => {
+  if (owner) return owner;
+  return seenBy.length === 1 && seenBy[0] !== userId ? seenBy[0] : null;
+};
+
+/** The whole profile of an account that takes over this device. */
+export const profileToSwitchTo = (
+  kept: LocalProfile | null,
+  saved: ChimaeraProfile | null,
+  username: string
+): LocalProfile =>
+  kept ?? {
+    displayName: saved?.display_name?.trim() || username,
+    bio: saved?.bio ?? "",
+    profileImageUrl: saved?.avatar_url ?? null,
+    backgroundImageUrl: saved?.banner_url ?? null,
+  };

@@ -1,3 +1,4 @@
+import { finishProfileSwitch } from "@renderer/pages/friends/messapp/sync-profile";
 import { useCallback, useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "./redux";
 import {
@@ -48,6 +49,12 @@ export function useUserDetails() {
 
   const patchUser = useCallback(
     async (values: UpdateProfileRequest) => {
+      if (await finishProfileSwitch()) {
+        const me = await fetchUserDetails();
+        if (me) await updateUserDetails(me);
+        // The form was filled with the other account's profile.
+        throw new Error("The profile changed to this account's; edit it again");
+      }
       const response = await globalThis.window.electron.updateProfile(values);
       return updateUserDetails({
         ...response,
@@ -60,6 +67,7 @@ export function useUserDetails() {
       });
     },
     [
+      fetchUserDetails,
       updateUserDetails,
       userDetails?.username,
       userDetails?.subscription,

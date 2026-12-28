@@ -2,12 +2,18 @@ import { messapp } from "./client";
 import {
   fetchMyChimaeraProfile,
   fetchMyProfileVersion,
+  fetchMyUsername,
   saveMyChimaeraProfile,
   uploadProfileImage,
   type ProfileImageKind,
 } from "./profile";
 import { PROFILE_LIMITS } from "./profile-merge";
-import { profileToRestore } from "./profile-restore-core";
+import {
+  profileOwner,
+  profileToRestore,
+  profileToSwitchTo,
+  type LocalProfile,
+} from "./profile-restore-core";
 
 type SyncedImages = Partial<Record<ProfileImageKind, string>>;
 
@@ -30,27 +36,63 @@ export const toFile = async (localUrl: string) => {
   });
 };
 
-const versionKey = (userId: string) => `messapp:profile-version:${userId}`;
+const VERSION_PREFIX = "messapp:profile-version:";
+const versionKey = (userId: string) => `${VERSION_PREFIX}${userId}`;
 
-/**
- * Brings the saved profile (name, bio, avatar, banner) to this device after sign-in or an
- * edit made on another one. Returns whether the local profile changed.
- */
-export const restoreProfileFromFriends = async (userId: string) => {
+const OWNER_KEY = "messapp:profile-owner";
+/** What this device showed for an account when another one took over. */
+const keptKey = (userId: string) => `messapp:profile-kept:${userId}`;
+
+const readKept = (userId: string): LocalProfile | null => {
+  try {
+    return JSON.parse(localStorage.getItem(keptKey(userId)) ?? "null");
+  } catch {
+    return null;
+  }
+};
+
+const readOwner = (userId: string) =>
+  profileOwner(
+    localStorage.getItem(OWNER_KEY),
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(VERSION_PREFIX))
+      .map((key) => key.slice(VERSION_PREFIX.length)),
+    userId
+  );
+
+const restore = async (userId: string) => {
   const [me, saved, version] = await Promise.all([
     window.electron.getMe(),
     fetchMyChimaeraProfile(userId),
     fetchMyProfileVersion(userId),
   ]);
-  if (!me || !saved || !version) return false;
+  if (!me) return false;
+
+  let local: LocalProfile = {
+    displayName: me.displayName,
+    bio: me.bio ?? "",
+    profileImageUrl: me.profileImageUrl,
+    backgroundImageUrl: me.backgroundImageUrl,
+  };
+
+  // The device holds one profile, so another account must not show or save the last one's.
+  const owner = readOwner(userId);
+  const switched = !!owner && owner !== userId;
+  if (switched) {
+    const next = profileToSwitchTo(
+      readKept(userId),
+      saved,
+      await fetchMyUsername(userId)
+    );
+    localStorage.setItem(keptKey(owner), JSON.stringify(local));
+    await window.electron.hydraApi.patch("/profile", { data: next });
+    local = next;
+  }
+  localStorage.setItem(OWNER_KEY, userId);
+  if (!saved || !version) return switched;
 
   const patch = profileToRestore(
-    {
-      displayName: me.displayName,
-      bio: me.bio ?? "",
-      profileImageUrl: me.profileImageUrl,
-      backgroundImageUrl: me.backgroundImageUrl,
-    },
+    local,
     saved,
     version,
     localStorage.getItem(versionKey(userId))
@@ -60,7 +102,31 @@ export const restoreProfileFromFriends = async (userId: string) => {
   if (changed)
     await window.electron.hydraApi.patch("/profile", { data: patch });
   localStorage.setItem(versionKey(userId), version);
-  return changed;
+  return changed || switched;
+};
+
+let lastRestore: Promise<unknown> = Promise.resolve();
+
+/**
+ * Brings the account's profile (name, bio, avatar, banner) to this device after sign-in, a
+ * switch of account or an edit made on another device. Returns whether the local one changed.
+ * One at a time: a second run halfway a switch would mix the two accounts.
+ */
+export const restoreProfileFromFriends = (userId: string) => {
+  const run = lastRestore.then(() => restore(userId));
+  lastRestore = run.catch(() => {});
+  return run;
+};
+
+/**
+ * Before an edit: while this device still shows another account's profile, the edit would mix the
+ * two. Returns whether it had to switch; fails when it cannot (offline).
+ */
+export const finishProfileSwitch = async () => {
+  const userId = (await messapp.auth.getSession()).data.session?.user.id;
+  if (!userId) return false;
+  const owner = readOwner(userId);
+  return !!owner && owner !== userId && restoreProfileFromFriends(userId);
 };
 
 /**
@@ -76,7 +142,11 @@ export const syncLocalProfileToFriends = async (status?: {
   if (!userId) return;
 
   // A device that never read the saved profile would overwrite it with its own blanks.
-  if (!localStorage.getItem(versionKey(userId))) {
+  // Nor may one that still holds another account's profile save that as this one's.
+  if (
+    !localStorage.getItem(versionKey(userId)) ||
+    localStorage.getItem(OWNER_KEY) !== userId
+  ) {
     await restoreProfileFromFriends(userId);
   }
 

@@ -37,6 +37,16 @@ export const fetchChimaeraProfiles = async (ids: string[]) => {
 export const fetchMyChimaeraProfile = async (myId: string) =>
   (await fetchChimaeraProfiles([myId])).get(myId) ?? null;
 
+export const fetchMyUsername = async (myId: string) => {
+  const { data, error } = await messapp
+    .from("profiles")
+    .select("username")
+    .eq("id", myId)
+    .single();
+  if (error) throw new Error(error.message);
+  return data.username as string;
+};
+
 /** When the saved profile last changed; null when there is none. */
 export const fetchMyProfileVersion = async (myId: string) => {
   const { data, error } = await messapp

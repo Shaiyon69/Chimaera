@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { profileToRestore } from "./profile-restore-core.js";
+import {
+  profileOwner,
+  profileToRestore,
+  profileToSwitchTo,
+} from "./profile-restore-core.js";
 
 const saved = {
   display_name: "Sky",
@@ -59,4 +63,23 @@ test("text the server cut short does not cut the local text", () => {
     OLD
   );
   assert.equal("bio" in patch, false);
+});
+
+test("knows whose profile the device holds", () => {
+  assert.equal(profileOwner("a", ["b"], "b"), "a");
+  assert.equal(profileOwner(null, ["a"], "b"), "a");
+  assert.equal(profileOwner(null, ["b"], "b"), null);
+  assert.equal(profileOwner(null, ["a", "b"], "b"), null);
+  assert.equal(profileOwner(null, [], "b"), null);
+});
+
+test("another account brings its own profile, not the last one's", () => {
+  assert.deepEqual(profileToSwitchTo(null, null, "tester"), {
+    displayName: "tester",
+    bio: "",
+    profileImageUrl: null,
+    backgroundImageUrl: null,
+  });
+  assert.equal(profileToSwitchTo(null, saved, "tester").displayName, "Sky");
+  assert.equal(profileToSwitchTo(mine, saved, "tester"), mine);
 });

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { useAppSelector, useLibrary } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 
+import { onReturn } from "./on-return";
 import { messapp } from "./client";
 import {
   diff,
@@ -173,8 +174,7 @@ export function useLibraryMirror(userId: string | null) {
     };
 
     void run();
-    document.addEventListener("visibilitychange", run);
-    return () => document.removeEventListener("visibilitychange", run);
+    return onReturn(() => void run());
   }, [userId, updateLibrary]);
 }
 
