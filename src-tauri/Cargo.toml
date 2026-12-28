@@ -156,6 +156,7 @@ debug = false
 [target.'cfg(target_os = "android")'.dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tauri-plugin-chat-push = { path = "plugins/chat-push" }
+tauri-plugin-screen-share = { path = "plugins/screen-share" }
 # Writes to the content:// address the save dialog returns.
 tauri-plugin-fs = "2.7"
 # The push service calls Rust to open a message (chat/peek.rs).
@@ -165,5 +166,11 @@ jni = "0.21"
 # v2_38: the switch for WebRTC (calls).
 webkit2gtk = { version = "2.0", features = ["v2_38"] }
 gtk = "0.18"
+# Screen share (linux_share.rs). 0.21 is the release for gtk 0.18.
+gstreamer = "0.21"
 # Opens gtk-layer-shell at run time, so hosts without it still start the app.
 libloading = "0.8"
+# Signs what goes to the call relay (call_path.rs).
+hmac = "0.12"
+md-5 = "0.10"
+sha1 = "0.10"

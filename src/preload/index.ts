@@ -1499,6 +1499,23 @@ contextBridge.exposeInMainWorld("electron", {
     };
   },
   publishCall: (view: unknown) => ipcRenderer.invoke("publishCall", view),
+  openCallPath: (relay: unknown) => ipcRenderer.invoke("openCallPath", relay),
+  joinCallPath: (id: number, ends: unknown) =>
+    ipcRenderer.invoke("joinCallPath", id, ends),
+  closeCallPath: (id: number) => ipcRenderer.invoke("closeCallPath", id),
+  startScreenShare: () => ipcRenderer.invoke("startScreenShare"),
+  stopScreenShare: () => ipcRenderer.invoke("stopScreenShare"),
+  onScreenShareEnded: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on("on-screen-share-ended", listener);
+    return () => ipcRenderer.removeListener("on-screen-share-ended", listener);
+  },
+  onScreenSound: (cb: (samples: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, samples: string) =>
+      cb(samples);
+    ipcRenderer.on("on-screen-sound", listener);
+    return () => ipcRenderer.removeListener("on-screen-sound", listener);
+  },
   getHud: () => ipcRenderer.invoke("getHud"),
   hudReady: (label: string) => ipcRenderer.invoke("hudReady", label),
   pinScreen: (pin: unknown) => ipcRenderer.invoke("pinScreen", pin),

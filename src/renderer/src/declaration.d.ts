@@ -117,6 +117,11 @@ import type {
   ScreenWindow,
 } from "./pages/friends/messapp/call-view-core";
 import type { LinkSignal } from "./pages/friends/messapp/call-link";
+import type {
+  CallPathEnds,
+  CallRelay,
+  OpenedCallPath,
+} from "./pages/friends/messapp/call-core";
 
 // The chat channels' shapes, global like the rest of window.electron.
 declare global {
@@ -142,6 +147,7 @@ declare global {
         /** Milliseconds since the Unix epoch. */
         expires_at?: number;
         preview?: ChatLinkPreview;
+        call?: ChatCallRecord;
       }
     | {
         type: "edit";
@@ -198,6 +204,16 @@ declare global {
     expiresAt?: number;
     preview?: ChatLinkPreview;
     pinned?: boolean;
+    call?: ChatCallRecord;
+  }
+
+  /** A call that is over; its message's text says the same for older apps. */
+  interface ChatCallRecord {
+    video: boolean;
+    /** How long they talked; absent when nobody answered. */
+    seconds?: number;
+    /** When it began to ring, milliseconds since the Unix epoch. */
+    at: number;
   }
 
   interface ChatSystemLine {
@@ -1631,6 +1647,20 @@ declare global {
     ) => () => void;
     /** Tells the overlay's windows about the call in this one. */
     publishCall: (view: CallView | null) => Promise<void>;
+    /** Linux: a way out for one call connection, see src-tauri/src/call_path.rs. */
+    openCallPath: (relay: CallRelay | null) => Promise<OpenedCallPath | null>;
+    /** For each peer, the port that stands for it straight and through the relay. */
+    joinCallPath: (
+      id: number,
+      ends: CallPathEnds
+    ) => Promise<[number | null, number | null][]>;
+    closeCallPath: (id: number) => Promise<void>;
+    /** Linux: shares the picked screen as a camera of this name, see src-tauri/src/linux_share.rs. */
+    startScreenShare: () => Promise<string | null>;
+    stopScreenShare: () => Promise<void>;
+    onScreenShareEnded: (cb: () => void) => () => void;
+    /** Base64 of 16-bit stereo samples at 48 kHz. */
+    onScreenSound: (cb: (samples: string) => void) => () => void;
     getHud: () => Promise<HudView>;
     /** Shows a window that lies over the game. */
     hudReady: (label: "hud" | "pinned-screen") => Promise<void>;

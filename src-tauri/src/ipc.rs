@@ -808,6 +808,45 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
             crate::hud::set_call(app, args.first().cloned().unwrap_or_default());
             Ok(Value::Null)
         }
+        // Null where the webview's own screen share is used.
+        "startScreenShare" => {
+            #[cfg(target_os = "linux")]
+            {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || crate::linux_share::start(&app)).await.map_err(|e| e.to_string())?.map(|camera| json!(camera))
+            }
+            #[cfg(not(target_os = "linux"))]
+            Ok(Value::Null)
+        }
+        "stopScreenShare" => {
+            #[cfg(target_os = "linux")]
+            tauri::async_runtime::spawn_blocking(crate::linux_share::stop).await.map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        // Null where the webview finds its own way out.
+        "openCallPath" => {
+            #[cfg(target_os = "linux")]
+            {
+                let relay = args.first().filter(|relay| !relay.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|_| "bad relay")?;
+                Ok(json!(crate::call_path::open(relay).await?))
+            }
+            #[cfg(not(target_os = "linux"))]
+            Ok(Value::Null)
+        }
+        "joinCallPath" => {
+            #[cfg(target_os = "linux")]
+            {
+                let ends = serde_json::from_value(args.get(1).cloned().unwrap_or_default()).map_err(|_| "bad ends")?;
+                Ok(json!(crate::call_path::join(args.first().and_then(Value::as_u64).unwrap_or_default() as u32, ends).await?))
+            }
+            #[cfg(not(target_os = "linux"))]
+            Ok(json!([]))
+        }
+        "closeCallPath" => {
+            #[cfg(target_os = "linux")]
+            crate::call_path::close(args.first().and_then(Value::as_u64).unwrap_or_default() as u32).await;
+            Ok(Value::Null)
+        }
         #[cfg(desktop)]
         "getHud" => Ok(crate::hud::view(app)),
         #[cfg(desktop)]

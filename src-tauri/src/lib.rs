@@ -11,6 +11,10 @@ mod hud;
 mod keep_awake;
 #[cfg(target_os = "linux")]
 mod layer_shell;
+#[cfg(target_os = "linux")]
+mod linux_share;
+#[cfg(target_os = "linux")]
+mod call_path;
 #[cfg(desktop)]
 mod overlay;
 #[cfg(desktop)]
@@ -187,7 +191,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| shortcuts::handle_second_instance(app, &args)));
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_chat_push::init()).plugin(tauri_plugin_fs::init());
+    let builder = builder.plugin(tauri_plugin_chat_push::init()).plugin(tauri_plugin_screen_share::init()).plugin(tauri_plugin_fs::init());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -355,6 +359,14 @@ pub fn run() {
                     | tauri::webview::PermissionKind::DisplayCapture => tauri::webview::PermissionResponse::Allow,
                     _ => tauri::webview::PermissionResponse::Default,
                 })
+                // A reload ends the call, so nothing would stop its screen share.
+                .on_page_load(|_, page| {
+                    #[cfg(target_os = "linux")]
+                    if page.event() == tauri::webview::PageLoadEvent::Started {
+                        std::thread::spawn(linux_share::stop);
+                    }
+                    let _ = page;
+                })
                 .build()?;
             #[cfg(target_os = "linux")]
             allow_calls(&main)?;
@@ -369,6 +381,8 @@ pub fn run() {
                         #[cfg(desktop)]
                         if matches!(event, tauri::WindowEvent::Destroyed) {
                             hud::set_call(&app, serde_json::Value::Null);
+                            #[cfg(target_os = "linux")]
+                            std::thread::spawn(linux_share::stop);
                         }
                         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                             #[cfg(desktop)]
