@@ -327,6 +327,11 @@ $logo-max-width: 200px;
     box-sizing: border-box;
   }
 
+  // No games column: it is not loaded yet, or there are none.
+  &--split:not(:has(.achievements-games)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   &--split .achievements-content__achievements-list__section {
     gap: 16px;
     padding-bottom: 24px;
@@ -697,5 +702,51 @@ $logo-max-width: 200px;
   &:focus-visible {
     outline: 2px solid #adc6ff;
     outline-offset: 2px;
+  }
+}
+
+// Phone: one column that scrolls with the page, the other games under the achievements.
+html.is-mobile {
+  .achievements-page--split {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    padding: 8px 12px 0;
+  }
+
+  .achievements-page--split .achievements-content__achievements-list,
+  .achievements-page--split .achievements-content__achievements-list__section {
+    height: auto;
+    overflow: visible;
+  }
+
+  .achievements-games {
+    order: 1;
+    margin-bottom: 0;
+  }
+
+  .achievements-hero {
+    gap: 14px;
+    padding: 16px;
+
+    &__title {
+      font-size: 22px;
+    }
+
+    &__percent {
+      font-size: 28px;
+    }
+  }
+
+  .achievements-filters__tools {
+    width: 100%;
+  }
+
+  .achievements-filters__search {
+    flex: 1;
+  }
+
+  .achievements-page--split .achievements__list {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import Skeleton from "react-loading-skeleton";
 import { DescriptionHeaderSkeleton } from "./description-header/description-header-skeleton";
 import { gameDetailsContext } from "@renderer/context";
+import { isMobile } from "@renderer/helpers";
 import { ControllerSupportSection } from "./sidebar/controller-support-section";
 import { HowLongToBeatSection } from "./sidebar/how-long-to-beat-section";
 import { ProtonDBSection } from "./sidebar/protondb-section";
@@ -35,7 +36,10 @@ export function GameDetailsSkeleton() {
               <div className="skeleton game-hero-card__art" />
               <div className="game-hero-card__art-spacer" />
               <div className="game-hero-card__head">
-                <Skeleton width={150} height={225} borderRadius={14} />
+                <div
+                  className="skeleton game-hero-card__cover"
+                  style={{ aspectRatio: "2 / 3" }}
+                />
                 <div className="game-hero-card__name">
                   <div className="game-hero-card__title">
                     <Skeleton width="55%" />
@@ -57,7 +61,11 @@ export function GameDetailsSkeleton() {
               </div>
               <div className="hero-panel">
                 <Skeleton height={16} width={180} />
-                <Skeleton height={48} width={148} borderRadius={24} />
+                <Skeleton
+                  height={48}
+                  width={isMobile ? "100%" : 148}
+                  borderRadius={24}
+                />
               </div>
             </div>
 

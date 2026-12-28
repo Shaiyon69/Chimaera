@@ -46,9 +46,7 @@ export function AchievementsSkeleton() {
                 <p>
                   <Skeleton width={180} />
                 </p>
-                <span className="achievements__item-status">
-                  <Skeleton width={72} />
-                </span>
+                <Skeleton width={72} />
               </div>
             </li>
           ))}
