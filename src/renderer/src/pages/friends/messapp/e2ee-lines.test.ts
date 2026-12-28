@@ -25,6 +25,15 @@ const message = (over: Partial<StoredMessage> = {}): StoredMessage => ({
   ...over,
 });
 
+test("a call becomes a grey line, not a bubble", () => {
+  const call = { video: false, seconds: 65 };
+  assert.deepEqual(toChatLine(message({ call }), "bob").system, {
+    kind: "call",
+    target: null,
+    ...call,
+  });
+});
+
 test("a new-format message maps to the panel's line", () => {
   const line = toChatLine(
     message({

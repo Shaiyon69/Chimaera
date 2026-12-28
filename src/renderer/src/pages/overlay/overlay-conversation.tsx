@@ -21,6 +21,7 @@ import { MessageText } from "../friends/message-text";
 import { openDm, type MessappProfile } from "../friends/messapp/api";
 import type { MessageAttachment } from "../friends/messapp/attachments";
 import { dmCallTopic } from "../friends/messapp/call-core";
+import { callText } from "../friends/messapp/call-log";
 import { isJumboEmoji } from "../friends/messapp/chat-feel-core";
 import { isExpired, readDisappear } from "../friends/messapp/disappearing-core";
 import { E2EE_FLAG, chatToken } from "../friends/messapp/e2ee-chat";
@@ -299,13 +300,15 @@ export function OverlayConversation({
     if (line.system) {
       return (
         <li key={line.id} className="overlay__system">
-          {tc(`system_${line.system.kind}`, {
-            name: nameOf(line.sender),
-            target:
-              line.system.target === userId
-                ? tc("you_object")
-                : nameOf(line.system.target ?? ""),
-          })}
+          {line.system.kind === "call"
+            ? callText(line.system, line.mine)
+            : tc(`system_${line.system.kind}`, {
+                name: nameOf(line.sender),
+                target:
+                  line.system.target === userId
+                    ? tc("you_object")
+                    : nameOf(line.system.target ?? ""),
+              })}
         </li>
       );
     }

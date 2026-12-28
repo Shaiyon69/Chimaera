@@ -1,7 +1,10 @@
 import { isMobile } from "@renderer/helpers";
 import { logger } from "@renderer/logger";
 
+import { cleanMic } from "./clean-mic";
 import { messapp } from "./client";
+import { canSharePhoneScreen, openPhoneScreen } from "./phone-screen";
+import { fromBase64Pcm, nextStart } from "./screen-sound-core";
 
 const NOISE_OFF_KEY = "messapp-noise-reduction-off";
 const STUN: RTCIceServer[] = [
@@ -20,9 +23,11 @@ const FALLBACK_S = 60;
 /** Linux's webview: it must be the one that offers (see call-core). */
 export const isGtk = () => window.electron.platform === "linux" && !isMobile;
 
-/** Only where the webview has a screen picker; Android's does not. */
+/** Android's webview has no screen picker, so the app captures the screen there. */
 export const canShareScreen = () =>
-  !isMobile && Boolean(navigator.mediaDevices?.getDisplayMedia);
+  isMobile
+    ? canSharePhoneScreen()
+    : Boolean(navigator.mediaDevices?.getDisplayMedia);
 
 let servers: { until: number; list: Promise<RTCIceServer[]> } | null = null;
 
@@ -38,11 +43,11 @@ const loadIceServers = async () => {
   };
 };
 
+/** For the webview. Any relay address crashes WebKitGTK 2.54, which has call-path.ts instead. */
+export const iceServers = async () => (isGtk() ? STUN : relayServers());
+
 /** Address and relay servers; relays need credentials that run out. */
-export const iceServers = async () => {
-  // shortcut: no relay on Linux, where any relay address crashes WebKitGTK 2.54 (librice).
-  // The other side's relay still works. Drop this once WebKitGTK is fixed.
-  if (isGtk()) return STUN;
+export const relayServers = async () => {
   if (servers && servers.until > Date.now()) return servers.list;
   const entry = {
     until: Date.now() + FALLBACK_S * 1000,
@@ -70,30 +75,165 @@ export const setReducesNoise = (on: boolean) => {
 const only = async (stream: Promise<MediaStream>) =>
   (await stream).getTracks()[0];
 
-export const openMic = () =>
+const openRawMic = (noiseSuppression: boolean) =>
   only(
     navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         autoGainControl: true,
-        noiseSuppression: reducesNoise(),
+        noiseSuppression,
       },
     })
   );
+
+export const openMic = async () => {
+  if (!reducesNoise()) return openRawMic(false);
+  try {
+    // Two noise filters in a row hurt the voice.
+    return await cleanMic(() => openRawMic(false));
+  } catch (err) {
+    // I said no; asking again changes nothing.
+    if (err instanceof DOMException && err.name === "NotAllowedError")
+      throw err;
+    logger.warn("The webview reduces noise instead", err);
+    return openRawMic(true);
+  }
+};
+
+/** Names of cameras that carry a shared screen on Linux start with this (linux_share.rs). */
+const SCREEN_CAMERA = "ChimaeraScreen";
+const SCREEN_CAMERA_TRIES = 10;
+
+/** Opens the shared screen of this name, or else a real camera, whichever the webview offers. */
+export const openVideo = async (
+  screen: string | null,
+  video: MediaTrackConstraints
+) => {
+  const { mediaDevices } = navigator;
+  const fits = (label: string) =>
+    screen ? label === screen : !label.startsWith(SCREEN_CAMERA);
+  const find = async () =>
+    (await mediaDevices.enumerateDevices()).find(
+      ({ kind, label }) => kind === "videoinput" && label && fits(label)
+    );
+  // A share need not turn the real camera on when the names are known already.
+  let other = screen ? await find() : undefined;
+  if (!other) {
+    try {
+      const track = await only(mediaDevices.getUserMedia({ video }));
+      if (fits(track.label)) return track;
+      track.stop();
+    } catch (err) {
+      // Another program may hold the real camera, which a share does not need.
+      if (!screen) throw err;
+      logger.warn("The camera did not open before the share", err);
+    }
+    // Names are hidden until a camera was opened once.
+    other = await find();
+  }
+  if (!other) throw new DOMException("No such camera", "NotFoundError");
+  return only(
+    mediaDevices.getUserMedia({
+      video: { ...video, deviceId: { exact: other.deviceId } },
+    })
+  );
+};
 
 export const openCamera = (facingMode: "user" | "environment") =>
-  only(
-    navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode,
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-        frameRate: { ideal: 24, max: 30 },
-      },
-    })
-  );
+  openVideo(null, {
+    facingMode,
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    // No maximum: WebKitGTK then refuses a camera that only does 30.
+    frameRate: { ideal: 24 },
+  });
 
-export const openScreen = async () => {
+const openScreenCamera = async (name: string) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await openVideo(name, {
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30 },
+      });
+    } catch (err) {
+      // The webview hears of the new camera a moment later.
+      if (tries === SCREEN_CAMERA_TRIES) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+};
+
+/** What the other apps play, as a track. */
+const openScreenSound = (
+  listen: (play: (samples: string) => void) => () => void
+) => {
+  const context = new AudioContext({ sampleRate: 48_000 });
+  const out = context.createMediaStreamDestination();
+  void context.resume();
+  let next = 0;
+  const unlisten = listen((samples) => {
+    const start = nextStart(next, context.currentTime);
+    if (start === null) return;
+    const [left, right] = fromBase64Pcm(samples);
+    if (!left.length) return;
+    const buffer = context.createBuffer(2, left.length, 48_000);
+    buffer.copyToChannel(left, 0);
+    buffer.copyToChannel(right, 1);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(out);
+    source.start(start);
+    next = start + buffer.duration;
+  });
+  const [track] = out.stream.getAudioTracks();
+  const stop = track.stop.bind(track);
+  track.stop = () => {
+    stop();
+    unlisten();
+    if (context.state !== "closed") void context.close();
+  };
+  return track;
+};
+
+/** Null where the webview has to do it itself. */
+const openLinuxScreen = async () => {
+  const name = await window.electron.startScreenShare();
+  if (!name) return null;
+  const audio = openScreenSound(window.electron.onScreenSound);
+  let video: MediaStreamTrack | undefined;
+  let ended = false;
+  const unlisten = window.electron.onScreenShareEnded(() => {
+    ended = true;
+    video?.dispatchEvent(new Event("ended"));
+  });
+  try {
+    video = await openScreenCamera(name);
+    if (ended) {
+      video.stop();
+      throw new Error("The share ended before it opened");
+    }
+    const stop = video.stop.bind(video);
+    video.stop = () => {
+      stop();
+      unlisten();
+      window.electron
+        .stopScreenShare()
+        .catch((err) => logger.error("Failed to stop the screen share", err));
+    };
+    return { video, audio };
+  } catch (err) {
+    audio.stop();
+    unlisten();
+    await window.electron.stopScreenShare();
+    throw err;
+  }
+};
+
+export const openScreen = async (notice: string) => {
+  if (isMobile) return openPhoneScreen(notice, openScreenSound);
+  const shared = isGtk() && (await openLinuxScreen());
+  if (shared) return shared;
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: { frameRate: { ideal: 30, max: 30 } },
     // Without this the call itself would echo back. WebKitGTK shares no sound.

@@ -10,6 +10,7 @@ import {
   type TrackKind,
 } from "./call-core";
 import { openLink, type OpenLink } from "./call-link";
+import { logCall } from "./call-log";
 import {
   isGtk,
   openCamera,
@@ -29,6 +30,8 @@ const RING_AGAIN_MS = 4000;
 /** A friend whose connection drops can come back within this. */
 const ALONE_MS = 8000;
 const JOIN_MS = 15_000;
+/** The server forgets a lost connection within this. */
+const STALE_MS = 60_000;
 
 export interface CallPlace {
   kind: "dm" | "group" | "channel";
@@ -85,6 +88,14 @@ interface Session {
   opening: Set<TrackKind>;
   /** I answer or join a call that is on, so nobody is to be rung. */
   answering: boolean;
+  /** It was started as a video call; my camera may still be opening while it rings. */
+  video: boolean;
+  /** When I began to ring them; not set in a call I only joined. */
+  rangAt?: number;
+  /** The ids of everyone who was in it with me. */
+  met: Set<string>;
+  /** When the friend hung up, though an entry of theirs was still here. */
+  saidByeAt?: number;
   /** Whether I was muted when I turned the sound off. */
   mutedBefore: boolean;
   ringing?: ReturnType<typeof setInterval>;
@@ -271,7 +282,7 @@ const ring = async (call: Session) => {
     id: me.id,
     roomId: place.id,
     from: me.profileId,
-    video: Boolean(me.tracks.camera),
+    video: call.video,
   };
   await Promise.all(
     place.ring.map(async (profileId) => {
@@ -305,7 +316,7 @@ const ringPhones = (call: Session) => {
   call.phones = tellPhones("ring_phones", {
     target_room_id: place.id,
     call_id: me.id,
-    is_video: Boolean(me.tracks.camera),
+    is_video: call.video,
   }).then(() => me.id);
 };
 
@@ -319,7 +330,8 @@ const quietPhones = (call: Session, missed: boolean) => {
 };
 
 const startRinging = (call: Session) => {
-  const giveUpAt = Date.now() + RING_MS;
+  call.rangAt = Date.now();
+  const giveUpAt = call.rangAt + RING_MS;
   update(call, { phase: "ringing" });
   void ring(call);
   ringPhones(call);
@@ -342,7 +354,9 @@ const onPeers = (call: Session, everyone: CallPeer[]) => {
     peers,
     speaking: call.state.speaking.filter((id) => here.has(id)),
   });
+  peers.forEach((peer) => call.met.add(peer.id));
   if (peers.length) {
+    if (phase === "ringing") call.topic.send({ type: "rang", from: me.id });
     stopRinging(call);
     // In a group the others may still come; their phones ring on.
     if (place.kind === "dm") quietPhones(call, false);
@@ -358,7 +372,12 @@ const onPeers = (call: Session, everyone: CallPeer[]) => {
     if (place.ring.length) startRinging(call);
     else update(call, { phase: "on" });
   } else if (place.kind === "dm" && before.length) {
-    call.ending = setTimeout(() => end(call, "call_ended"), ALONE_MS);
+    // Longer ago, that entry was another device of theirs, which may come back.
+    const hungUp = Date.now() - (call.saidByeAt ?? 0) < STALE_MS;
+    call.ending = setTimeout(
+      () => end(call, "call_ended"),
+      hungUp ? 0 : ALONE_MS
+    );
   }
   syncLinks(call);
 };
@@ -378,15 +397,17 @@ const onMessage = (call: Session, payload: unknown) => {
     ) {
       end(call, "call_declined");
     }
-  } else if (row?.type === "bye") {
-    // Sooner than their presence going away. They may still be here on another device.
-    if (
-      place.kind === "dm" &&
-      peers.length &&
-      peers.every((peer) => peer.id === row.from)
-    ) {
-      end(call, "call_ended");
+  } else if (row?.type === "rang") {
+    // We rang each other at once; only one of us writes the call into the chat.
+    if (place.kind === "dm" && place.ring[0] < me.profileId) {
+      call.rangAt = undefined;
     }
+  } else if (row?.type === "bye") {
+    // Their presence can go away before or after this.
+    if (place.kind !== "dm" || !call.met.has(String(row.from))) return;
+    // They may still be here on another device.
+    if (peers.every((peer) => peer.id === row.from)) end(call, "call_ended");
+    else call.saidByeAt = Date.now();
   } else takeSignal(call, me.id, payload);
 };
 
@@ -408,7 +429,7 @@ const comeBack = (call: Session) => {
 
 const end = (call: Session, notice?: CallNotice) => {
   if (session !== call) return;
-  const { place, phase, me, peers } = call.state;
+  const { place, phase, me, peers, startedAt } = call.state;
   session = null;
   stopRinging(call);
   clearTimeout(call.ending);
@@ -431,11 +452,21 @@ const end = (call: Session, notice?: CallNotice) => {
     void messapp
       .rpc("record_missed_call", {
         target_room_id: place.id,
-        is_video: Boolean(me.tracks.camera),
+        is_video: call.video,
       })
       .then(({ error }) => {
         if (error) logger.warn("Failed to record a missed call", error);
       });
+  }
+  if (place.kind === "dm" && call.rangAt) {
+    void logCall({
+      roomId: place.id,
+      userId: me.profileId,
+      friendId: place.ring[0],
+      video: call.video,
+      at: call.rangAt,
+      seconds: startedAt && Math.round((Date.now() - startedAt) / 1000),
+    });
   }
 };
 
@@ -460,7 +491,7 @@ export const joinCall = async (
     tracks: {},
     rev: 0,
   };
-  // Joined only once the microphone is there or refused: a ring must not outrun it.
+  // Who is there can be known before the topic is returned.
   const waiting: OpenTopic = {
     announce: () => {},
     send: () => {},
@@ -484,16 +515,13 @@ export const joinCall = async (
     facing: "user",
     opening: new Set(),
     answering,
+    video,
+    met: new Set(),
     mutedBefore: false,
   };
   session = call;
   emit();
-  // One after the other, or Android asks only for the first.
-  if (!(await turnOnMic(call)) && session === call) {
-    update(call, { me: { ...call.state.me, muted: true } });
-  }
-  if (video && session === call) await turnOnCamera(call);
-  if (session !== call) return;
+  // Before the microphone, which can take a second to open: it joins the call when it is there.
   call.topic = openTopic(place.topic, {
     onPeers: (peers) => onPeers(call, peers),
     onMessage: (payload) => {
@@ -503,13 +531,21 @@ export const joinCall = async (
       if (session === call) comeBack(call);
     },
   });
-  // Who is there can be known at once, and that may have ended the call already.
+  // That may have ended the call already.
   if (session !== call) return call.topic.close();
   call.topic.announce(call.state.me);
   setTimeout(() => {
     if (call.state.phase === "joining") end(call, "call_failed");
   }, JOIN_MS);
+  // One after the other, or Android asks only for the first.
+  if (!(await turnOnMic(call)) && session === call && !myMedia(call, "mic")) {
+    announce(call, { muted: true });
+  }
+  if (video && session === call) await turnOnCamera(call);
 };
+
+const hasMic = (call: Session) =>
+  Boolean(myMedia(call, "mic")) || call.opening.has("mic");
 
 const setMuted = (call: Session, muted: boolean) => {
   const mic = myMedia(call, "mic");
@@ -523,8 +559,8 @@ export const toggleMute = async () => {
   const muted = !call.state.me.muted;
   // Talking again while hearing nobody makes no sense.
   if (!muted) update(call, { deafened: false });
-  // It was refused or unplugged before.
-  if (!muted && !myMedia(call, "mic") && !(await turnOnMic(call))) return;
+  // It was refused or unplugged before. One that is still opening reads `muted` when it is there.
+  if (!muted && !hasMic(call) && !(await turnOnMic(call))) return;
   if (session === call) setMuted(call, muted);
 };
 
@@ -533,10 +569,7 @@ export const toggleDeafen = () => {
   const deafened = !session.state.deafened;
   if (deafened) session.mutedBefore = session.state.me.muted;
   update(session, { deafened });
-  setMuted(
-    session,
-    deafened || session.mutedBefore || !myMedia(session, "mic")
-  );
+  setMuted(session, deafened || session.mutedBefore || !hasMic(session));
 };
 
 export const toggleCamera = async () => {
@@ -554,7 +587,8 @@ export const flipCamera = async () => {
   await turnOnCamera(call);
 };
 
-export const toggleScreen = async () => {
+/** The notice is what a phone's notification says while it shares. */
+export const toggleScreen = async (notice: string) => {
   const call = session;
   if (!call) return;
   if (myMedia(call, "screen")) return drop(call, "screen");
@@ -563,7 +597,7 @@ export const toggleScreen = async () => {
     call,
     "screen",
     async () => {
-      const { video, audio } = await openScreen();
+      const { video, audio } = await openScreen(notice);
       sound = audio;
       return video;
     },

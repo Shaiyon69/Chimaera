@@ -7,6 +7,7 @@ import {
   withoutTcp,
 } from "./call-core";
 import { iceServers, isGtk } from "./call-media";
+import { type CallPath, openCallPath } from "./call-path";
 
 const GATHER_MS = 3000;
 /** WebKitGTK never says it is done, so this long without a new address counts. */
@@ -66,23 +67,50 @@ export const openLink = <
   { track, local, send, onTrack }: LinkOptions
 ) => {
   let pc: RTCPeerConnection | null = null;
+  let path: CallPath = null;
   let attempt = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
-  const renew = async () => {
+  const drop = () => {
     pc?.close();
     pc = null;
-    const servers = local ? [] : await iceServers();
-    if (closed) return null;
+    path?.close();
+    path = null;
+  };
+
+  const renew = async () => {
+    drop();
+    const mine = attempt;
+    const [servers, way] = local
+      ? [[], null]
+      : await Promise.all([iceServers(), openCallPath()]);
     // A later attempt can have started while the servers loaded.
-    (pc as RTCPeerConnection | null)?.close();
+    if (closed || attempt !== mine) {
+      way?.close();
+      return null;
+    }
+    drop();
     const next = new RTCPeerConnection({ iceServers: servers });
     pc = next;
+    path = way;
     next.addEventListener("track", (event) => {
       if (pc === next) onTrack(event.track);
     });
     return next;
+  };
+
+  const toFriend = async (sdp: string) =>
+    path ? path.outgoing(usable(sdp)) : usable(sdp);
+  const fromFriend = async (sdp: string) =>
+    path ? path.incoming(usable(sdp)) : usable(sdp);
+
+  const accept = async (signal: LinkSignal) => {
+    const current = pc;
+    const sdp = await fromFriend(signal.sdp);
+    if (pc !== current || current?.signalingState !== "have-local-offer")
+      return;
+    await current.setRemoteDescription({ type: "answer", sdp });
   };
 
   const offer = async () => {
@@ -108,17 +136,18 @@ export const openLink = <
     await next.setLocalDescription(await next.createOffer());
     await gathered(next);
     if (pc !== next || !next.localDescription) return;
-    const sdp = usable(next.localDescription.sdp);
+    const sdp = await toFriend(next.localDescription.sdp);
+    if (pc !== next) return;
     send({ type: "offer", key: link.key, attempt: mine, sdp });
   };
 
   const answer = async (signal: LinkSignal) => {
     attempt = signal.attempt;
     const next = await renew();
-    if (!next || attempt !== signal.attempt) return;
+    if (!next) return;
     await next.setRemoteDescription({
       type: "offer",
-      sdp: usable(signal.sdp),
+      sdp: await fromFriend(signal.sdp),
     });
     if (track) {
       const [transceiver] = next.getTransceivers();
@@ -128,7 +157,8 @@ export const openLink = <
     await next.setLocalDescription(await next.createAnswer());
     await gathered(next);
     if (pc !== next || !next.localDescription) return;
-    const sdp = usable(next.localDescription.sdp);
+    const sdp = await toFriend(next.localDescription.sdp);
+    if (pc !== next) return;
     send({ type: "answer", key: link.key, attempt: signal.attempt, sdp });
   };
 
@@ -153,16 +183,13 @@ export const openLink = <
         signal.attempt === attempt &&
         pc?.signalingState === "have-local-offer"
       ) {
-        run(
-          pc.setRemoteDescription({ type: "answer", sdp: usable(signal.sdp) })
-        );
+        run(accept(signal));
       }
     },
     close: () => {
       closed = true;
       clearTimeout(timer);
-      pc?.close();
-      pc = null;
+      drop();
     },
   };
 };

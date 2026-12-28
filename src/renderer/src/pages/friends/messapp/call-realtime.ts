@@ -196,6 +196,14 @@ const readMessage = async (name: string, topic: Topic, payload: unknown) => {
     claims.set(`${name} ${row.from}`, Promise.resolve(null));
   }
   topic.users.forEach((user) => user.onMessage?.(row));
+  // Their presence goes away a moment later; until then a new call would find them still here.
+  if (row.type === "bye" && topic.peers) {
+    topic.news.delete(String(row.from));
+    show(
+      topic,
+      topic.peers.filter((peer) => peer.id !== row.from)
+    );
+  }
 };
 
 const receive = (name: string, topic: Topic, payload: unknown) => {

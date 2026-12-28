@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { dayDiff, groupLines } from "./message-groups.js";
+import { dayDiff, foldCalls, groupLines } from "./message-groups.js";
 
 const at = (day: number, hour: number, minute = 0) =>
   new Date(2026, 9, day, hour, minute).toISOString();
@@ -96,5 +96,43 @@ describe("message groups", () => {
 
   it("handles no messages", () => {
     assert.deepEqual(groupLines([]), []);
+  });
+});
+
+describe("foldCalls", () => {
+  const call = (id: string, day = 23) => ({
+    ...line(id, true, at(day, 12)),
+    system: { kind: "call" },
+  });
+  const shape = (lines: ReturnType<typeof call>[], open: string[] = []) =>
+    foldCalls(groupLines(lines), open).map((item) => {
+      if (item.kind === "line") return item.line.id;
+      return item.kind === "calls" ? item.ids.join("+") : "day";
+    });
+
+  it("keeps the newest call and folds the ones before it", () => {
+    assert.deepEqual(shape([call("a"), call("b"), call("c")]), [
+      "day",
+      "a+b",
+      "c",
+    ]);
+  });
+
+  it("shows them all when one of them was opened", () => {
+    assert.deepEqual(shape([call("a"), call("b"), call("c")], ["b"]), [
+      "day",
+      "a+b",
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("leaves two calls alone, and stops at a message or a new day", () => {
+    const message = { ...call("m"), system: { kind: "joined" } };
+    assert.deepEqual(
+      shape([call("a"), call("b"), message, call("c"), call("d", 24)]),
+      ["day", "a", "b", "m", "c", "day", "d"]
+    );
   });
 });

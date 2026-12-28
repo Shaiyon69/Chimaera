@@ -61,3 +61,40 @@ export const groupLines = <L extends GroupableLine>(
     });
     return items;
   });
+
+/** Folds all but the newest of three or more calls in a row, unless one of them is in `open`. */
+export const foldCalls = <
+  L extends GroupableLine & { system?: { kind: string } | null },
+>(
+  items: ChatItem<L>[],
+  open: string[]
+) => {
+  const folded: (
+    | ChatItem<L>
+    | { kind: "calls"; ids: string[]; open: boolean }
+  )[] = [];
+  let run: ChatItem<L>[] = [];
+  const flush = () => {
+    const ids = run
+      .slice(0, -1)
+      .flatMap((item) => (item.kind === "line" ? item.line.id : []));
+    if (ids.length < 2) {
+      folded.push(...run);
+    } else {
+      const isOpen = ids.some((id) => open.includes(id));
+      folded.push({ kind: "calls", ids, open: isOpen });
+      folded.push(...(isOpen ? run : run.slice(-1)));
+    }
+    run = [];
+  };
+  for (const item of items) {
+    if (item.kind === "line" && item.line.system?.kind === "call") {
+      run.push(item);
+    } else {
+      flush();
+      folded.push(item);
+    }
+  }
+  flush();
+  return folded;
+};

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { SwitchCamera, X } from "lucide-react";
 
 import { logger } from "@renderer/logger";
+import { openVideo } from "./messapp/call-media";
 import { CLIP_TYPES, clock } from "./messapp/file-kinds-core";
 import "./camera-capture.scss";
 
@@ -68,13 +69,13 @@ export function CameraCapture({
 
     const start = async () => {
       setStatus("starting");
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
+      stream = new MediaStream([
+        await openVideo(null, {
           facingMode: facing,
           width: { ideal: 1920 },
           height: { ideal: 1080 },
-        },
-      });
+        }),
+      ]);
       if (gone) return release(stream);
       streamRef.current = stream;
       const video = videoRef.current;

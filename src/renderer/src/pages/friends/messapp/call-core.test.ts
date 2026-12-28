@@ -14,6 +14,10 @@ import {
   stillRings,
   toPresence,
   withoutTcp,
+  withAddresses,
+  udpAddresses,
+  udpRelay,
+  icePassword,
   type CallPeer,
 } from "./call-core.js";
 
@@ -180,5 +184,55 @@ describe("withoutTcp", () => {
     ];
     const sdp = [...keep.slice(0, 2), ...tcp, ...keep.slice(2)].join("\r\n");
     assert.equal(withoutTcp(sdp), keep.join("\r\n"));
+  });
+});
+
+describe("Linux's call path", () => {
+  const sdp = [
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "a=ice-pwd:abc+/1",
+    "a=candidate:1 1 UDP 2128 10.0.0.2 50000 typ host",
+    "a=candidate:2 1 tcp 2126 10.0.0.2 9 typ host tcptype active",
+    "a=candidate:3 1 udp 2125 fe80::1 50001 typ host",
+    "a=candidate:4 1 udp 41 1.2.3.4 50001 typ relay raddr 0.0.0.0 rport 0",
+    "a=end-of-candidates",
+    "",
+  ].join("\r\n");
+
+  it("reads the addresses and the password", () => {
+    assert.deepEqual(udpAddresses(sdp), ["10.0.0.2:50000", "1.2.3.4:50001"]);
+    assert.equal(icePassword(sdp), "abc+/1");
+  });
+
+  it("adds addresses before the end mark", () => {
+    const more = withAddresses(sdp, [
+      { address: "5.6.7.8:1000", type: "srflx" },
+      { address: "10.0.0.9:1001", type: "host", last: true },
+    ]);
+    assert.deepEqual(more.split("\r\n").slice(-4), [
+      "a=candidate:900 1 udp 1677729535 5.6.7.8 1000 typ srflx raddr 0.0.0.0 rport 0",
+      "a=candidate:901 1 udp 16776959 10.0.0.9 1001 typ host",
+      "a=end-of-candidates",
+      "",
+    ]);
+    assert.equal(udpAddresses(more).length, 4);
+  });
+
+  it("picks the relay reached over UDP", () => {
+    const login = { username: "me", credential: "secret" };
+    const urls = [
+      "turns:relay.test:443?transport=tcp",
+      "turn:relay.test:80?transport=tcp",
+      "turn:relay.test:3479?transport=udp",
+    ];
+    assert.deepEqual(
+      udpRelay([{ urls: "stun:a.test:1" }, { urls, ...login }]),
+      {
+        host: "relay.test",
+        port: 3479,
+        ...login,
+      }
+    );
+    assert.equal(udpRelay([{ urls: "stun:a.test:1" }]), null);
   });
 });

@@ -23,8 +23,8 @@ import { onPushedRing } from "./pushed-ring";
 
 /** The caller writes a missed call down when they stop; this gives them the time. */
 const MISSED_AFTER_MS = 3000;
-/** A ring can be here before the server says its caller is in the call. */
-const EARLY_MS = 3000;
+/** A ring can be here before the server says its caller is in the call. Longer than between rings. */
+const EARLY_MS = 5000;
 
 export interface IncomingCall {
   ring: CallRing;
@@ -158,7 +158,11 @@ export const useIncomingCall = (userId: string | null) => {
         return;
       }
       seen.add(ring.id);
-      const found = await placeOf(ring, userId, tRef.current("group"));
+      // Joined meanwhile, so who is there is known sooner. It stays open for a moment once closed.
+      const ahead = openTopic(dmCallTopic(ring.roomId), { onPeers: () => {} });
+      const found = await placeOf(ring, userId, tRef.current("group")).finally(
+        ahead.close
+      );
       if (gone || !found) return;
       if (openRef.current) {
         // An earlier ring has the line; this one may try again.

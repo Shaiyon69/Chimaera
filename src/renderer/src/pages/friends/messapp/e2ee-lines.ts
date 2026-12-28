@@ -8,6 +8,13 @@ export interface SystemLine {
   target: string | null;
 }
 
+/** Mirrors the global `ChatCallRecord`. */
+export interface CallRecord {
+  video: boolean;
+  /** How long they talked; absent when nobody answered. */
+  seconds?: number;
+}
+
 /** Mirrors the global `ChatLinkPreview`. */
 export interface LinkPreview {
   url: string;
@@ -31,8 +38,8 @@ export interface ChatLine {
   reactions: MessageReaction[];
   /** Images on an old-format DM that could not be copied (gone, or no key opens them). */
   oldPhotos?: number;
-  /** A group's membership line, shown in grey instead of a bubble. */
-  system?: SystemLine;
+  /** A group's membership line or a call, shown in grey instead of a bubble. */
+  system?: SystemLine | ({ kind: "call"; target: null } & CallRecord);
   /** When it disappears, milliseconds since the Unix epoch. */
   expiresAt?: number;
   preview?: LinkPreview;
@@ -63,6 +70,7 @@ export interface StoredMessage {
   expiresAt?: number;
   preview?: LinkPreview;
   pinned?: boolean;
+  call?: CallRecord;
 }
 
 /** Attachment ids of the new format are `<message id>:<file index>`; Rust opens the file by both. */
@@ -90,7 +98,9 @@ export const toChatLine = (
   })),
   replyToId: message.replyTo ?? null,
   oldPhotos: message.oldPhotos,
-  system: message.system,
+  system: message.call
+    ? { kind: "call", target: null, ...message.call }
+    : message.system,
   expiresAt: message.expiresAt,
   preview: message.preview,
   pinned: message.pinned,

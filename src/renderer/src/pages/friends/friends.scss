@@ -844,6 +844,13 @@
     display: contents;
   }
 
+  // The app's pill, but in line above the message box: it stays as long as the connection is gone.
+  &__dock > .toast {
+    position: static;
+    flex-shrink: 0;
+    margin-block: 0;
+  }
+
   &__body {
     display: flex;
     flex: 1;
@@ -1638,6 +1645,72 @@
     margin: globals.$spacing-unit 0;
     color: globals.$body-color;
     font-size: globals.$small-font-size;
+
+    &--missed > svg {
+      color: var(--danger);
+    }
+  }
+
+  &__earlier-calls {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: globals.$spacing-unit;
+    min-height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    color: globals.$body-color;
+    font: inherit;
+    font-size: globals.$small-font-size;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    &[aria-expanded="true"] > svg:last-child {
+      rotate: 180deg;
+    }
+
+    // Easy to hit with a finger.
+    html.is-mobile & {
+      min-height: 44px;
+      border-radius: 22px;
+    }
+  }
+
+  &__call-back {
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--fill);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--fill-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    // Easy to hit with a finger.
+    html.is-mobile & {
+      height: 44px;
+      border-radius: 22px;
+    }
   }
 
   &__send-state {
@@ -2714,7 +2787,7 @@ html.is-mobile .friends {
   }
 
   // Status lines over the messages get the bar's fill so they stay readable.
-  .friends__dock > :not(.friends__composer) {
+  .friends__dock > :not(.friends__composer, .toast) {
     padding: 6px 14px;
     border-radius: 16px;
     background: var(--bar, #1e1e1e);
@@ -2780,6 +2853,12 @@ html.is-mobile .friends {
   .friends__messages {
     padding-top: calc(var(--chat-top, 64px) + 16px + var(--safe-top));
     padding-bottom: calc(var(--chat-bottom, 64px) + 16px + var(--safe-bottom));
+  }
+
+  // Shown before the messages: a failed start with its "Try again", or linking this device.
+  .friends__thread > .chat-security {
+    padding: calc(var(--chat-top, 64px) + 16px + var(--safe-top)) 12px
+      var(--safe-bottom);
   }
 
   // The members list is not a scroller under the header, so it clears it itself.

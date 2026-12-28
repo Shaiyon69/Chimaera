@@ -94,9 +94,22 @@ function Picture({
 
 const NO_PICTURE_MS = 4000;
 
+/** Whether nothing but black is in the picture; what has no picture yet counts too. */
+const isBlack = (video?: HTMLVideoElement | null) => {
+  if (!video?.videoWidth) return true;
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 18;
+  const context = canvas.getContext("2d");
+  if (!context) return false;
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  return data.every((value, i) => i % 4 === 3 || value < 4);
+};
+
 /**
- * Says when my shared screen has no picture. WebKitGTK takes only linear buffers, and niri on
- * AMD offers none: the share looks on but stays black.
+ * Says when my shared screen has no picture: niri's "Dynamic Cast Target" has none until a window
+ * is set, and the webview's own share on Linux can look on but stay black (see linux_share.rs).
  */
 function ScreenCheck({
   tile,
@@ -105,7 +118,7 @@ function ScreenCheck({
   const [blank, setBlank] = useState(false);
   useEffect(() => {
     const timer = setInterval(
-      () => setBlank(!tile.current?.querySelector("video")?.videoWidth),
+      () => setBlank(isBlack(tile.current?.querySelector("video"))),
       NO_PICTURE_MS
     );
     return () => clearInterval(timer);
@@ -212,7 +225,7 @@ function Controls({ call }: Readonly<{ call: CallState }>) {
         <Control
           label={t(tracks.screen ? "call_screen_off" : "call_screen_on")}
           tone={tracks.screen ? "live" : undefined}
-          onClick={toggleScreen}
+          onClick={() => toggleScreen(t("call_sharing_screen"))}
         >
           {tracks.screen ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
         </Control>
@@ -232,7 +245,10 @@ function Controls({ call }: Readonly<{ call: CallState }>) {
 interface TileProps {
   name: string;
   profile: MessappProfile;
+  /** Their screen, or else their camera. */
   media?: CallMedia;
+  /** Their camera, while the screen has the tile. */
+  inset?: CallMedia;
   mine: boolean;
   muted: boolean;
   speaking: boolean;
@@ -250,6 +266,7 @@ function Tile({
   name,
   profile,
   media,
+  inset,
   mine,
   muted,
   speaking,
@@ -263,13 +280,17 @@ function Tile({
   const ref = useRef<HTMLLIElement>(null);
   const isScreen = media?.kind === "screen";
   const title = isScreen ? t("call_screen_of", { name }) : name;
+  const isMirrored = ({ kind, track }: CallMedia) =>
+    mine &&
+    kind === "camera" &&
+    track.getSettings().facingMode !== "environment";
   const focusLabel = focused
     ? t("call_unfocus")
     : t("call_focus", { name: title });
   return (
     <li
       ref={ref}
-      className={`call__tile ${isScreen ? "call__tile--screen" : ""} ${speaking && !isScreen ? "call__tile--speaking" : ""} ${focused ? "call__tile--focused" : ""}`}
+      className={`call__tile ${isScreen ? "call__tile--screen" : ""} ${speaking ? "call__tile--speaking" : ""} ${focused ? "call__tile--focused" : ""}`}
       style={
         {
           "--tint": tintFor(shownName(profile))[0],
@@ -278,16 +299,14 @@ function Tile({
       }
     >
       {media ? (
-        <Picture
-          track={media.track}
-          mirrored={
-            mine &&
-            !isScreen &&
-            media.track.getSettings().facingMode !== "environment"
-          }
-        />
+        <Picture track={media.track} mirrored={isMirrored(media)} />
       ) : (
         <PersonAvatar profile={profile} large />
+      )}
+      {inset && (
+        <div className="call__inset">
+          <Picture track={inset.track} mirrored={isMirrored(inset)} />
+        </div>
       )}
       {onFocus && (
         <button
@@ -300,7 +319,7 @@ function Tile({
       )}
       {isScreen && mine && <ScreenCheck tile={ref} />}
       <span className="call__name">
-        {muted && !isScreen && (
+        {muted && (
           <MicOff size={14} role="img" aria-label={t("call_is_muted")} />
         )}
         <span>{title}</span>
@@ -406,17 +425,23 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
   );
 
   const everyone = [me, ...peers];
-  const tiles = (["screen", "camera"] as const).flatMap((kind) =>
-    everyone.flatMap((peer) => {
-      const item = media.find((m) => m.peerId === peer.id && m.kind === kind);
-      return kind === "screen" && !item
-        ? []
-        : [{ key: `${peer.id}/${kind}`, peer, kind, item }];
-    })
-  );
+  const tiles = everyone.map((peer) => {
+    const of = (kind: CallMedia["kind"]) =>
+      media.find((m) => m.peerId === peer.id && m.kind === kind);
+    const screen = of("screen");
+    const camera = of("camera");
+    return {
+      key: peer.id,
+      peer,
+      screen,
+      item: screen ?? camera,
+      inset: screen && camera,
+    };
+  });
   // A friend's shared screen takes the stage by itself; my own only when I press it.
-  const screen = tiles.find((t) => t.kind === "screen" && t.peer !== me)?.key;
-  const wanted = chosen?.screen === screen && chosen ? chosen.key : screen;
+  const shared = tiles.find((t) => t.screen && t.peer !== me);
+  const screen = shared?.screen?.key;
+  const wanted = chosen?.screen === screen && chosen ? chosen.key : shared?.key;
   const focused =
     tiles.length > 1 ? tiles.find(({ key }) => key === wanted)?.key : undefined;
   const small = tiles.filter(({ key }) => key !== focused);
@@ -457,7 +482,7 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
 
   const size = fitTiles(tiles.length, stage.width, stage.height);
   const isTall = stage.height > stage.width;
-  const hasScreen = tiles.some((t) => t.key === focused && t.kind === "screen");
+  const hasScreen = tiles.some((t) => t.key === focused && t.screen);
   // On a phone a screen is as wide as the stage, so the people get the room below it.
   const fills = isTall && (!focused || hasScreen);
   const columns = tallColumns(small.length);
@@ -501,7 +526,7 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
         }
       >
         {tiles.map((tile) => {
-          const { key, peer, kind, item } = tile;
+          const { key, peer, item, inset } = tile;
           const mine = peer === me;
           const profile = people.get(peer.profileId) ?? {
             ...place.profile,
@@ -516,12 +541,11 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
               name={mine ? t("call_you") : shownName(profile)}
               profile={profile}
               media={item}
+              inset={inset}
               mine={mine}
               muted={peer.muted}
               speaking={speaking.includes(peer.id)}
-              volume={
-                mine || kind === "screen" ? undefined : volumeOf(peer.profileId)
-              }
+              volume={mine ? undefined : volumeOf(peer.profileId)}
               onVolume={(volume) =>
                 setVolumes((all) => ({ ...all, [peer.profileId]: volume }))
               }

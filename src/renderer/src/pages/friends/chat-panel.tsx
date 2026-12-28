@@ -44,7 +44,14 @@ import {
   AlertIcon,
   TrashIcon,
 } from "@primer/octicons-react";
-import { ImagePlay, Mic } from "lucide-react";
+import {
+  ChevronDown,
+  ImagePlay,
+  Mic,
+  Phone,
+  PhoneMissed,
+  Video,
+} from "lucide-react";
 
 import {
   Button,
@@ -52,6 +59,7 @@ import {
   Modal,
   TextField,
 } from "@renderer/components";
+import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { logger } from "@renderer/logger";
@@ -80,12 +88,14 @@ import { toggleMuted, useMutedChats } from "./messapp/muted-chats";
 import { markRead } from "./messapp/unread";
 import { CallButtons } from "./call-buttons";
 import { dmCallTopic } from "./messapp/call-core";
+import { callText } from "./messapp/call-log";
+import { joinCall, type CallPlace } from "./messapp/call-session";
 import { GIFS_ENABLED, GifModal } from "./gif-modal";
 import { groupInitials } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
-import { dayDiff, groupLines } from "./messapp/message-groups";
+import { dayDiff, foldCalls, groupLines } from "./messapp/message-groups";
 import { isJumboEmoji, seenMessage } from "./messapp/chat-feel-core";
 import {
   applyMessageEffect,
@@ -1055,7 +1065,11 @@ export function ChatPanel({
         !(l.status && ids.has(lineKey(l.id)))
     );
   }, [lines, hidden, unsending]);
-  const items = useMemo(() => groupLines(visibleLines), [visibleLines]);
+  const [openCalls, setOpenCalls] = useState<string[]>([]);
+  const items = useMemo(
+    () => foldCalls(groupLines(visibleLines), openCalls),
+    [visibleLines, openCalls]
+  );
   const times = useMessageTimes(
     roomId,
     visibleLines.findLast((l) => !l.status && !l.system)?.id
@@ -1234,6 +1248,21 @@ export function ChatPanel({
       setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
     } finally {
       setLoadingOlder(false);
+    }
+  };
+
+  /** Pulled down at the top: older messages, and any new ones that did not arrive. */
+  const refresh = async () => {
+    if (hasOlder) await loadOlder();
+    if (!roomId || !e2ee) {
+      if (!hasOlder) setReloadKey((key) => key + 1);
+      return;
+    }
+    try {
+      if (await syncRoom(roomId)) await loadLatest(roomId);
+    } catch (err) {
+      logger.error("Failed to refresh the chat", err);
+      setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
     }
   };
 
@@ -1420,15 +1449,35 @@ export function ChatPanel({
     return person ? shownName(person) : t("former_member");
   };
 
-  const systemText = (line: ChatLine) =>
-    line.system &&
-    t(`system_${line.system.kind}`, {
-      name: nameOf(line.sender),
-      target:
-        line.system.target === userId
-          ? t("you_object")
-          : nameOf(line.system.target ?? ""),
-    });
+  const callPlace: CallPlace | null = roomId
+    ? {
+        kind: isGroup ? "group" : "dm",
+        id: roomId,
+        topic: dmCallTopic(roomId),
+        title: shownName(peer),
+        profile: peer,
+        ring: group
+          ? group.members
+              .map((member) => member.profile.id)
+              .filter((id) => id !== userId)
+          : [peer.id],
+      }
+    : null;
+
+  const systemText = (line: ChatLine) => {
+    const { system } = line;
+    if (system?.kind === "call") return callText(system, line.mine);
+    return (
+      system &&
+      t(`system_${system.kind}`, {
+        name: nameOf(line.sender),
+        target:
+          system.target === userId
+            ? t("you_object")
+            : nameOf(system.target ?? ""),
+      })
+    );
+  };
 
   const acceptKey = async () => {
     try {
@@ -2294,23 +2343,7 @@ export function ChatPanel({
         )}
       </div>
 
-      {roomId && (
-        <CallButtons
-          userId={userId}
-          place={{
-            kind: isGroup ? "group" : "dm",
-            id: roomId,
-            topic: dmCallTopic(roomId),
-            title: shownName(peer),
-            profile: peer,
-            ring: group
-              ? group.members
-                  .map((member) => member.profile.id)
-                  .filter((id) => id !== userId)
-              : [peer.id],
-          }}
-        />
-      )}
+      {callPlace && <CallButtons userId={userId} place={callPlace} />}
       {group ? (
         <>
           <span
@@ -2572,6 +2605,7 @@ export function ChatPanel({
           aria-busy={loading || loadingOlder}
           aria-label={t("conversation_with", { name: peer.username })}
         >
+          <PullToRefresh onRefresh={refresh} />
           <div ref={linesRef} className="friends__lines" {...gestures}>
             {hasOlder && !loading && (
               <Button
@@ -2631,7 +2665,61 @@ export function ChatPanel({
                     );
                   }
 
+                  if (item.kind === "calls") {
+                    const { ids, open } = item;
+                    return (
+                      <button
+                        key={`calls-${ids[0]}`}
+                        type="button"
+                        className="friends__earlier-calls"
+                        aria-expanded={open}
+                        onClick={() =>
+                          setOpenCalls((all) =>
+                            open
+                              ? all.filter((id) => !ids.includes(id))
+                              : [...all, ...ids]
+                          )
+                        }
+                      >
+                        <Phone size={16} aria-hidden="true" />
+                        {t("earlier_calls", { count: ids.length })}
+                        <ChevronDown size={16} aria-hidden="true" />
+                      </button>
+                    );
+                  }
+
                   const { line, startsGroup, endsGroup } = item;
+                  if (line.system?.kind === "call") {
+                    const { video, seconds } = line.system;
+                    const missed = seconds === undefined && !line.mine;
+                    const Icon = video ? Video : missed ? PhoneMissed : Phone;
+                    return (
+                      <p
+                        key={line.id}
+                        className={`friends__system ${missed ? "friends__system--missed" : ""}`}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                        <span>{systemText(line)}</span>
+                        <time dateTime={line.createdAt}>
+                          {new Date(line.createdAt).toLocaleTimeString([], {
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </time>
+                        {missed && callPlace && (
+                          <button
+                            type="button"
+                            className="friends__call-back"
+                            onClick={() =>
+                              void joinCall(callPlace, userId, video)
+                            }
+                          >
+                            {t("call_back")}
+                          </button>
+                        )}
+                      </p>
+                    );
+                  }
                   if (line.system) {
                     return (
                       <p key={line.id} className="friends__system">
@@ -2999,7 +3087,7 @@ export function ChatPanel({
           </p>
         )}
         {!connected && (
-          <p className="friends__hint" role="status">
+          <p className="toast toast--hint" role="status">
             {t("reconnecting")}
           </p>
         )}

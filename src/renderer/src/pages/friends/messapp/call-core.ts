@@ -193,3 +193,78 @@ export const callTime = (seconds: number) => {
 /** The same description without the addresses reached over TCP. */
 export const withoutTcp = (sdp: string) =>
   sdp.replaceAll(/^a=candidate:\S+ \d+ tcp .*\r?\n/gim, "");
+
+/** A relay server reached over UDP. */
+export interface CallRelay {
+  host: string;
+  port: number;
+  username: string;
+  credential: string;
+}
+
+/** Linux's way out for one connection, see src-tauri/src/call_path.rs. */
+export interface OpenedCallPath {
+  id: number;
+  /** This computer, where the stand-ins for the other side are. */
+  ip: string;
+  /** Where the other side reaches this computer, as "ip:port". */
+  direct: string | null;
+  relayed: string | null;
+}
+
+export interface CallPathEnds {
+  /** The port of the webview's own socket. */
+  webkit?: number;
+  /** The other side's, for the answers it signs. */
+  password?: string;
+  /** The other side's addresses, as "ip:port". */
+  peers?: string[];
+}
+
+export const udpRelay = (servers: RTCIceServer[]): CallRelay | null => {
+  for (const { urls, username, credential } of servers) {
+    for (const url of [urls].flat()) {
+      const [, host, port] =
+        /^turn:([^:?]+)(?::(\d+))?(?:\?transport=udp)?$/i.exec(url) ?? [];
+      if (host && username && credential)
+        return { host, port: Number(port ?? 3478), username, credential };
+    }
+  }
+  return null;
+};
+
+/** The IPv4 addresses a description can be reached at over UDP, as "ip:port". */
+export const udpAddresses = (sdp: string) => [
+  ...new Set(
+    Array.from(
+      sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\d+(?:\.\d+){3}) (\d+) /gim),
+      ([, ip, port]) => `${ip}:${port}`
+    )
+  ),
+];
+
+export const icePassword = (sdp: string) => /^a=ice-pwd:(\S+)/m.exec(sdp)?.[1];
+
+/** Best first, as browsers rank them. */
+const PRIORITY = { host: 2113937151, srflx: 1677729535, relay: 16777215 };
+
+/** The same description, reachable at these too. It describes one track, so they fit at its end. */
+export const withAddresses = (
+  sdp: string,
+  addresses: {
+    address: string;
+    type: "host" | "srflx" | "relay";
+    /** Tried after the others, whatever its type. */
+    last?: boolean;
+  }[]
+) => {
+  const lines = addresses.map(({ address, type, last }, i) => {
+    const [ip, port] = address.split(":");
+    const priority = PRIORITY[last ? "relay" : type] - i * 256;
+    const from = type === "host" ? "" : " raddr 0.0.0.0 rport 0";
+    return `a=candidate:90${i} 1 udp ${priority} ${ip} ${port} typ ${type}${from}\r\n`;
+  });
+  const rest = sdp.replace(/^a=end-of-candidates\r?\n?/gm, "");
+  const end = rest === sdp ? "" : "a=end-of-candidates\r\n";
+  return `${rest}${lines.join("")}${end}`;
+};
