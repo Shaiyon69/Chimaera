@@ -28,6 +28,7 @@ import {
 } from "@primer/octicons-react";
 import { ImagePlay } from "lucide-react";
 
+import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { Button, ConfirmationModal } from "@renderer/components";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { formatBytes } from "@shared";
@@ -794,6 +795,12 @@ function Conversation({
     }
   };
 
+  /** Pulled down at the top: older messages, and any new ones that did not arrive. */
+  const refresh = async () => {
+    if (hasOlder) await loadOlder();
+    await load();
+  };
+
   const nameOf = (id: string) => {
     if (id === userId) return t("you");
     const person = people.get(id);
@@ -1457,6 +1464,7 @@ function Conversation({
           }}
           {...gestures}
         >
+          <PullToRefresh onRefresh={refresh} />
           <div className="friends__lines">
             {hasOlder && (
               <Button
@@ -1510,7 +1518,7 @@ function Conversation({
 
       <div className="friends__dock">
         {loaded && !connected && (
-          <p className="friends__hint" role="status">
+          <p className="toast toast--hint" role="status">
             {t("reconnecting")}
           </p>
         )}

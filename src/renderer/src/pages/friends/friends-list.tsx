@@ -73,6 +73,7 @@ import { PersonAvatar } from "./person-avatar";
 import { PresenceDot } from "./presence-dot";
 import { ServersPanel, isUnreadIn } from "./servers-panel";
 import { StatusMenu } from "./status-menu";
+import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { useTouchGestures } from "./use-touch-gestures";
 
 const TABS = [
@@ -103,6 +104,8 @@ interface FriendsListProps {
   onGroupCreated: (groupId: string) => Promise<void>;
   onChanged: () => Promise<void>;
   onRetry: () => Promise<void>;
+  /** Pulled down on a phone: loads all of the lists again. Fails when the network does. */
+  onRefresh: () => Promise<void>;
 }
 
 function PersonLabel({
@@ -246,6 +249,7 @@ export function FriendsList({
   onGroupCreated,
   onChanged,
   onRetry,
+  onRefresh,
 }: Readonly<FriendsListProps>) {
   const { t } = useTranslation("messapp");
   const unread = useUnreadPeers();
@@ -492,6 +496,16 @@ export function FriendsList({
     }
   };
 
+  const refresh = async () => {
+    setError(null);
+    try {
+      await onRefresh();
+    } catch (err) {
+      logger.error("Failed to refresh the chat list", err);
+      setError(t(isNetworkError(err) ? "network_error" : "action_failed"));
+    }
+  };
+
   const clearSearch = () => {
     setQuery("");
     setResults([]);
@@ -626,6 +640,7 @@ export function FriendsList({
 
       {/* Only this part scrolls, so search stays in reach in a long list. */}
       <div className="friends__scroll" {...gestures}>
+        <PullToRefresh onRefresh={refresh} />
         {error && (
           <p className="friends__error" role="alert">
             {error}

@@ -8,6 +8,7 @@ import { useMessapp } from "./messapp/use-messapp";
 import { usePresence } from "./messapp/presence";
 import { setViewingPeer } from "./messapp/unread";
 import { groupTitle } from "./messapp/groups-core";
+import { refreshInbox } from "./messapp/use-dm-inbox";
 import { useGroups } from "./messapp/use-groups";
 import { useServers } from "./messapp/use-servers";
 import { ChannelPanel } from "./channel-panel";
@@ -17,6 +18,7 @@ import { ChatPanel } from "./chat-panel";
 import { type Forward, ForwardModal } from "./forward-modal";
 import { ChatBanner } from "./security/chat-banner";
 import type { FriendRow } from "./messapp/api";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { isMobile } from "@renderer/helpers";
 import "./friends.scss";
 
@@ -137,6 +139,17 @@ export default function Friends() {
   }, [activeId]);
 
   if (!messappState.ready) {
+    if (isMobile) {
+      return (
+        <div className="friends" aria-busy="true">
+          <div className="friends__list">
+            <div className="friends__scroll">
+              <SkeletonRows iconRadius="50%" />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="friends" aria-busy="true">
         <div className="friends__list skeleton friends__skeleton" />
@@ -182,6 +195,15 @@ export default function Friends() {
           openGroup(groupId);
         }}
         onChanged={messappState.refreshFriends}
+        onRefresh={async () => {
+          bumpActivity();
+          await Promise.all([
+            messappState.refreshFriends(),
+            refreshInbox(),
+            refreshGroups(),
+            servers.refreshServers(),
+          ]);
+        }}
         onRetry={async () => {
           await Promise.all([
             messappState.retryFriends(),

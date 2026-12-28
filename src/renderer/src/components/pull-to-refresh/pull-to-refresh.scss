@@ -1,0 +1,45 @@
+// Slides out from under the floating top bar, over whatever the page shows.
+.pull-to-refresh {
+  position: fixed;
+  top: calc(12px + var(--safe-top));
+  left: 50%;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  border-radius: 50%;
+  background: var(--bar, #1e1e1e);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  color: var(--accent-text);
+  opacity: calc(var(--pull, 0) / 56);
+  pointer-events: none;
+  translate: 0 calc(var(--pull, 0) * 1px);
+  transition:
+    translate 0.2s ease-out,
+    opacity 0.2s ease-out;
+
+  svg {
+    rotate: calc(var(--pull, 0) * 4deg);
+  }
+
+  &[data-pulling] {
+    transition: none;
+  }
+
+  &--refreshing {
+    opacity: 1;
+    translate: 0 56px;
+
+    svg {
+      animation: pull-to-refresh-spin 0.8s linear infinite;
+    }
+  }
+}
+
+@keyframes pull-to-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

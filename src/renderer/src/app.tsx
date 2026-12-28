@@ -59,6 +59,7 @@ import {
   useNavigate,
   useNavigationType,
 } from "react-router-dom";
+import { PullToRefresh } from "./components/pull-to-refresh/pull-to-refresh";
 import { FomodModal } from "./pages/mod-manager/fomod-modal";
 import { CommandPalette } from "./components/command-palette/command-palette";
 import { ArchiveDeletionModal } from "./pages/downloads/archive-deletion-error-modal";
@@ -111,6 +112,9 @@ const KEPT_ALIVE_PAGES: Record<string, () => React.ReactElement> = {
   "/library": () => <MemoLibrary />,
   "/downloads": () => <MemoDownloads />,
 };
+
+// Friends has its own; the other two would lose what was typed.
+const NO_PULL_REFRESH = new Set(["/friends", "/settings", "/sign-in"]);
 
 interface RouterSnapshot {
   active: boolean;
@@ -168,6 +172,8 @@ export function App() {
   );
 
   const { fetchUserDetails, updateUserDetails } = useUserDetails();
+  // How often each page was pulled down to refresh. A new number mounts it, and so loads it, again.
+  const [refreshes, setRefreshes] = useState<Record<string, number>>({});
 
   const dispatch = useAppDispatch();
   const messappUserId = useMessappUserId();
@@ -692,6 +698,14 @@ export function App() {
     };
   }, [playAudio]);
 
+  const refreshPage = async () => {
+    const { pathname } = location;
+    // What catches up when the app comes back does so now: profile, library, chats.
+    window.dispatchEvent(new Event("focus"));
+    await updateLibrary();
+    setRefreshes((all) => ({ ...all, [pathname]: (all[pathname] ?? 0) + 1 }));
+  };
+
   const handleToastClose = useCallback(() => {
     dispatch(closeToast());
   }, [dispatch]);
@@ -791,6 +805,9 @@ export function App() {
               className="container__content"
               data-page={activeKeptPage ?? undefined}
             >
+              {!NO_PULL_REFRESH.has(location.pathname) && (
+                <PullToRefresh onRefresh={refreshPage} />
+              )}
               {visitedPages.map((path) => (
                 <div
                   key={path}
@@ -798,13 +815,16 @@ export function App() {
                     display: path === activeKeptPage ? "contents" : "none",
                   }}
                 >
-                  <KeptPage active={path === activeKeptPage}>
+                  <KeptPage
+                    key={refreshes[path]}
+                    active={path === activeKeptPage}
+                  >
                     {KEPT_ALIVE_PAGES[path]()}
                   </KeptPage>
                 </div>
               ))}
               {!activeKeptPage && (
-                <Suspense fallback={null}>
+                <Suspense key={refreshes[location.pathname]} fallback={null}>
                   <Outlet />
                 </Suspense>
               )}

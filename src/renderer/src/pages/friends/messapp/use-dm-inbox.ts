@@ -41,6 +41,11 @@ import {
 } from "./unread";
 import type { LatestMessage } from "./unread-core";
 
+let catchUp: (() => Promise<void>) | null = null;
+
+/** Looks for messages the live connection missed. They count as unread, without a notification. */
+export const refreshInbox = async () => catchUp?.();
+
 type InboxMessage = DmMessage & { dm_room_id: string };
 
 /**
@@ -255,32 +260,43 @@ export function useDmInbox() {
         (message) => void notifyChannel(message)
       );
 
-      await loadRooms();
+      let ready = false;
+      const load = async () => {
+        await loadRooms();
 
-      // As for live messages: someone blocked does not make a group unread.
-      const blocked = blockedList();
-      const newest = new Map<string, LatestMessage>();
-      await Promise.all(
-        [...peerOfRoom].map(async ([room, peer]) => {
-          const message = await fetchLastMessage(room, blocked);
-          if (message) {
-            newest.set(peer, {
-              createdAt: message.created_at,
-              mine: message.profile_id === userId,
-              picture: pictureOf(peer, message.profile_id),
-            });
-          }
-        })
-      );
-      if (cancelled) return;
-      initUnread(userId, newest);
-      start();
+        // As for live messages: someone blocked does not make a group unread.
+        const blocked = blockedList();
+        const newest = new Map<string, LatestMessage>();
+        await Promise.all(
+          [...peerOfRoom].map(async ([room, peer]) => {
+            const message = await fetchLastMessage(room, blocked);
+            if (message) {
+              newest.set(peer, {
+                createdAt: message.created_at,
+                mine: message.profile_id === userId,
+                picture: pictureOf(peer, message.profile_id),
+              });
+            }
+          })
+        );
+        if (cancelled) return;
+        if (ready) {
+          newest.forEach((message, peer) => recordMessage(peer, message));
+          return;
+        }
+        initUnread(userId, newest);
+        ready = true;
+        start();
+      };
+      catchUp = load;
+      await load();
     })().catch((err) => logger.error("Failed to start DM inbox", err));
 
     window.addEventListener("focus", markViewedRead);
 
     return () => {
       cancelled = true;
+      catchUp = null;
       unsubscribe?.();
       window.removeEventListener("focus", markViewedRead);
     };
