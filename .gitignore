@@ -48,3 +48,7 @@ installer/src-tauri/target
 installer/src-tauri/gen
 
 .scratch/
+
+# Noise reduction for calls (scripts/build-noise.mjs)
+native/noise/target/
+src/renderer/public/noise.wasm

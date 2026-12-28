@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../out/tauri",
     "devUrl": "http://localhost:5174/tauri.html",
-    "beforeDevCommand": "yarn vite --config vite.tauri.config.ts",
-    "beforeBuildCommand": "yarn vite build --config vite.tauri.config.ts"
+    "beforeDevCommand": "node scripts/build-noise.mjs && yarn vite --config vite.tauri.config.ts",
+    "beforeBuildCommand": "node scripts/build-noise.mjs && yarn vite build --config vite.tauri.config.ts"
   },
   "plugins": {
     "updater": {

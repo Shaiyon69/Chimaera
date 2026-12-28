@@ -95,6 +95,7 @@ jobs:
           workspaces: |
             src-tauri -> target
             brood -> target
+            native/noise -> target
             installer/src-tauri -> ../target
 
       # dx builds the companion web apps; rust-cache keeps ~/.cargo/bin, so this installs once.
@@ -202,7 +203,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libxdo-dev libclang-dev patchelf xdg-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libgstreamer1.0-dev
 
       - uses: actions/setup-node@v4
         with:
@@ -216,6 +217,7 @@ jobs:
           workspaces: |
             src-tauri -> target
             brood -> target
+            native/noise -> target
 
       # dx builds the companion web apps; rust-cache keeps ~/.cargo/bin, so this installs once.
       - name: Install Dioxus CLI

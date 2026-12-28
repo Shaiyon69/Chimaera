@@ -1,0 +1,23 @@
+[package]
+name = "chimaera-noise"
+description = "Microphone noise reduction for calls, as WebAssembly (DeepFilterNet3)"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+deep-filter-rt = "=0.1.1"
+getrandom = "0.4"
+ndarray = "0.17"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Not part of src-tauri.
+[workspace]
