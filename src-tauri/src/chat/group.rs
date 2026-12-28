@@ -74,7 +74,7 @@ pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, r
             from_device: me,
             session: sent.session_id,
             body: sent.body,
-            visible: matches!(content.content, Content::Message { .. }),
+            visible: content.is_visible(),
             expires: content.extras.expires_at,
         })
         .await;

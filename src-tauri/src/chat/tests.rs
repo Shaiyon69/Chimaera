@@ -216,7 +216,7 @@ mod restore {
 
 mod send {
     use super::*;
-    use crate::chat::body::{Body, Extras};
+    use crate::chat::body::{Body, CallRecord, Extras};
     use crate::chat::history::{self, Message};
     use crate::chat::restore::restore;
     use crate::chat::send::{KEY_CHANGED, Sent, send};
@@ -305,6 +305,24 @@ mod send {
         assert_eq!(got, [text("helo"), edit, react]);
         let Message { text, edited, reactions, .. } = history::get(&desktop.store, "r1", &first.message_id).unwrap().unwrap();
         assert_eq!((text.as_str(), edited, reactions["👍"].clone()), ("hello", true, vec!["ana".to_string()]));
+    }
+
+    #[tokio::test]
+    async fn a_call_lands_in_both_histories_at_its_own_time_without_a_message_row() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let call = CallRecord { video: true, seconds: Some(65), at: 1000 };
+        let body = Body { content: text("Video call, 1:05"), extras: Extras { call: Some(call.clone()), ..Default::default() } };
+        let id = uuid::Uuid::new_v4().to_string();
+        crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), body).await.unwrap();
+        crate::chat::receive::sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
+
+        assert_eq!(world.messages.lock().unwrap().len(), 0);
+        for pc in [&desktop, &bob] {
+            let line = history::get(&pc.store, "r1", &id).unwrap().unwrap();
+            assert_eq!((line.at, line.call), (1000, Some(call.clone())));
+        }
     }
 
     #[tokio::test]

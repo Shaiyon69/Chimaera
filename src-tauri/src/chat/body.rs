@@ -26,6 +26,20 @@ pub struct Extras {
     /// Makes an edit take its message away for everyone. An older app just empties the text.
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub unsend: Option<bool>,
+    /// Makes a message the record of a call. An older app shows the text, which says the same.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub call: Option<CallRecord>,
+}
+
+/// A call that is over, written by whoever started it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallRecord {
+    pub video: bool,
+    /// How long they talked; none when nobody answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// When it began to ring, milliseconds since the Unix epoch.
+    pub at: i64,
 }
 
 /// A link card. The sender fetched it, so reading a message never contacts the site.
@@ -62,6 +76,12 @@ impl Body {
             Content::Edit { target, .. } if self.extras.unsend == Some(true) => Some(target),
             _ => None,
         }
+    }
+
+    /// Whether the server gets a `messages` row for this, which marks the chat unread and notifies.
+    /// A call has done that by ringing.
+    pub fn is_visible(&self) -> bool {
+        matches!(self.content, Content::Message { .. }) && self.extras.call.is_none()
     }
 
     pub fn is_expired(&self, now: i64) -> bool {

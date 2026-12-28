@@ -1,6 +1,6 @@
 //! Decrypted messages in the local store, one row per message under the kind `room:<id>`.
 
-use super::body::{Body, LinkPreview};
+use super::body::{Body, CallRecord, LinkPreview};
 use super::server::{BACKUP_BATCH, Server, SystemLine};
 use super::setup::{load, save};
 use super::store::ChatStore;
@@ -43,6 +43,8 @@ pub struct Message {
     pub preview: Option<LinkPreview>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<CallRecord>,
 }
 
 impl Message {
@@ -356,7 +358,8 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
             let message = Message {
                 id: id.into(),
                 from_user: from_user.into(),
-                at,
+                // It can be read long after, on a phone that was off.
+                at: body.extras.call.as_ref().map_or(at, |call| call.at.min(at)),
                 text: text.clone(),
                 reply_to: reply_to.clone(),
                 files: files.clone(),
@@ -365,6 +368,7 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 failed: false,
                 expires_at: body.extras.expires_at,
                 preview: body.extras.preview.clone(),
+                call: body.extras.call.clone(),
                 ..Default::default()
             };
             save(store, &kind, id, &message)

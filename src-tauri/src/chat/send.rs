@@ -59,7 +59,7 @@ pub async fn send_tracked<S: Server>(server: &S, store: &ChatStore, uid: &str, r
         versions: HashMap::new(),
         envelopes: Vec::new(),
         backup: Some(sealed),
-        visible: matches!(content.content, Content::Message { .. }),
+        visible: content.is_visible(),
         expires: content.extras.expires_at,
     };
 
