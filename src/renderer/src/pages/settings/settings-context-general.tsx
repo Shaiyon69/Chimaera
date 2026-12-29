@@ -12,7 +12,7 @@ import {
 import type { DownloadDirectoryPreference, UserPreferences } from "@types";
 import { settingsContext } from "@renderer/context";
 import { useAppSelector } from "@renderer/hooks";
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { usePriceRegion } from "@renderer/hooks/use-price-region";
 import { currencyOptions } from "@renderer/components/currency-select/currency-options";
 import { languageNames } from "@locales";
@@ -182,7 +182,7 @@ export function SettingsContextGeneral() {
         <h3>{t("app_basics")}</h3>
 
         {/* A phone downloads no PC games, and has no tray or login items. */}
-        {!isMobile && (
+        {!isAndroidApp && (
           <TextField
             label={t("downloads_path")}
             value={form.downloadsPath}
@@ -222,7 +222,7 @@ export function SettingsContextGeneral() {
       <div className="settings-context-panel__group">
         <h3>{t("startup_behavior")}</h3>
 
-        {!isMobile && (
+        {!isAndroidApp && (
           <>
             <CheckboxField
               label={t("quit_app_instead_hiding")}
@@ -289,7 +289,7 @@ export function SettingsContextGeneral() {
         />
       </div>
 
-      {!isMobile && (
+      {!isAndroidApp && (
         <div className="settings-context-panel__group">
           <h3>{t("remote_control")}</h3>
 
@@ -304,7 +304,7 @@ export function SettingsContextGeneral() {
         </div>
       )}
 
-      {window.electron.platform === "linux" && !isMobile && (
+      {window.electron.platform === "linux" && !isAndroidApp && (
         <div className="settings-context-panel__group">
           <h3>{t("behavior")}</h3>
 

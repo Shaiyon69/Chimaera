@@ -55,6 +55,7 @@ export * from "./format-bit-rate";
 export * from "./download-directories";
 export * from "./html-sanitizer";
 export * from "./invite-link-core";
+export * from "./reset-link-core";
 export * from "./inert-video";
 export * from "./language-flags";
 export * from "./use-hls-video";

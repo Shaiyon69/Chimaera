@@ -5,7 +5,12 @@ import {
 } from "@renderer/context";
 import { SettingsProfileData } from "./settings-profile-data";
 import { useUserDetails } from "@renderer/hooks";
-import { isMobile } from "@renderer/helpers";
+import {
+  isAndroidApp,
+  isWebsite,
+  keepsViewInUrl,
+  useMobileLayout,
+} from "@renderer/device";
 import { Fragment, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -53,6 +58,7 @@ const MOBILE_HIDDEN = new Set([
 ]);
 
 export default function Settings() {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("settings");
 
   const { userDetails } = useUserDetails();
@@ -145,7 +151,7 @@ export default function Settings() {
     ],
     [t, userDetails, isAdmin]
   );
-  const categories = isMobile
+  const categories = isAndroidApp
     ? allCategories.filter(({ id }) => !MOBILE_HIDDEN.has(id))
     : allCategories;
 
@@ -157,7 +163,8 @@ export default function Settings() {
             categories.find(
               (category) =>
                 category.id ===
-                ((isMobile && searchParams.get("section")) || currentCategoryId)
+                ((keepsViewInUrl && searchParams.get("section")) ||
+                  currentCategoryId)
             ) ?? categories[0];
           const selectedCategoryId = currentCategory.id;
 
@@ -213,7 +220,7 @@ export default function Settings() {
             <section className="settings__container">
               <div
                 className={`settings__content ${
-                  isMobile
+                  mobileLayout
                     ? mobileSectionOpen
                       ? "settings__content--section"
                       : "settings__content--list"
@@ -221,7 +228,7 @@ export default function Settings() {
                 }`}
               >
                 <aside className="settings__sidebar">
-                  {isMobile && <SettingsMobileProfile />}
+                  {mobileLayout && <SettingsMobileProfile />}
                   {categories.map((category, index) => {
                     const prevGroup =
                       index > 0 ? categories[index - 1].group : undefined;
@@ -246,9 +253,14 @@ export default function Settings() {
                               : ""
                           }`}
                           onClick={() => {
-                            setCurrentCategoryId(category.id);
-                            if (isMobile)
-                              setSearchParams({ section: category.id });
+                            // On the website only the URL counts, or Back would stay here.
+                            if (!isWebsite) setCurrentCategoryId(category.id);
+                            if (keepsViewInUrl) {
+                              setSearchParams(
+                                { section: category.id },
+                                { replace: mobileSectionOpen }
+                              );
+                            }
                           }}
                         >
                           <span className="settings__sidebar-button-icon">
@@ -257,7 +269,7 @@ export default function Settings() {
                           <span className="settings__sidebar-button-label">
                             {category.label}
                           </span>
-                          {isMobile && (
+                          {mobileLayout && (
                             <ChevronRight
                               className="settings__sidebar-chevron"
                               size={18}
@@ -268,11 +280,11 @@ export default function Settings() {
                       </Fragment>
                     );
                   })}
-                  {isMobile && <SettingsMobileFooter />}
+                  {mobileLayout && <SettingsMobileFooter />}
                 </aside>
 
                 <div key={selectedCategoryId} className="settings__panel">
-                  {isMobile ? (
+                  {mobileLayout ? (
                     <div className="settings__panel-header">
                       <button
                         type="button"

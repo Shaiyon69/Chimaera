@@ -26,7 +26,7 @@ import "./catalogue.scss";
 
 import { Button } from "@renderer/components/button/button";
 import { setFilters, setPage } from "@renderer/features";
-import { isMobile } from "@renderer/helpers";
+import { isMobileLayout } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import { useCatalogue } from "@renderer/hooks/use-catalogue";
 import { useLaunchboxFilters } from "@renderer/hooks/use-launchbox-filters";
@@ -92,7 +92,7 @@ const FILTER_ICONS: Record<string, ReactNode> = {
   pcSpecs: <MonitorCheck size={20} aria-hidden="true" />,
 };
 /** Phones have no room for the names; each menu shows its own at the top. */
-const PHONE_FILTER_ICONS: Record<string, ReactNode> = isMobile
+const PHONE_FILTER_ICONS: Record<string, ReactNode> = isMobileLayout()
   ? {
       platforms: <Joystick size={20} aria-hidden="true" />,
       genres: <Shapes size={20} aria-hidden="true" />,
@@ -106,7 +106,7 @@ const PHONE_FILTER_ICONS: Record<string, ReactNode> = isMobile
   : {};
 
 // Two full rows on the phone, about one on a wide PC window.
-const SMALL_BETWEEN_WIDE = isMobile ? 4 : 6;
+const SMALL_BETWEEN_WIDE = isMobileLayout() ? 4 : 6;
 
 // The PC specs filter can empty whole pages. After this many in a row the page asks before going on.
 const MAX_EMPTY_PAGES = 5;

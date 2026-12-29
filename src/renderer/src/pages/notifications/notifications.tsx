@@ -23,7 +23,8 @@ import { setHeaderTitle } from "@renderer/features";
 import Skeleton from "react-loading-skeleton";
 import { NotificationItemSkeleton } from "./notification-item-skeleton";
 import { logger } from "@renderer/logger";
-import { ensureArray, isMobile } from "@renderer/helpers";
+import { ensureArray } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 
 import { NotificationItem } from "./notification-item";
 import { LocalNotificationItem } from "./local-notification-item";
@@ -53,6 +54,7 @@ const FILTER_ICONS: Record<NotificationFilter, ReactNode> = {
 };
 
 export default function Notifications() {
+  const mobileLayout = useMobileLayout();
   const { t, i18n } = useTranslation("notifications_page");
   const { showSuccessToast, showErrorToast } = useToast();
   const dispatch = useAppDispatch();
@@ -506,7 +508,7 @@ export default function Notifications() {
               <Trash2 size={20} aria-hidden="true" />
             </button>
           </div>
-          {!isMobile && (
+          {!mobileLayout && (
             <Tooltip id={tooltipId} place="bottom" style={{ zIndex: 1 }} />
           )}
         </div>

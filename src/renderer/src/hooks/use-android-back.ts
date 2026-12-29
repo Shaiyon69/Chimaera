@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 
 import { showToast } from "@renderer/features";
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import { backAction, EXIT_WINDOW_MS } from "./android-back-core";
 import { useAppDispatch } from "./redux";
@@ -91,7 +91,7 @@ export function useAndroidBack() {
   });
 
   useEffect(() => {
-    if (!isMobile) return;
+    if (!isAndroidApp) return;
     const listener = onBackButtonPress(() => latest.current());
     listener.catch((error) => logger.error("No back button events", error));
     return () => {

@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 
-import { isMobile } from "@renderer/helpers";
+import { isTouch } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import { clock } from "./messapp/file-kinds-core";
 import {
@@ -760,7 +760,7 @@ export function MediaEditor({
             onKeyDown={(event) => {
               // A phone has no Shift+Enter, so its Enter breaks the line and Done finishes.
               if (
-                !isMobile &&
+                !isTouch &&
                 event.key === "Enter" &&
                 !event.shiftKey &&
                 !event.nativeEvent.isComposing

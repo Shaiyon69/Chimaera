@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import {
@@ -19,6 +19,7 @@ import {
 import { playReceived } from "./chat-sounds";
 import { chatToken } from "./e2ee-chat";
 import { groupTitle } from "./groups-core";
+import { klipyGif } from "./klipy-core";
 import { mentions } from "./mentions-core";
 import { readMuted } from "./muted-chats";
 import { announces } from "./muted-core";
@@ -140,6 +141,7 @@ export function useDmInbox() {
         );
         if (preview && username && mentions(preview.text, username))
           return "mentioned_you";
+        if (klipyGif(preview?.text)) return "sent_gif";
         return `sent_${preview?.kind ?? "message"}` as const;
       } catch (err) {
         logger.error("Failed to read a message for its notification", err);
@@ -174,7 +176,8 @@ export function useDmInbox() {
       try {
         await showChatToast(toast);
         // Windows and Android play their own sound with a notification.
-        if (window.electron.platform === "linux" && !isMobile) playReceived();
+        if (window.electron.platform === "linux" && !isAndroidApp)
+          playReceived();
       } catch (err) {
         logger.error("Failed to show message notification", err);
       }

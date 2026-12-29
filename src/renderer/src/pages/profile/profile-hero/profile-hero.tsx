@@ -1,6 +1,7 @@
 import { useCallback, useContext, useMemo, useState } from "react";
 import { userProfileContext } from "@renderer/context";
-import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
+import { buildGameDetailsPath } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { Avatar, FullscreenMediaModal, Link } from "@renderer/components";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -22,6 +23,7 @@ import type { GameShop } from "@types";
 import "./profile-hero.scss";
 
 export function ProfileHero() {
+  const mobileLayout = useMobileLayout();
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showFullscreenAvatar, setShowFullscreenAvatar] = useState(false);
 
@@ -152,7 +154,7 @@ export function ProfileHero() {
               onClick={handleAvatarClick}
             >
               <Avatar
-                size={isMobile ? 76 : 104}
+                size={mobileLayout ? 76 : 104}
                 alt={userProfile?.displayName}
                 src={userProfile?.profileImageUrl}
               />

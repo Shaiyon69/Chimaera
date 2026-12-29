@@ -63,7 +63,7 @@ import {
 import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { logger } from "@renderer/logger";
-import { isMobile } from "@renderer/helpers";
+import { isTouch, useMobileLayout } from "@renderer/device";
 import {
   MESSAGE_PAGE_SIZE,
   deleteMessage,
@@ -154,6 +154,7 @@ import {
 } from "./messapp/disappearing-core";
 import { chatFiles } from "./messapp/file-cache";
 import { loadSealedFile } from "./messapp/sealed-file";
+import { klipyGif } from "./messapp/klipy-core";
 import { firstLink, isOnlyLink } from "./messapp/link-preview-core";
 import { hideMessage, readHidden } from "./messapp/hidden-messages";
 import {
@@ -192,6 +193,7 @@ import { MessageToolbar, type MessageAction } from "./message-toolbar";
 import { useQuickReactions } from "./messapp/quick-reactions";
 import { QuickReactionsModal } from "./quick-reactions-modal";
 import { ReactBar } from "./react-bar";
+import { useKeepPlace } from "./use-keep-place";
 import { useTouchGestures } from "./use-touch-gestures";
 import { SpoilerImage } from "./spoiler-image";
 import { CameraCapture } from "./camera-capture";
@@ -208,6 +210,7 @@ import { PendingFile } from "./pending-file";
 import { ScreenEffect } from "./screen-effect";
 import { FileViewer } from "./file-viewer";
 import { PhotoViewer } from "./photo-viewer";
+import { KlipyGif } from "./klipy-gif";
 import { LinkCard } from "./link-card";
 import { MediaEditor } from "./media-editor";
 import { previewOf, previewWanted, useLinkPreview } from "./use-link-preview";
@@ -399,6 +402,7 @@ export function ChatPanel({
   onForward,
   onBack,
 }: Readonly<ChatPanelProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("messapp");
   const { t: ts } = useTranslation("chat_security");
   const playtime = playtimeLabel(presence.playing?.startedAt, useMinuteClock());
@@ -489,7 +493,7 @@ export function ChatPanel({
 
   // Phone: the header and composer float over the messages, which pad by their heights.
   useEffect(() => {
-    if (!isMobile || !thread) return;
+    if (!mobileLayout || !thread) return;
     const header = thread.querySelector<HTMLElement>(
       ":scope > .friends__header"
     );
@@ -501,7 +505,7 @@ export function ChatPanel({
     if (header) observer.observe(header);
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
-  }, [thread]);
+  }, [thread, mobileLayout]);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingBlock, setConfirmingBlock] = useState(false);
   const [reporting, setReporting] = useState<{
@@ -1209,6 +1213,7 @@ export function ChatPanel({
   // Images finish loading, and bars open above the composer, after the jump to the
   // newest message, so follow every size change until the user scrolls up.
   const unlocked = e2ee ? e2eeReady : keyring !== null;
+  useKeepPlace(messagesRef, pinnedRef, unlocked);
   useEffect(() => {
     const el = messagesRef.current;
     if (!el || !linesRef.current) return;
@@ -1228,7 +1233,7 @@ export function ChatPanel({
 
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [draft]);
+  }, [draft, mobileLayout]);
 
   const olderThan = async (room: string, line: ChatLine) => {
     if (e2ee) {
@@ -1403,7 +1408,7 @@ export function ChatPanel({
       recordingBarRef.current
         ?.querySelector<HTMLElement>(".friends__send-button")
         ?.focus();
-    } else if (wasRecordingRef.current && !isMobile) {
+    } else if (wasRecordingRef.current && !isTouch) {
       draftRef.current?.focus();
     }
     wasRecordingRef.current = recording;
@@ -1623,7 +1628,7 @@ export function ChatPanel({
         ]
       : []),
     // The phone's bar has no room for this one beside the text.
-    ...(isMobile && draft.trim()
+    ...(mobileLayout && draft.trim()
       ? [
           {
             key: "effects",
@@ -1849,6 +1854,7 @@ export function ChatPanel({
   };
 
   const snippet = (line: ChatLine) =>
+    (klipyGif(line.text) && t("attach_gif")) ||
     (line.text && stripEffects(line.text)) ||
     t(
       line.attachments.length
@@ -1880,7 +1886,10 @@ export function ChatPanel({
         ]
       : []),
     // Edited, it would pass off new words as someone else's.
-    ...(line.mine && line.text !== null && !line.forwarded
+    ...(line.mine &&
+    line.text !== null &&
+    !line.forwarded &&
+    !klipyGif(line.text)
       ? [
           {
             id: "edit",
@@ -2080,7 +2089,8 @@ export function ChatPanel({
   const postLine = (room: string, text: string, file?: PreparedImage) => {
     const tempId = localId();
     const messageId = messageIdOf(tempId);
-    const link = file ? null : linkPreview.link;
+    // A GIF goes out beside the draft, whose link is not its own.
+    const link = file || klipyGif(text) ? null : linkPreview.link;
     if (link) previewWanted.add(messageId);
     const line: ChatLine = {
       id: tempId,
@@ -2899,8 +2909,13 @@ export function ChatPanel({
                       </p>
                     );
                   }
+                  const gif = line.attachments.length
+                    ? null
+                    : klipyGif(line.text);
                   const card =
-                    typeof line.text === "string" ? firstLink(line.text) : null;
+                    typeof line.text === "string" && !gif
+                      ? firstLink(line.text)
+                      : null;
                   const preview =
                     line.preview?.url === card ? line.preview : undefined;
                   // A link sent by itself shows as its card only, preview or not.
@@ -2975,7 +2990,7 @@ export function ChatPanel({
                       data-gesture-id={line.status ? undefined : line.id}
                       data-mine={line.mine}
                       onClick={
-                        isMobile
+                        mobileLayout
                           ? (event) => rowRef.current.tapMessage(event, line)
                           : undefined
                       }
@@ -3024,7 +3039,14 @@ export function ChatPanel({
                             {sender && <PersonAvatar profile={sender} small />}
                           </span>
                         )}
-                        {onlyCard ? (
+                        {gif ? (
+                          <>
+                            <span className="friends__sr-only">
+                              {nameOf(line.sender)}:{" "}
+                            </span>
+                            <KlipyGif address={gif} />
+                          </>
+                        ) : onlyCard ? (
                           <>
                             <span className="friends__sr-only">
                               {nameOf(line.sender)}:{" "}
@@ -3166,7 +3188,7 @@ export function ChatPanel({
                       ) : line.status === "sending" ? (
                         <span className="friends__time">{t("sending")}</span>
                       ) : (
-                        isMobile && time
+                        mobileLayout && time
                       )}
                       {seen?.id === line.id && (
                         <span
@@ -3247,7 +3269,7 @@ export function ChatPanel({
         // Holding a button moves the focus to it, which closes the phone's keyboard, so the text takes it back.
         onFocus={(event) => {
           if (
-            isMobile &&
+            isTouch &&
             !recording &&
             event.relatedTarget === draftRef.current &&
             (event.target as HTMLElement).closest("button") &&
@@ -3503,7 +3525,7 @@ export function ChatPanel({
           >
             <PlusIcon size={20} />
           </Button>
-          {isMobile && (
+          {mobileLayout && (
             <Button
               theme="outline"
               aria-label={t("camera")}
@@ -3526,7 +3548,7 @@ export function ChatPanel({
               <Mic size={16} />
             </Button>
           )}
-          {draft.trim() && !isMobile && (
+          {draft.trim() && !mobileLayout && (
             <Button
               theme="outline"
               aria-label={t("effects")}
@@ -3590,7 +3612,7 @@ export function ChatPanel({
                 }
                 if (
                   event.key === "Tab" ||
-                  (event.key === "Enter" && !event.shiftKey && !isMobile)
+                  (event.key === "Enter" && !event.shiftKey && !isTouch)
                 ) {
                   event.preventDefault();
                   pickMention(suggestions[suggested].username);
@@ -3612,7 +3634,11 @@ export function ChatPanel({
                 const last = visibleLines.findLast(
                   (l) => l.mine && !l.status && !l.system && !l.forwarded
                 );
-                if (last?.text && !last.attachments.length) {
+                if (
+                  last?.text &&
+                  !last.attachments.length &&
+                  !klipyGif(last.text)
+                ) {
                   event.preventDefault();
                   startEdit(last);
                 }
@@ -3621,7 +3647,7 @@ export function ChatPanel({
               // Enter sends, Shift+Enter breaks the line; skip while an IME is composing.
               // A phone has no Shift+Enter, so there Enter breaks the line, as in Messenger.
               if (
-                !isMobile &&
+                !isTouch &&
                 event.key === "Enter" &&
                 !event.shiftKey &&
                 !event.nativeEvent.isComposing
@@ -3792,9 +3818,9 @@ export function ChatPanel({
       )}
       <GifModal
         visible={choosingGif}
-        onPick={(gif) => {
+        onPick={(address) => {
           setChoosingGif(false);
-          void attachFile(gif);
+          if (roomId) postLine(roomId, address);
         }}
         onClose={() => setChoosingGif(false)}
       />

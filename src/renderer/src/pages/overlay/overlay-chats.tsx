@@ -11,6 +11,7 @@ import {
 import { chatToken } from "../friends/messapp/e2ee-chat";
 import { stripEffects } from "../friends/messapp/effects-core";
 import { groupInitials, groupTitle } from "../friends/messapp/groups-core";
+import { klipyGif } from "../friends/messapp/klipy-core";
 import { shownName } from "../friends/messapp/profile-merge";
 import { sortByRecency, type LastMessage } from "../friends/messapp/recency";
 import { onRoomsSynced } from "../friends/messapp/synced-rooms";
@@ -149,7 +150,10 @@ function Chats({ userId }: Readonly<{ userId: string }>) {
     if (chat.group) return tc("group");
     const message = last.get(chat.profile.id);
     if (!message || message.cached || message.text === null) return null;
-    const text = stripEffects(message.text) || tc("sent_attachment");
+    const text =
+      (klipyGif(message.text) && tc("attach_gif")) ||
+      stripEffects(message.text) ||
+      tc("sent_attachment");
     return message.mine ? `${tc("you")}: ${text}` : text;
   };
 

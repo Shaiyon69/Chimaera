@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowRightIcon, ClockIcon, TrophyIcon } from "lucide-react";
 import { userProfileContext } from "@renderer/context";
-import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
+import { buildGameDetailsPath } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { useFormat } from "@renderer/hooks";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
@@ -28,6 +29,7 @@ const playedAt = (game: UserGame) =>
 export function ProfileRecentlyPlayed({
   onSeeAll,
 }: Readonly<{ onSeeAll: () => void }>) {
+  const mobileLayout = useMobileLayout();
   const { userProfile } = useContext(userProfileContext);
   const { t } = useTranslation("user_profile");
   const { numberFormatter } = useFormat();
@@ -38,8 +40,8 @@ export function ProfileRecentlyPlayed({
       [...(userProfile?.recentGames ?? [])]
         .sort((a, b) => playedAt(b) - playedAt(a))
         // A phone scrolls the row sideways, so it has room for more.
-        .slice(0, isMobile ? 8 : 4),
-    [userProfile?.recentGames]
+        .slice(0, mobileLayout ? 8 : 4),
+    [userProfile?.recentGames, mobileLayout]
   );
 
   if (!games.length) return null;
@@ -125,6 +127,7 @@ export function ProfileRecentlyPlayed({
 }
 
 export function ProfileFriendsCard() {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation(["user_profile", "messapp"]);
   const navigate = useNavigate();
   const accepted = useAcceptedFriends(useMessappUserId());
@@ -157,7 +160,7 @@ export function ProfileFriendsCard() {
     }))
     .sort((a, b) => rank(b.presence) - rank(a.presence))
     // A phone stacks the card under the rest, so no column height to fill.
-    .slice(0, isMobile ? 5 : shownCount);
+    .slice(0, mobileLayout ? 5 : shownCount);
 
   return (
     <aside className="profile-friends">

@@ -6,6 +6,7 @@ import { logger } from "@renderer/logger";
 import { chatTime } from "./messapp/chat-feel-core";
 import { chatToken } from "./messapp/e2ee-chat";
 import { readHidden } from "./messapp/hidden-messages";
+import { klipyGif } from "./messapp/klipy-core";
 import { excerpt } from "./messapp/search-core";
 
 const DEBOUNCE_MS = 250;
@@ -62,7 +63,13 @@ export function MessageHits({
         setHits(
           found.flatMap(({ room, message }) => {
             const text = excerpt(message.text, trimmed);
-            if (text === null || hidden.has(message.id)) return [];
+            if (
+              text === null ||
+              hidden.has(message.id) ||
+              // Its address is not something anyone wrote.
+              klipyGif(message.text)
+            )
+              return [];
             return [
               {
                 id: message.id,

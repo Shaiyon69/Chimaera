@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import Skeleton from "react-loading-skeleton";
 import { DescriptionHeaderSkeleton } from "./description-header/description-header-skeleton";
 import { gameDetailsContext } from "@renderer/context";
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { ControllerSupportSection } from "./sidebar/controller-support-section";
 import { HowLongToBeatSection } from "./sidebar/how-long-to-beat-section";
 import { ProtonDBSection } from "./sidebar/protondb-section";
@@ -24,6 +24,7 @@ export function DescriptionSkeleton() {
 
 /** Same boxes as GameHeroCard, the gallery, the description and the sidebar sections. */
 export function GameDetailsSkeleton() {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("game_details");
   const { shop } = useContext(gameDetailsContext);
 
@@ -63,7 +64,7 @@ export function GameDetailsSkeleton() {
                 <Skeleton height={16} width={180} />
                 <Skeleton
                   height={48}
-                  width={isMobile ? "100%" : 148}
+                  width={mobileLayout ? "100%" : 148}
                   borderRadius={24}
                 />
               </div>

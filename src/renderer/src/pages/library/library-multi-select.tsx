@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import cn from "classnames";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { CheckIcon, ChevronDownIcon } from "@primer/octicons-react";
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { useCloseOnLibraryScroll } from "./use-close-on-library-scroll";
 import {
   LIBRARY_DROPDOWN_CHEVRON_SIZE,
@@ -45,9 +45,10 @@ export function LibraryMultiSelect({
   disabled = false,
   ariaLabel,
 }: Readonly<LibraryMultiSelectProps>) {
+  const mobileLayout = useMobileLayout();
   const [open, setOpen, tapTrigger] = useCloseOnLibraryScroll();
 
-  const iconOnly = isMobile && Boolean(phoneIcon) && value.length === 0;
+  const iconOnly = mobileLayout && Boolean(phoneIcon) && value.length === 0;
 
   const handleSelect = (event: Event) => {
     if (!singleSelect) event.preventDefault();

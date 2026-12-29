@@ -7,7 +7,7 @@ import {
 } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 
 import "./toast.scss";
 import cn from "classnames";
@@ -33,6 +33,7 @@ export function Toast({
   duration = 2500,
   onClose,
 }: Readonly<ToastProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation();
   const [isClosing, setIsClosing] = useState(false);
   const closingTimer = useRef<number>();
@@ -67,7 +68,7 @@ export function Toast({
     </>
   );
 
-  if (type === "hint" || isMobile) {
+  if (type === "hint" || mobileLayout) {
     return (
       <div
         className={cn("toast toast--hint", { "toast--closing": isClosing })}

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button, Modal } from "@renderer/components";
 import { showToast } from "@renderer/features";
-import { isMobile } from "@renderer/helpers";
+import { isMobileLayout } from "@renderer/device";
 import { useAppDispatch, useDate, useToast } from "@renderer/hooks";
 import { LinkExternalIcon, PersonIcon, SyncIcon } from "@primer/octicons-react";
 import { isSteamReconnectRequired } from "@shared";
@@ -170,7 +170,7 @@ export function SettingsSteam() {
             dispatch(
               showToast({
                 title: t("steam_sync_success"),
-                type: isMobile ? "hint" : "success",
+                type: isMobileLayout() ? "hint" : "success",
               })
             );
           }

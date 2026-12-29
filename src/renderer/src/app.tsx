@@ -78,9 +78,9 @@ import {
   getAchievementSoundUrl,
   getAchievementSoundVolume,
   injectCustomCss,
-  isMobile,
   removeCustomCss,
 } from "./helpers";
+import { isAndroidApp, isWebsite } from "./device";
 import { levelDBService } from "./services/leveldb.service";
 import { CallWindow } from "./pages/friends/call-window";
 import { useMessappUserId } from "./pages/friends/messapp/use-messapp";
@@ -181,9 +181,9 @@ export function App() {
   const presenceLines = useRichPresence();
   usePresenceBroadcast(messappUserId, presenceLines);
   // Only the PC owns the synced library: a phone's own list would delete the PC's rows.
-  useLibrarySync(isMobile ? null : messappUserId);
-  useLibraryMirror(isMobile ? messappUserId : null);
-  useRemoteHost(isMobile ? null : messappUserId);
+  useLibrarySync(isAndroidApp || isWebsite ? null : messappUserId);
+  useLibraryMirror(isAndroidApp ? messappUserId : null);
+  useRemoteHost(isAndroidApp || isWebsite ? null : messappUserId);
   useChatSetup(messappUserId);
   useSuspensionCheck(messappUserId);
 

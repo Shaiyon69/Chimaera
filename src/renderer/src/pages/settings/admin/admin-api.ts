@@ -3,7 +3,7 @@ import { FunctionsHttpError } from "@supabase/supabase-js";
 import { messapp } from "@renderer/pages/friends/messapp/client";
 import { fetchChimaeraProfiles } from "@renderer/pages/friends/messapp/profile";
 
-import { inviteLink } from "@shared";
+import { inviteLink, resetLink } from "@shared";
 
 import { accountRows, type Account, type Invite } from "./admin-core";
 
@@ -42,6 +42,16 @@ export const makeInviteLink = async (note: string, allowWeb: boolean) => {
   );
   if (error || !data?.token) throw error ?? new Error("No invite token");
   return inviteLink(data.token);
+};
+
+/** Makes a password reset link, which replaces the account's last one. The server cannot show it a second time. */
+export const makeResetLink = async (account: string) => {
+  const { data, error } = await messapp.functions.invoke<{ token: string }>(
+    "accounts",
+    { body: { action: "make_reset", account } }
+  );
+  if (error || !data?.token) throw error ?? new Error("No reset token");
+  return resetLink(data.token);
 };
 
 /** Saves whether an account may use Chimaera web. Gives back the value the server now holds. */
