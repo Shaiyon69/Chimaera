@@ -14,38 +14,47 @@ export function useGroups(userId: string | null) {
   const [groups, setGroups] = useState<ChatGroup[] | null>(null);
 
   const userRef = useRef(userId);
+  const askedRef = useRef(0);
+  const shownRef = useRef(0);
 
   // A failed refresh keeps the last list; the friends list already reports the network.
-  const refreshGroups = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const next = await fetchGroups(userId);
-      // The answer may be for a user who signed out meanwhile.
-      if (userRef.current !== userId) return;
-      setGroups(next);
-      writeList("groups", userId, next);
-    } catch (err) {
-      logger.error("Failed to load groups", err);
-    }
-  }, [userId]);
+  const load = useCallback(
+    async (fetch: (userId: string) => Promise<ChatGroup[] | null>) => {
+      if (!userId) return;
+      const asked = ++askedRef.current;
+      try {
+        const next = await fetch(userId);
+        // The answer may be for a user who signed out meanwhile, or older than the one shown.
+        if (userRef.current !== userId || asked < shownRef.current) return;
+        shownRef.current = asked;
+        setGroups(next);
+        writeList("groups", userId, next);
+      } catch (err) {
+        logger.error("Failed to load groups", err);
+      }
+    },
+    [userId]
+  );
+
+  // Called after a change, so it must not share a request sent before it.
+  const refreshGroups = useCallback(() => load(fetchGroups.fresh), [load]);
 
   useEffect(() => {
     userRef.current = userId;
     setGroups(userId ? readList<ChatGroup[]>("groups", userId) : null);
     if (!userId) return;
 
-    void refreshGroups();
-    const refresh = () => void refreshGroups();
+    void load(fetchGroups);
     const stop = onChatEvent((event) => {
-      if (event === "chat_groups") refresh();
+      if (event === "chat_groups") void refreshGroups();
     });
     // Catches a change the socket missed.
-    const stopReturn = onReturn(refresh);
+    const stopReturn = onReturn(() => void load(fetchGroups));
     return () => {
       stop();
       stopReturn();
     };
-  }, [userId, refreshGroups]);
+  }, [userId, load, refreshGroups]);
 
   return { groups, refreshGroups };
 }

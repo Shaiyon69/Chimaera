@@ -28,3 +28,24 @@ test("a failed request is not kept", async () => {
   fail = false;
   assert.equal(await load(), "ok");
 });
+
+test("a fresh request does not join an older one, and later callers join the fresh one", async () => {
+  const answers: ((value: string) => void)[] = [];
+  const load = shareInFlight(
+    () => new Promise<string>((resolve) => answers.push(resolve))
+  );
+
+  const old = load();
+  const fresh = load.fresh();
+  assert.equal(answers.length, 2);
+
+  // The older one settling must not forget the fresh one.
+  answers[0]("before the change");
+  assert.equal(await old, "before the change");
+  const joined = load();
+  assert.equal(answers.length, 2);
+
+  answers[1]("after the change");
+  assert.equal(await fresh, "after the change");
+  assert.equal(await joined, "after the change");
+});
