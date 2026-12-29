@@ -34,6 +34,7 @@ const FRAME: Duration = Duration::from_millis(32);
 const RELINK: Duration = Duration::from_secs(1);
 
 struct Share {
+    name: String,
     stop: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
@@ -48,16 +49,20 @@ pub fn start(app: &AppHandle) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let (ready, started) = mpsc::channel();
+    // A new name each time: WebKitGTK opens a camera it has seen before by its old, dead node, and
+    // gets another camera's picture or none.
+    let name = format!("{NAME}-{}", token());
     {
         let mut share = SHARE.lock().unwrap();
         end(share.take());
         let stop = Arc::new(AtomicBool::new(false));
         let app = app.clone();
         let flag = stop.clone();
+        let camera = name.clone();
         let thread = std::thread::spawn(move || {
             // Signals of the desktop arrive on this thread, not on the window's.
             let context = MainContext::new();
-            let result = context.with_thread_default(|| run(&app, &context, &flag, &ready)).unwrap_or_else(|e| Err(e.to_string()));
+            let result = context.with_thread_default(|| run(&app, &context, &flag, camera, &ready)).unwrap_or_else(|e| Err(e.to_string()));
             if let Err(error) = result {
                 // Nobody waits for this once it has started.
                 if let Err(late) = ready.send(Err(error)) {
@@ -68,13 +73,22 @@ pub fn start(app: &AppHandle) -> Result<Option<String>, String> {
                 let _ = app.emit_to("main", "on-screen-share-ended", ());
             }
         });
-        *share = Some(Share { stop, thread });
+        *share = Some(Share { name, stop, thread });
     }
     started.recv().map_err(|_| "The screen share stopped".to_string())?.map(Some)
 }
 
-/// Ends the share. Waits for it, so the next one does not meet its camera.
-pub fn stop() {
+/// Ends the share with this camera name. Waits for it, so the next one does not meet its camera.
+/// A late stop from an earlier call must not end the share that replaced its own.
+pub fn stop(name: &str) {
+    let mut share = SHARE.lock().unwrap();
+    if share.as_ref().is_some_and(|share| share.name == name) {
+        end(share.take());
+    }
+}
+
+/// Ends whichever share runs, once the page that showed it is gone.
+pub fn stop_any() {
     end(SHARE.lock().unwrap().take());
 }
 
@@ -85,15 +99,12 @@ fn end(share: Option<Share>) {
     }
 }
 
-fn run(app: &AppHandle, context: &MainContext, stop: &AtomicBool, ready: &mpsc::Sender<Result<String, String>>) -> Result<(), String> {
+fn run(app: &AppHandle, context: &MainContext, stop: &AtomicBool, name: String, ready: &mpsc::Sender<Result<String, String>>) -> Result<(), String> {
     let portal = Portal::open(context, stop)?;
     let (node, size) = portal.pick()?;
     let fd = portal.pipewire()?;
     let closed = portal.closed();
 
-    // A new name each time: WebKitGTK opens a camera it has seen before by its old, dead node, and
-    // gets another camera's picture or none.
-    let name = format!("{NAME}-{}", token());
     let (picture, camera, blank) = show(&name, node, size, Some(&fd))?;
     // The picture alone is still worth sharing.
     let mut sound = Sound::play(app).inspect_err(|e| eprintln!("[screen-share] no sound: {e}")).ok();
@@ -475,6 +486,17 @@ fn token() -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_late_stop_leaves_the_share_that_came_after() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::spawn(|| {});
+        *SHARE.lock().unwrap() = Some(Share { name: "second".into(), stop: flag.clone(), thread });
+        stop("first");
+        assert!(!flag.load(Ordering::Relaxed) && SHARE.lock().unwrap().is_some());
+        stop("second");
+        assert!(flag.load(Ordering::Relaxed) && SHARE.lock().unwrap().is_none());
+    }
 
     /// Needs PipeWire and the GStreamer tools: `cargo test --lib linux_share -- --ignored`.
     #[test]

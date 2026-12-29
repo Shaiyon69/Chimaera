@@ -820,7 +820,10 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         }
         "stopScreenShare" => {
             #[cfg(target_os = "linux")]
-            tauri::async_runtime::spawn_blocking(crate::linux_share::stop).await.map_err(|e| e.to_string())?;
+            {
+                let name = args.first().and_then(Value::as_str).ok_or("bad share name")?.to_string();
+                tauri::async_runtime::spawn_blocking(move || crate::linux_share::stop(&name)).await.map_err(|e| e.to_string())?;
+            }
             Ok(Value::Null)
         }
         // Null where the webview finds its own way out.

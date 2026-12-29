@@ -1660,7 +1660,7 @@ declare global {
     closeCallPath: (id: number) => Promise<void>;
     /** Linux: shares the picked screen as a camera of this name, see src-tauri/src/linux_share.rs. */
     startScreenShare: () => Promise<string | null>;
-    stopScreenShare: () => Promise<void>;
+    stopScreenShare: (name: string) => Promise<void>;
     onScreenShareEnded: (cb: () => void) => () => void;
     /** Base64 of 16-bit stereo samples at 48 kHz. */
     onScreenSound: (cb: (samples: string) => void) => () => void;

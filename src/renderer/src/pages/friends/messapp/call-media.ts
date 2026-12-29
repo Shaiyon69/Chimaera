@@ -218,14 +218,14 @@ const openLinuxScreen = async () => {
       stop();
       unlisten();
       window.electron
-        .stopScreenShare()
+        .stopScreenShare(name)
         .catch((err) => logger.error("Failed to stop the screen share", err));
     };
     return { video, audio };
   } catch (err) {
     audio.stop();
     unlisten();
-    await window.electron.stopScreenShare();
+    await window.electron.stopScreenShare(name);
     throw err;
   }
 };

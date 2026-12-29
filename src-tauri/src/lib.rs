@@ -365,7 +365,7 @@ pub fn run() {
                 .on_page_load(|_, page| {
                     #[cfg(target_os = "linux")]
                     if page.event() == tauri::webview::PageLoadEvent::Started {
-                        std::thread::spawn(linux_share::stop);
+                        std::thread::spawn(linux_share::stop_any);
                     }
                     let _ = page;
                 })
@@ -384,7 +384,7 @@ pub fn run() {
                         if matches!(event, tauri::WindowEvent::Destroyed) {
                             hud::set_call(&app, serde_json::Value::Null);
                             #[cfg(target_os = "linux")]
-                            std::thread::spawn(linux_share::stop);
+                            std::thread::spawn(linux_share::stop_any);
                         }
                         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                             #[cfg(desktop)]

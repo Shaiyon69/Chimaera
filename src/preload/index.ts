@@ -1529,7 +1529,8 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("joinCallPath", id, ends),
   closeCallPath: (id: number) => ipcRenderer.invoke("closeCallPath", id),
   startScreenShare: () => ipcRenderer.invoke("startScreenShare"),
-  stopScreenShare: () => ipcRenderer.invoke("stopScreenShare"),
+  stopScreenShare: (name: string) =>
+    ipcRenderer.invoke("stopScreenShare", name),
   onScreenShareEnded: (cb: () => void) => {
     const listener = () => cb();
     ipcRenderer.on("on-screen-share-ended", listener);
