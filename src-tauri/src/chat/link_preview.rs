@@ -1,8 +1,8 @@
 //! A link card for the sender's own message. Only the sender fetches: the card travels inside the
 //! encrypted message, so the people who read it never contact the site.
 
-use super::body::LinkPreview;
 use base64::Engine;
+use chimaera_chat::body::LinkPreview;
 use std::io::Cursor;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::time::Duration;

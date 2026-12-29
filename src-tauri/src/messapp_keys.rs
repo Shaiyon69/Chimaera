@@ -2,87 +2,14 @@
 //! in the OS keyring vault Messapp desktop and Purrch share (`shaiyon-keys`, service
 //! `skibi`). A key Messapp desktop already saved on this PC unlocks Chimaera with no PIN.
 
+use chimaera_chat::session::verify_session;
 use serde_json::{Value, json};
 use shaiyon_crypto::Jwk;
 use crate::secrets::Secrets;
 use shaiyon_keys::{E2eeKeys, KeyVault, SecretStore};
 
-pub(crate) const MESSAPP_URL: &str = "https://boxhdygkyopixoejztuk.supabase.co";
-pub(crate) const MESSAPP_PUBLISHABLE_KEY: &str = "sb_publishable_DAB7bLq6qy7r9bdWu8empA_ED55mzMa";
 /// Where Chimaera kept the private key before the shared vault; moved over on first load.
 const OLD_SERVICE: &str = "chimaera";
-
-/// One client for every Supabase call, so chat requests reuse the open TLS connection.
-pub(crate) fn supabase_http() -> &'static reqwest::Client {
-    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    HTTP.get_or_init(reqwest::Client::new)
-}
-
-/// The renderer is untrusted, so the user id comes from Supabase, never from the caller.
-pub(crate) async fn verify_session(access_token: &str) -> Result<String, String> {
-    if access_token.is_empty() {
-        return Err("Missing access token".into());
-    }
-    // Each chat call verifies; a round trip apiece made reactions and chat opens slow.
-    if let Some(user) = VERIFIED.lock().unwrap().as_ref().filter(|v| v.0 == access_token && v.2.elapsed() < VERIFIED_FOR).map(|v| v.1.clone()) {
-        return Ok(user);
-    }
-    let user = fetch_user(access_token).await?.ok_or("Supabase refused the session")?;
-    *VERIFIED.lock().unwrap() = Some((access_token.to_string(), user.clone(), std::time::Instant::now()));
-    Ok(user)
-}
-
-/// `verify_session`, but a token it already vouched for is answered at once and checked again
-/// behind the answer. For reading what this device already holds, never for a write or a key.
-pub(crate) async fn recent_session(access_token: &str) -> Result<String, String> {
-    let known = VERIFIED.lock().unwrap().as_ref().filter(|v| v.0 == access_token).map(|v| (v.1.clone(), v.2.elapsed() >= VERIFIED_FOR));
-    let Some((user, due)) = known else { return verify_session(access_token).await };
-    if due {
-        let token = access_token.to_string();
-        tauri::async_runtime::spawn(async move {
-            // No answer says nothing about the token: offline, chats still open from this device.
-            if let Ok(checked) = fetch_user(&token).await {
-                rechecked(&mut VERIFIED.lock().unwrap(), &token, checked);
-            }
-        });
-    }
-    Ok(user)
-}
-
-type Verified = Option<(String, String, std::time::Instant)>;
-
-/// Only touches the entry it checked: a sign-out or a deleted account may have cleared it since.
-fn rechecked(verified: &mut Verified, token: &str, user: Option<String>) {
-    if verified.as_ref().is_some_and(|v| v.0 == token) {
-        *verified = user.map(|user| (token.to_string(), user, std::time::Instant::now()));
-    }
-}
-
-/// The last token Supabase vouched for: (token, user id, when). A new token verifies again.
-static VERIFIED: std::sync::Mutex<Verified> = std::sync::Mutex::new(None);
-/// Short, so a token revoked by signing out elsewhere stops working here soon after.
-const VERIFIED_FOR: std::time::Duration = std::time::Duration::from_secs(300);
-
-/// The token's user; None when Supabase refuses the token, an error when it gave no answer.
-async fn fetch_user(access_token: &str) -> Result<Option<String>, String> {
-    let response = supabase_http()
-        .get(format!("{MESSAPP_URL}/auth/v1/user"))
-        .bearer_auth(access_token)
-        .header("apikey", MESSAPP_PUBLISHABLE_KEY)
-        .timeout(std::time::Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if refused(response.status()) {
-        return Ok(None);
-    }
-    let user: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
-    user["id"].as_str().filter(|id| !id.is_empty()).map(|id| Some(id.to_string())).ok_or_else(|| "Session verification returned no user id".into())
-}
-
-fn refused(status: reqwest::StatusCode) -> bool {
-    matches!(status.as_u16(), 401 | 403)
-}
 
 fn old_entry(uid: &str) -> Option<keyring::Entry> {
     keyring::Entry::new(OLD_SERVICE, &format!("messapp-key:{uid}")).ok()
@@ -140,15 +67,10 @@ pub async fn clear(access_token: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Drops every DM key of a deleted account, the shared vault included, and its verified token,
-/// so a late chat call can't open new storage for it.
-pub(crate) fn forget(uid: &str) {
-    *VERIFIED.lock().unwrap() = None;
+/// Drops the pre-vault key of a deleted account. The chat crate clears the shared vault.
+pub(crate) fn forget_old(uid: &str) {
     if let Some(e) = old_entry(uid) {
         let _ = e.delete_credential();
-    }
-    if let Err(e) = KeyVault::new(crate::secrets::Secrets).clear(uid) {
-        eprintln!("[Chat] The keys of a deleted account were not removed: {e}");
     }
 }
 
@@ -159,27 +81,6 @@ mod tests {
 
     fn key() -> Jwk {
         shaiyon_crypto::generate_keypair()
-    }
-
-    #[test]
-    fn only_a_refusal_ends_a_session() {
-        let status = |code| reqwest::StatusCode::from_u16(code).unwrap();
-        assert!(refused(status(401)) && refused(status(403)));
-        assert!(!refused(status(200)) && !refused(status(429)) && !refused(status(503)));
-    }
-
-    #[test]
-    fn a_recheck_never_brings_back_a_forgotten_session() {
-        let entry = || Some(("t1".to_string(), "u1".to_string(), std::time::Instant::now()));
-        let mut verified = entry();
-        rechecked(&mut verified, "t1", Some("u1".into()));
-        assert_eq!(verified.as_ref().map(|v| v.1.as_str()), Some("u1"));
-        rechecked(&mut verified, "older", None);
-        assert!(verified.is_some());
-        rechecked(&mut verified, "t1", None);
-        assert!(verified.is_none());
-        rechecked(&mut verified, "t1", Some("u1".into()));
-        assert!(verified.is_none());
     }
 
     #[test]

@@ -257,7 +257,7 @@ pub fn sweep(store: &ChatStore, uid: &str) -> Result<Vec<String>, String> {
 /// Strictly increasing, so messages read in one sync keep the server's order.
 pub fn now_ms() -> i64 {
     static LAST: AtomicI64 = AtomicI64::new(0);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = crate::outside::now_ms();
     let next = |last: i64| (last + 1).max(now);
     next(LAST.try_update(Ordering::SeqCst, Ordering::SeqCst, |last| Some(next(last))).unwrap_or_default())
 }

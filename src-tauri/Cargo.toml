@@ -1,3 +1,9 @@
+# The plugins stay outside, as before: only the chat crate is worked on together with the app.
+[workspace]
+members = ["chat"]
+default-members = [".", "chat"]
+exclude = ["plugins"]
+
 [package]
 name = "chimaera"
 version = "3.1.2"
@@ -14,6 +20,7 @@ tauri-build = { version = "2.5", features = [] }
 serde_json = "1"
 
 [dependencies]
+chimaera-chat = { path = "chat" }
 chrono = "0.4"
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-plugin-opener = "2.7"
@@ -159,7 +166,7 @@ tauri-plugin-chat-push = { path = "plugins/chat-push" }
 tauri-plugin-screen-share = { path = "plugins/screen-share" }
 # Writes to the content:// address the save dialog returns.
 tauri-plugin-fs = "2.7"
-# The push service calls Rust to open a message (chat/peek.rs).
+# The push service calls Rust to open a message (chat/push.rs).
 jni = "0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
