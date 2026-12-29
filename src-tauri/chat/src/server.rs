@@ -522,15 +522,23 @@ impl Server for Rest {
         let silent = || "network: timed out".to_string();
         let network = |e: reqwest::Error| format!("network: {e}");
         let req = self.storage(reqwest::Method::GET, &format!("authenticated/{FILE_BUCKET}/{path}")).timeout(std::time::Duration::from_secs(20 * 60));
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut res = timeout(SILENCE, req.send()).await.ok_or_else(silent)?.map_err(network)?;
         if !res.status().is_success() {
             let status = res.status().as_u16();
             return Err(format!("{}: file download failed", storage_code(status, &res.text().await.unwrap_or_default())));
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = timeout(SILENCE, res.chunk()).await.ok_or_else(silent)?.map_err(network)? {
-            bytes.extend_from_slice(&chunk);
-        }
+        // A browser gives no parts, so there only the limit on the whole download applies.
+        #[cfg(target_arch = "wasm32")]
+        let bytes = res.bytes().await.map_err(network)?.to_vec();
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = timeout(SILENCE, res.chunk()).await.ok_or_else(silent)?.map_err(network)? {
+                bytes.extend_from_slice(&chunk);
+            }
+            bytes
+        };
         Ok(bytes)
     }
 

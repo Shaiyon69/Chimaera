@@ -1,6 +1,6 @@
 # The plugins stay outside, as before: only the chat crate is worked on together with the app.
 [workspace]
-members = ["chat"]
+members = ["chat", "chat-web"]
 default-members = [".", "chat"]
 exclude = ["plugins"]
 
@@ -53,9 +53,9 @@ roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 # shaiyon-core is private: locally git's credential manager fetches it, CI rewrites the URL to SSH with a deploy key.
-shaiyon-crypto = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
-shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
-shaiyon-ratchet = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
+shaiyon-crypto = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.1" }
+shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.1" }
+shaiyon-ratchet = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.1" }
 chd = "0.4.0"
 flate2 = "1.1.10"
 regex = "1.13.1"
@@ -84,6 +84,13 @@ tauri-winrt-notification = "0.8"
 lto = true
 codegen-units = 1
 strip = true
+
+# The website's chat code (scripts/build-chat-web.mjs): a download, so small beats fast.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+# wasm-bindgen reads a section that stripping removes; the build script strips after it.
+strip = false
 
 # From Pake: no debug info for dependencies keeps dev builds and target/ much smaller.
 # Backtraces and breakpoints in Chimaera's own code are unchanged.
