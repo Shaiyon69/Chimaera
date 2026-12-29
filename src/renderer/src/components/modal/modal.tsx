@@ -4,6 +4,7 @@ import { XIcon } from "@primer/octicons-react";
 
 import "./modal.scss";
 
+import { isWebsite } from "@renderer/device";
 import { Backdrop } from "../backdrop/backdrop";
 import { useTranslation } from "react-i18next";
 import cn from "classnames";
@@ -38,6 +39,7 @@ export function Modal({
 }: ModalProps) {
   const [isClosing, setIsClosing] = useState(false);
   const modalContentRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
   const descriptionId = useId();
 
   const { t } = useTranslation("modal");
@@ -124,6 +126,9 @@ export function Modal({
   useEffect(() => {
     if (!visible) return () => {};
     const opener = document.activeElement;
+    // Else Tab and a screen reader go on behind the dialog. The PC app keeps the focus it had.
+    if (isWebsite && !modalContentRef.current?.contains(opener))
+      modalContentRef.current?.focus();
     return () => {
       // Whatever took the focus meanwhile, such as a next modal, keeps it.
       if (document.activeElement !== document.body) return;
@@ -145,13 +150,16 @@ export function Modal({
           className
         )}
         role="dialog"
+        tabIndex={isWebsite ? -1 : undefined}
+        aria-modal={isWebsite || undefined}
+        aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         ref={modalContentRef}
         data-hydra-dialog
       >
         <div className="modal__header">
           <div className="modal__header-title">
-            <h3>{title}</h3>
+            <h3 id={titleId}>{title}</h3>
             {description && <p id={descriptionId}>{description}</p>}
           </div>
 
