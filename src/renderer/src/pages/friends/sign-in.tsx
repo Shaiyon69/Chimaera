@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 
 import { Button, TextField } from "@renderer/components";
 import { useLibrary, useUserDetails } from "@renderer/hooks";
-import { tintFor } from "../library/library-game-row";
+import chimaeraIcon from "@renderer/assets/icons/chimaera.png";
+import { resolveImageSource } from "@renderer/components/game-art/image-source";
 import { sendPasswordReset, signIn, signUp } from "./messapp/api";
 import { AUTH_ERROR_KEYS, classifyAuthError } from "./messapp/errors";
 import { useMessappUserId } from "./messapp/use-messapp";
@@ -83,16 +84,12 @@ function AuthForm() {
   };
 
   return (
-    <form className="friends__sign-in" onSubmit={submit}>
-      <span className="sign-in__logo" aria-hidden="true">
-        C
-      </span>
-      <h2 className="friends__title">
+    <form className="sign-in__form" onSubmit={submit}>
+      <img className="sign-in__logo" src={chimaeraIcon} alt="" />
+      <h1 className="sign-in__title">
         {t(isSignUp ? "sign_up_title" : "sign_in_title")}
-      </h2>
-      <p className="friends__hint">
-        {t(isSignUp ? "sign_up_description" : "sign_in_description")}
-      </p>
+      </h1>
+      <p className="sign-in__hint">{t("sign_in_description")}</p>
       {notice && (
         <p className="friends__notice" role="status">
           {notice}
@@ -121,6 +118,16 @@ function AuthForm() {
         onChange={(event) => setPassword(event.target.value)}
         error={error}
       />
+      {!isSignUp && (
+        <button
+          type="button"
+          className="friends__link sign-in__forgot"
+          disabled={busy}
+          onClick={() => void resetPassword()}
+        >
+          {t("forgot_password")}
+        </button>
+      )}
       <Button
         type="submit"
         className="sign-in__submit"
@@ -130,17 +137,7 @@ function AuthForm() {
           ? t(isSignUp ? "signing_up" : "signing_in")
           : t(isSignUp ? "sign_up" : "sign_in")}
       </Button>
-      {!isSignUp && (
-        <button
-          type="button"
-          className="friends__link"
-          disabled={busy}
-          onClick={() => void resetPassword()}
-        >
-          {t("forgot_password")}
-        </button>
-      )}
-      <p className="friends__no-account">
+      <p className="sign-in__switch">
         {t(isSignUp ? "have_account" : "no_account")}{" "}
         <button
           type="button"
@@ -155,39 +152,56 @@ function AuthForm() {
   );
 }
 
-/** Scattered badges of the games played last, so the art is the user's own library. */
-function SignInArt() {
-  const { t } = useTranslation("messapp");
+const MAX_ART = 3;
+const ART_MS = 9000;
+
+/** Wide art of the games played last, one picture at a time. */
+function SignInBackdrop() {
   const { library } = useLibrary();
-  const titles = [...library]
-    .filter((game) => !game.isDeleted)
+  const [broken, setBroken] = useState<string[]>([]);
+  const [turn, setTurn] = useState(0);
+
+  // Anyone can see this screen, so games kept private stay out of it.
+  const art = library
+    .filter(
+      (game) => !game.isDeleted && !game.isConcealed && !game.isHiddenFromOthers
+    )
     .sort(
       (a, b) =>
         new Date(b.lastTimePlayed ?? 0).getTime() -
         new Date(a.lastTimePlayed ?? 0).getTime()
     )
-    .slice(0, 6)
-    .map((game) => game.title);
+    .map((game) =>
+      [game.customHeroImageUrl, game.libraryHeroImageUrl].find(
+        (url) => url && !broken.includes(url)
+      )
+    )
+    .filter((url): url is string => Boolean(url))
+    .slice(0, MAX_ART);
+  const count = art.length;
+
+  useEffect(() => {
+    if (
+      count < 2 ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const timer = setInterval(() => setTurn((current) => current + 1), ART_MS);
+    return () => clearInterval(timer);
+  }, [count]);
 
   return (
-    <aside className="sign-in__art">
-      <div className="sign-in__badges" aria-hidden="true">
-        {titles.map((title) => {
-          const [bg, fg] = tintFor(title);
-          return (
-            <span
-              key={title}
-              className="sign-in__badge"
-              style={{ background: bg, color: fg }}
-            >
-              {title.charAt(0).toUpperCase()}
-            </span>
-          );
-        })}
-      </div>
-      <h1 className="sign-in__tagline">{t("sign_in_tagline")}</h1>
-      <p className="sign-in__tagline-body">{t("sign_in_tagline_body")}</p>
-    </aside>
+    <div className="sign-in__backdrop" aria-hidden="true">
+      {art.map((url, index) => (
+        <img
+          key={url}
+          className={`sign-in__art${index === turn % count ? " sign-in__art--shown" : ""}`}
+          src={resolveImageSource(url, Math.ceil(window.screen.height))}
+          alt=""
+          onError={() => setBroken((current) => [...current, url])}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -206,10 +220,8 @@ export default function SignIn() {
 
   return (
     <div className="sign-in">
-      <SignInArt />
-      <div className="sign-in__form">
-        <AuthForm />
-      </div>
+      <SignInBackdrop />
+      <AuthForm />
     </div>
   );
 }

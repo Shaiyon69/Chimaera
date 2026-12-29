@@ -16,7 +16,6 @@
     grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
   }
 
-  &__sign-in,
   &__unlock {
     display: flex;
     flex-direction: column;
@@ -45,13 +44,6 @@
     margin: 0;
     color: globals.$body-color;
     font-size: globals.$hint-font-size;
-  }
-
-  &__no-account {
-    margin: 0;
-    color: var(--faint);
-    font-size: globals.$small-font-size;
-    text-align: center;
   }
 
   &__list {
