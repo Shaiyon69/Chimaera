@@ -6,6 +6,7 @@
     "src/renderer/src/**/*.tsx",
     "src/big-picture/src/**/*",
     "src/big-picture/src/**/*.tsx",
+    "src/web/**/*",
     "src/preload/*.d.ts",
     "src/locales/index.ts",
     "src/shared/**/*",

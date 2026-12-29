@@ -1,0 +1,13 @@
+{
+  "coming_title": "Chimaera web is coming",
+  "coming_body": "Until then, use Chimaera on your computer or Android phone.",
+  "downloads": "Download Chimaera",
+  "windows": "Windows",
+  "linux": "Linux",
+  "android": "Android",
+  "file_ready": "Download",
+  "file_on_skibidevs": "Open Skibidevs",
+  "list_loading": "Finding the newest version…",
+  "list_ready": "Newest version: {{version}}",
+  "list_failed": "Could not find the newest version. You can still get it from the Skibidevs page."
+}
