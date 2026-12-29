@@ -1,0 +1,83 @@
+@use "../../../scss/globals.scss";
+
+.settings-admin {
+  container-type: inline-size;
+
+  p {
+    margin: 0;
+  }
+
+  &__failed {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: calc(globals.$spacing-unit * 1.5);
+  }
+
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 14px;
+    padding: 12px 0;
+
+    & + & {
+      border-top: 0.5px solid var(--line);
+    }
+
+    .profile-avatar {
+      overflow: hidden;
+      border-radius: 50%;
+    }
+  }
+
+  &__person {
+    min-width: 0;
+  }
+
+  &__title {
+    display: flex;
+    align-items: center;
+    gap: globals.$spacing-unit;
+  }
+
+  &__name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__email,
+  &__seen {
+    color: var(--muted);
+    font-size: globals.$hint-font-size;
+  }
+
+  &__email {
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  &__seen {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @container (max-width: 560px) {
+    &__row {
+      align-items: start;
+    }
+
+    &__seen {
+      grid-column: 2;
+    }
+  }
+}
