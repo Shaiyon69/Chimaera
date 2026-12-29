@@ -129,6 +129,21 @@ pub async fn remove_device(app: &impl Outside, token: &str, id: &str) -> Result<
     restore::remove_device(&server, &store, &server.user, id).await.map(|_| Value::Null)
 }
 
+/// Takes this device itself off the account's list; `restore::ONLY_DEVICE` when it is the only one.
+/// The local data stays: the caller wipes it.
+pub async fn remove_self(app: &impl Outside, token: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(app, token).await?;
+    restore::remove_self(&server, &store, &server.user).await.map(|_| Value::Null)
+}
+
+/// `true` only with proof that the account removed this device. An error proves nothing.
+pub async fn was_removed(app: &impl Outside, token: &str) -> Result<Value, String> {
+    let _busy = BUSY.lock().await;
+    let (server, store) = open(app, token).await?;
+    restore::was_removed(&server, &store, &server.user).await.map(|gone| json!(gone))
+}
+
 /// Goes into a REST filter, so only a UUID is let through.
 fn room_id(room: &str) -> Result<String, String> {
     uuid::Uuid::parse_str(room).map(|u| u.to_string()).map_err(|_| "Unknown chat".into())
@@ -264,6 +279,9 @@ pub async fn sync(app: &impl Outside, token: &str) -> Result<Value, String> {
     let swept = history::sweep(&store, &server.user)?;
     let mut rooms = receive::sync(&server, &store).await?;
     rooms.extend(swept);
+    if let Err(e) = restore::housekeeping(&server, &store, &server.user).await {
+        eprintln!("[Chat] Device use was not reported: {e}");
+    }
     remove_dead_later(server, store);
     Ok(json!(rooms))
 }

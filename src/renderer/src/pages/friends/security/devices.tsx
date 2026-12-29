@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DeviceDesktopIcon } from "@primer/octicons-react";
+import { DeviceDesktopIcon, GlobeIcon } from "@primer/octicons-react";
 
 import { Button, ConfirmationModal } from "@renderer/components";
 
@@ -26,11 +26,20 @@ export function Devices({ devices, onRemove }: Readonly<DevicesProps>) {
         {devices.map((device) => {
           return (
             <li key={device.id}>
-              <DeviceDesktopIcon size={20} />
+              {device.browser ? (
+                <GlobeIcon size={20} />
+              ) : (
+                <DeviceDesktopIcon size={20} />
+              )}
               <div className="chat-security__device">
                 <span className="chat-security__device-name">
                   {device.name}
                 </span>
+                {device.browser && (
+                  <span className="chat-security__text">
+                    {t("device_browser")}
+                  </span>
+                )}
                 {device.current && (
                   <span className="chat-security__text">
                     {t("this_device")}

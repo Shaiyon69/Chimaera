@@ -135,6 +135,8 @@ declare global {
     id: string;
     name: string;
     current: boolean;
+    /** A browser, not an installed app. */
+    browser: boolean;
   }
 
   /** Mirrors shaiyon-ratchet's `Content`; Rust validates it. */

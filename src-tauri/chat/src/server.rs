@@ -8,9 +8,22 @@ use serde_json::{Value, json};
 use shaiyon_ratchet::{DeviceList, Envelope, PublicDevice, SignedKey};
 use std::collections::HashMap;
 
+/// Days without use after which a browser leaves the account's device list. Apps stay.
+const BROWSER_IDLE_DAYS: i64 = 60;
+
 pub struct OwnDevice {
     pub id: String,
     pub name: String,
+    /// A browser, not an installed app.
+    pub browser: bool,
+    /// Whole days since its last use, by the server's clock.
+    pub idle_days: i64,
+}
+
+impl OwnDevice {
+    pub fn stale(&self) -> bool {
+        self.browser && self.idle_days >= BROWSER_IDLE_DAYS
+    }
 }
 
 /// One `chat_send` call: a message, edit or reaction for every device of the room's members.
@@ -173,8 +186,12 @@ pub trait Server {
     /// The list version and list of several accounts in one read. An account without one is left
     /// out; a list that does not parse is `None`, with its version, which `chat_send` still checks.
     async fn device_lists(&self, users: &[String]) -> Result<HashMap<String, (u64, Option<DeviceList>)>, String>;
+    /// The one used last comes first.
     async fn own_devices(&self) -> Result<Vec<OwnDevice>, String>;
+    /// Joins as a browser when this crate runs in one, else as an app.
     async fn register_device(&self, device: &PublicDevice, name: &str) -> Result<(), String>;
+    /// Tells the server this device was used now.
+    async fn device_used(&self, device: &str) -> Result<(), String>;
     async fn publish_device_list(&self, list: &DeviceList) -> Result<(), String>;
     /// Returns how many one-time keys the device now has on the server.
     async fn upload_keys(&self, device: &str, keys: &[SignedKey]) -> Result<i64, String>;
@@ -335,17 +352,37 @@ impl Server for Rest {
     }
 
     async fn own_devices(&self) -> Result<Vec<OwnDevice>, String> {
-        let rows = self.send(self.request(reqwest::Method::GET, "chat_devices?select=id,name")).await?;
+        let rows = match self.send(self.request(reqwest::Method::GET, "chat_devices?select=id,name,kind,idle_days&order=last_used_at.desc")).await {
+            // Before the browser migration is deployed every device is an app.
+            Err(e) if e.starts_with("42703") => self.send(self.request(reqwest::Method::GET, "chat_devices?select=id,name")).await?,
+            other => other?,
+        };
         Ok(rows
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|r| Some(OwnDevice { id: r["id"].as_str()?.into(), name: r["name"].as_str()?.into() }))
+            .filter_map(|r| {
+                Some(OwnDevice {
+                    id: r["id"].as_str()?.into(),
+                    name: r["name"].as_str()?.into(),
+                    browser: r["kind"] == "browser",
+                    idle_days: r["idle_days"].as_i64().unwrap_or(0),
+                })
+            })
             .collect())
     }
 
     async fn register_device(&self, device: &PublicDevice, name: &str) -> Result<(), String> {
-        self.rpc("chat_register_device", json!({ "p_public": device, "p_name": name })).await.map(drop)
+        let mut args = json!({ "p_public": device, "p_name": name });
+        // Apps leave the kind out, so they also work before the browser migration is deployed.
+        if cfg!(target_arch = "wasm32") {
+            args["p_kind"] = json!("browser");
+        }
+        self.rpc("chat_register_device", args).await.map(drop)
+    }
+
+    async fn device_used(&self, device: &str) -> Result<(), String> {
+        self.rpc("chat_device_used", json!({ "p_device": device })).await.map(drop)
     }
 
     async fn publish_device_list(&self, list: &DeviceList) -> Result<(), String> {
