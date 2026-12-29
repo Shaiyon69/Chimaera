@@ -24,6 +24,8 @@
     "postinstall": "node ./scripts/postinstall.cjs",
     "dev:big-picture": "vite dev src/big-picture",
     "prepare": "husky",
+    "web:dev": "vite --config vite.web.config.ts",
+    "web:build": "vite build --config vite.web.config.ts",
     "tauri:dev": "tauri dev",
     "tauri:build": "node scripts/fetch-companions.mjs && tauri build",
     "companions": "node scripts/fetch-companions.mjs",

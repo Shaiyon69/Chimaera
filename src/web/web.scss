@@ -1,0 +1,122 @@
+@use "../renderer/src/scss/globals.scss";
+@use "../renderer/src/scss/tokens.scss";
+
+// The app's default look: the "chimaera" preset in themes.ts. Importing that file would bring in
+// the launcher's theme code, and the page's security policy refuses styles added by a script.
+:root {
+  --bg: #121212;
+  --text: #e6e6ea;
+  --muted: #b6bac4;
+  --glass-1: #1b1c1f;
+  --fill: #24262b;
+  --rim: 0 0 transparent;
+  --accent: #adc6ff;
+  --accent-text: #adc6ff;
+}
+
+// tokens.scss hides scrollbars for the app window; a website keeps the browser's own.
+html {
+  scrollbar-width: auto;
+  // Any value but auto also overrides the ::-webkit-scrollbar rule there.
+  scrollbar-color: var(--fill) var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--muted);
+  font:
+    400 16px/1.5 "Figtree",
+    sans-serif;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1,
+h2 {
+  color: var(--text);
+  font-family: "Outfit", "Figtree", sans-serif;
+  font-weight: 500;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(32px, 9vw, 44px);
+  line-height: 1.1;
+}
+
+h2 {
+  font-size: 20px;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: globals.$spacing-unit * 2;
+  min-height: 100dvh;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 32px max(16px, env(safe-area-inset-right)) 32px
+    max(16px, env(safe-area-inset-left));
+
+  &__brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: globals.$spacing-unit;
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 600;
+  }
+}
+
+.downloads {
+  margin-top: globals.$spacing-unit * 3;
+
+  ul {
+    @include globals.surface;
+    margin: 16px 0 0;
+    padding: globals.$spacing-unit;
+    list-style: none;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: globals.$spacing-unit 12px;
+    border-radius: 12px;
+    color: var(--text);
+    text-decoration: none;
+    transition: background-color 0.18s var(--ease);
+
+    &:hover {
+      background: var(--fill);
+    }
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+
+  &__system {
+    font-weight: 600;
+  }
+
+  &__action {
+    margin-left: auto;
+    color: var(--accent-text);
+    font-size: 14px;
+    text-align: right;
+  }
+}
