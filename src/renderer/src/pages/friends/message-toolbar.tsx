@@ -2,13 +2,14 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   KebabHorizontalIcon,
+  PencilIcon,
   ReplyIcon,
   SmileyIcon,
   XIcon,
 } from "@primer/octicons-react";
 
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
-import { QUICK_REACTIONS } from "./messapp/reactions-core";
+import { useQuickReactions } from "./messapp/quick-reactions";
 
 export interface MessageAction {
   id: string;
@@ -26,6 +27,7 @@ interface MessageToolbarProps {
   myReaction?: string;
   onReply: () => void;
   onReact: (emoji: string) => void;
+  onEditReactions: () => void;
   /** The rest of what this message allows, shared with the right-click menu. */
   actions: MessageAction[];
 }
@@ -39,9 +41,11 @@ export function MessageToolbar({
   myReaction,
   onReply,
   onReact,
+  onEditReactions,
   actions,
 }: Readonly<MessageToolbarProps>) {
   const { t } = useTranslation("messapp");
+  const quickReactions = useQuickReactions();
   const [picking, setPicking] = useState(false);
   const afterCloseRef = useRef<(() => void) | null>(null);
 
@@ -56,7 +60,7 @@ export function MessageToolbar({
         role="group"
         aria-label={t("react")}
       >
-        {QUICK_REACTIONS.map((emoji, index) => (
+        {quickReactions.map((emoji, index) => (
           <button
             key={emoji}
             type="button"
@@ -74,6 +78,19 @@ export function MessageToolbar({
             {emoji}
           </button>
         ))}
+        <button
+          type="button"
+          className="friends__tool"
+          aria-label={t("quick_reactions")}
+          title={t("quick_reactions")}
+          onKeyDown={closeOnEscape}
+          onClick={() => {
+            setPicking(false);
+            onEditReactions();
+          }}
+        >
+          <PencilIcon size={14} />
+        </button>
         <button
           type="button"
           className="friends__tool"

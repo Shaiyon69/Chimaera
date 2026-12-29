@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  QUICK_REACTIONS,
+  asEmoji,
   groupReactions,
   nextReaction,
+  replaceQuickReaction,
+  savedQuickReactions,
   withReaction,
 } from "./reactions-core.js";
 
@@ -13,6 +17,27 @@ const both = [
 ];
 
 describe("reactions", () => {
+  it("takes exactly one emoji", () => {
+    for (const emoji of ["🔥", "❤️", "👍🏽", "👨‍👩‍👧", "🇵🇭"])
+      assert.equal(asEmoji(` ${emoji}`), emoji);
+    for (const text of ["", "a", "5", "🔥🔥", "🔥a", "🇵"])
+      assert.equal(asEmoji(text), null);
+  });
+
+  it("changes one quick reaction and never holds one twice", () => {
+    const changed = replaceQuickReaction(QUICK_REACTIONS, 1, "🔥");
+    assert.deepEqual(changed, ["❤️", "🔥", "😮", "😢", "😡", "👍"]);
+    assert.deepEqual(replaceQuickReaction(changed, 0, "👍"), [
+      ...["👍", "🔥", "😮", "😢", "😡", "❤️"],
+    ]);
+    assert.deepEqual(savedQuickReactions(changed), changed);
+  });
+
+  it("falls back to the usual six when the saved ones are broken", () => {
+    for (const saved of [[], ["🔥"], Array(6).fill("🔥"), [..."abcdef"]])
+      assert.equal(savedQuickReactions(saved), QUICK_REACTIONS);
+  });
+
   it("groups the same emoji and marks mine", () => {
     assert.deepEqual(groupReactions(both, "me"), [
       { emoji: "👍", count: 2, mine: true },

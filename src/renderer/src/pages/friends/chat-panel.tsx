@@ -153,7 +153,6 @@ import { loadSealedFile } from "./messapp/sealed-file";
 import { firstLink, isOnlyLink } from "./messapp/link-preview-core";
 import { hideMessage, readHidden } from "./messapp/hidden-messages";
 import {
-  QUICK_REACTIONS,
   groupReactions,
   nextReaction,
   withReaction,
@@ -186,6 +185,9 @@ import { ReportModal } from "./report-modal";
 import { reportedContent, type ReportTarget } from "./messapp/report-core";
 import { playSent } from "./messapp/chat-sounds";
 import { MessageToolbar, type MessageAction } from "./message-toolbar";
+import { useQuickReactions } from "./messapp/quick-reactions";
+import { QuickReactionsModal } from "./quick-reactions-modal";
+import { ReactBar } from "./react-bar";
 import { useTouchGestures } from "./use-touch-gestures";
 import { SpoilerImage } from "./spoiler-image";
 import { CameraCapture } from "./camera-capture";
@@ -1345,6 +1347,8 @@ export function ChatPanel({
     },
   });
   const closeMenu = useCallback(() => setMenu(null), []);
+  const quickReactions = useQuickReactions();
+  const [editingReactions, setEditingReactions] = useState(false);
 
   const rowRef = useRef({} as RowActions);
 
@@ -1934,7 +1938,7 @@ export function ChatPanel({
     const last = lastTapRef.current;
     const double = last.id === line.id && Date.now() - last.at < DOUBLE_TAP_MS;
     lastTapRef.current = { id: double ? "" : line.id, at: Date.now() };
-    if (double && !line.status) void react(line, QUICK_REACTIONS[0]);
+    if (double && !line.status) void react(line, quickReactions[0]);
     setSelectedId((id) => (id === line.id ? null : line.id));
   };
 
@@ -2903,6 +2907,7 @@ export function ChatPanel({
                             onReact={(emoji) =>
                               void rowRef.current.react(line, emoji)
                             }
+                            onEditReactions={() => setEditingReactions(true)}
                             actions={actionsFor(line)}
                           />
                         )}
@@ -3509,31 +3514,25 @@ export function ChatPanel({
             ...actionsFor(menuLine, menu.selection),
           ]}
         >
-          <div
-            className="friends__react-bar"
-            role="group"
-            aria-label={t("react")}
-          >
-            {QUICK_REACTIONS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                className="friends__tool"
-                aria-label={t("react_with", { emoji })}
-                aria-pressed={menuLine.reactions.some(
-                  (r) => r.profile_id === userId && r.emoji === emoji
-                )}
-                onClick={() => {
-                  closeMenu();
-                  void react(menuLine, emoji);
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
+          <ReactBar
+            myReaction={
+              menuLine.reactions.find((r) => r.profile_id === userId)?.emoji
+            }
+            onReact={(emoji) => {
+              closeMenu();
+              void react(menuLine, emoji);
+            }}
+            onEdit={() => {
+              closeMenu();
+              setEditingReactions(true);
+            }}
+          />
         </ContextMenu>
       )}
+      <QuickReactionsModal
+        visible={editingReactions}
+        onClose={() => setEditingReactions(false)}
+      />
 
       <ConfirmationModal
         visible={confirming !== null}

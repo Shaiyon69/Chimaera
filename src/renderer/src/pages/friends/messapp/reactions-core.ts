@@ -6,6 +6,43 @@ export interface MessageReaction {
 /** The same six, in the same order, as MESSAPP's quick reactions. */
 export const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "😡", "👍"];
 
+/** What the picker offers; any other emoji can be typed. */
+export const REACTION_CHOICES = [
+  ...["❤️", "😂", "😮", "😢", "😡", "👍", "👎", "👏"],
+  ...["🔥", "🎉", "💯", "✅", "👀", "🙏", "💪", "🤝"],
+  ...["😍", "🥰", "😘", "😊", "😎", "🤩", "🥳", "😉"],
+  ...["🤣", "😅", "😭", "🥺", "😱", "🤯", "😴", "🤔"],
+  ...["🙄", "😬", "🤡", "💀", "💩", "👻", "🤮", "😤"],
+  ...["🎮", "🏆", "⚔️", "🐐", "🦁", "🐍", "⭐", "💔"],
+];
+
+/** The emoji when `text` is exactly one. */
+export const asEmoji = (text: string): string | null => {
+  const emoji = text.trim();
+  if (!/^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})/u.test(emoji))
+    return null;
+  return [...new Intl.Segmenter().segment(emoji)].length === 1 ? emoji : null;
+};
+
+/** What was saved, or the usual six when that is not six different emojis. */
+export const savedQuickReactions = (saved: string[]) =>
+  saved.length === QUICK_REACTIONS.length &&
+  new Set(saved).size === saved.length &&
+  saved.every(asEmoji)
+    ? saved
+    : QUICK_REACTIONS;
+
+/** Puts `emoji` at `place`; one that is already in the row trades places. */
+export const replaceQuickReaction = (
+  quick: string[],
+  place: number,
+  emoji: string
+) =>
+  quick.map((old, index) => {
+    if (index === place) return emoji;
+    return old === emoji ? quick[place] : old;
+  });
+
 /** One chip per emoji, in the order each was first used. */
 export const groupReactions = (reactions: MessageReaction[], myId: string) => {
   const chips = new Map<string, { count: number; mine: boolean }>();

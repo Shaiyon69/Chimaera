@@ -42,6 +42,8 @@ import { GIFS_ENABLED, GifModal } from "./gif-modal";
 import { MediaEditor } from "./media-editor";
 import { MessageText } from "./message-text";
 import { MessageToolbar, type MessageAction } from "./message-toolbar";
+import { QuickReactionsModal } from "./quick-reactions-modal";
+import { ReactBar } from "./react-bar";
 import {
   MESSAGE_PAGE_SIZE,
   deleteMessage,
@@ -75,7 +77,6 @@ import { dayDiff, groupLines } from "./messapp/message-groups";
 import { useMinuteClock } from "./messapp/presence";
 import { shownName } from "./messapp/profile-merge";
 import {
-  QUICK_REACTIONS,
   groupReactions,
   nextReaction,
   withReaction,
@@ -1125,6 +1126,7 @@ function Conversation({
     },
   });
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [editingReactions, setEditingReactions] = useState(false);
   const menuLine = menu && lineOf(menu.id);
 
   // Phone: the header and composer float over the messages, which pad by their heights.
@@ -1261,6 +1263,7 @@ function Conversation({
               }
               onReply={() => setComposing({ mode: "reply", line })}
               onReact={(emoji) => void react(line, emoji)}
+              onEditReactions={() => setEditingReactions(true)}
               actions={actionsFor(line)}
             />
           )}
@@ -1688,31 +1691,25 @@ function Conversation({
             ...actionsFor(menuLine),
           ]}
         >
-          <div
-            className="friends__react-bar"
-            role="group"
-            aria-label={t("react")}
-          >
-            {QUICK_REACTIONS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                className="friends__tool"
-                aria-label={t("react_with", { emoji })}
-                aria-pressed={menuLine.reactions.some(
-                  (r) => r.profile_id === userId && r.emoji === emoji
-                )}
-                onClick={() => {
-                  closeMenu();
-                  void react(menuLine, emoji);
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
+          <ReactBar
+            myReaction={
+              menuLine.reactions.find((r) => r.profile_id === userId)?.emoji
+            }
+            onReact={(emoji) => {
+              closeMenu();
+              void react(menuLine, emoji);
+            }}
+            onEdit={() => {
+              closeMenu();
+              setEditingReactions(true);
+            }}
+          />
         </ContextMenu>
       )}
+      <QuickReactionsModal
+        visible={editingReactions}
+        onClose={() => setEditingReactions(false)}
+      />
       <ConfirmationModal
         visible={deleting !== null}
         title={t(removesOther ? "remove_message" : "unsend")}
