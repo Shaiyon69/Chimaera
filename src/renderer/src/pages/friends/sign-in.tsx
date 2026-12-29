@@ -65,6 +65,7 @@ function AuthForm() {
       >
         {t(busy ? "signing_in" : "sign_in")}
       </Button>
+      <p className="sign-in__help">{t("forgot_password")}</p>
     </form>
   );
 }

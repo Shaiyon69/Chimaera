@@ -40,5 +40,18 @@
   "made_body": "Install Chimaera, then sign in with {{email}} and your password.",
   "made_web": "Your account will also work on Chimaera web when it opens. Come back to this address then.",
   "maybe_title": "Your account may be ready",
-  "maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the email and password from that try. If that does not work, ask Shaiyon for a new link."
+  "maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the email and password from that try. If that does not work, ask Shaiyon for a new link.",
+  "reset_title": "Choose a new password",
+  "reset_body": "Changing it signs you out on every device.",
+  "reset_password": "New password",
+  "reset_submit": "Change my password",
+  "reset_sending": "Changing your password…",
+  "reset_unclear": "No clear answer came back, so your password may or may not be changed. Check your connection, then try again here with the same password.",
+  "reset_dead_title": "This reset link does not work",
+  "reset_dead_body": "It was already used, was replaced or has expired. Ask Shaiyon for a new one.",
+  "reset_changed_title": "Your password is changed",
+  "reset_changed_body": "You are signed out everywhere. Open Chimaera and sign in with your new password.",
+  "reset_changed_recovery": "On a new device, you still need your recovery code to read your chats.",
+  "reset_maybe_title": "Your password may be changed",
+  "reset_maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the password from that try. If that does not work, ask Shaiyon for a new link."
 }

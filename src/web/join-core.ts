@@ -21,6 +21,13 @@ export interface Account {
 /** The web string that says what is wrong with each field. */
 export type Problems = Partial<Record<keyof Account, string>>;
 
+/** The web string that says what is wrong with a new password, or null. */
+export function passwordProblem(password: string) {
+  if (password.length < 8) return "password_short";
+  if (new TextEncoder().encode(password).length > 72) return "password_long";
+  return null;
+}
+
 /** The rules of `readAccount` in the `accounts` function, which has the last word. */
 export function accountProblems({
   username,
@@ -34,10 +41,8 @@ export function accountProblems({
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
     problems.email = "email_invalid";
   }
-  if (password.length < 8) problems.password = "password_short";
-  else if (new TextEncoder().encode(password).length > 72) {
-    problems.password = "password_long";
-  }
+  const wrong = passwordProblem(password);
+  if (wrong) problems.password = wrong;
   return problems;
 }
 

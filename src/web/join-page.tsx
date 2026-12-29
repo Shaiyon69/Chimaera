@@ -1,15 +1,9 @@
-import { WarningCircleIcon } from "@phosphor-icons/react";
-import {
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import "../renderer/src/components/button/button.scss";
 import { TextField } from "../renderer/src/components/text-field/text-field";
+import { askAccounts } from "./accounts";
 import { Downloads, SupportedDevices } from "./downloads";
 import {
   accountProblems,
@@ -19,32 +13,7 @@ import {
   type Problems,
 } from "./join-core";
 import { Page } from "./page";
-
-// MESSAPP_URL in the app's messapp/client.ts, which would bring in the Supabase library. The
-// function lets anyone redeem a link, so the call needs no key.
-const ACCOUNTS =
-  "https://boxhdygkyopixoejztuk.supabase.co/functions/v1/accounts";
-
-const redeem = (account: object) =>
-  fetch(ACCOUNTS, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "redeem", ...account }),
-    signal: AbortSignal.timeout(30_000),
-  })
-    .then(async (response) => ({
-      status: response.status,
-      body: (await response.json().catch(() => null)) as unknown,
-    }))
-    .catch(() => ({ status: 0, body: null }));
-
-// The icon keeps an error apart from a hint without relying on red.
-const Wrong = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <span className="join__error">
-    <WarningCircleIcon size={18} aria-hidden />
-    <span>{children}</span>
-  </span>
-);
+import { Wrong } from "./wrong";
 
 function GetChimaera() {
   const device = deviceFrom(navigator.userAgent);
@@ -89,7 +58,11 @@ export function JoinPage({ token }: Readonly<{ token: string | null }>) {
 
     setSending(true);
     setEmail(account.email.trim());
-    const { status, body } = await redeem({ token, ...account });
+    const { status, body } = await askAccounts({
+      action: "redeem",
+      token,
+      ...account,
+    });
     const next = joinAnswer(status, body, unclear);
     setSending(false);
     setAnswer(next);
@@ -138,7 +111,7 @@ export function JoinPage({ token }: Readonly<{ token: string | null }>) {
     <Page title={t("join_title")}>
       <p>{t("join_body")}</p>
       {/* noValidate: the browser's own messages show one field at a time and skip our words. */}
-      <form className="join" ref={form} noValidate onSubmit={submit}>
+      <form className="link-form" ref={form} noValidate onSubmit={submit}>
         <TextField
           {...field("username")}
           label={t("name")}

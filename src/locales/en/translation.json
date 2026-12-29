@@ -3226,6 +3226,7 @@
     "password": "Password",
     "sign_in": "Sign in",
     "signing_in": "Signing in...",
+    "forgot_password": "Forgot your password? Ask Shaiyon for a reset link.",
     "sign_in_failed": "Incorrect email or password.",
     "account_suspended": "This account is suspended.",
     "change_password": "Change password",
