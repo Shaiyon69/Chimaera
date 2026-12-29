@@ -215,7 +215,7 @@ export function ProfileHero() {
                   {t("edit_profile")}
                 </button>
               )}
-              {userProfile && (
+              {isMe && userProfile && (
                 <button
                   type="button"
                   className="profile-hero__icon-button"
