@@ -45,6 +45,8 @@ pub struct World {
     pub fail_removes: AtomicBool,
     /// The next DM send is turned away because the access token ran out.
     pub expire_next_send: AtomicBool,
+    /// Runs when a DM reaches the server, before anything else.
+    pub on_deliver: Mutex<Option<fn()>>,
     /// Storage path to bytes.
     pub files: Mutex<HashMap<String, Vec<u8>>>,
     /// The expiry each message was delivered with.
@@ -294,6 +296,9 @@ impl Server for Fake {
     }
 
     async fn deliver(&self, out: &Outgoing) -> Result<(), String> {
+        if let Some(arrived) = *self.world.on_deliver.lock().unwrap() {
+            arrived();
+        }
         if self.world.expire_next_send.swap(false, Ordering::SeqCst) {
             return Err("PGRST303: JWT expired".into());
         }

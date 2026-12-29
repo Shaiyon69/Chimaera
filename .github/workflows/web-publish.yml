@@ -4,6 +4,7 @@ name: Publish website
 # - Started by hand on main: the public address.
 # - A push to the web branch: the test address, behind the owner's Vercel login.
 # App releases never start this, and this never starts an app release.
+# SKIBI_CORE_SSH_KEY: read-only deploy key of the private shaiyon-core repo, for the chat code.
 # VERCEL_TOKEN: Vercel token limited to the chimaera project. VERCEL_ORG_ID, VERCEL_PROJECT_ID: its team and project ids.
 
 on:
@@ -45,6 +46,30 @@ jobs:
 
       - name: Typecheck
         run: yarn typecheck
+
+      - name: Install Rust for WebAssembly
+        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+
+      # The only step that sees the read-only key of the private shaiyon-core repo. It downloads and
+      # runs nothing: the crates' own build code runs in the next step, which finds them on disk.
+      - name: Download the chat code's crates
+        working-directory: src-tauri
+        env:
+          SKIBI_CORE_SSH_KEY: ${{ secrets.SKIBI_CORE_SSH_KEY }}
+          # GitHub's host key, from https://api.github.com/meta.
+          GITHUB_HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.git@github.com:Shaiyon69/shaiyon-core.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/Shaiyon69/shaiyon-core
+        run: |
+          test -n "$SKIBI_CORE_SSH_KEY" || { echo "::error::Set the SKIBI_CORE_SSH_KEY secret"; exit 1; }
+          eval "$(ssh-agent -s)" >/dev/null
+          trap 'ssh-agent -k >/dev/null' EXIT
+          ssh-add -q - <<<"$SKIBI_CORE_SSH_KEY"
+          unset SKIBI_CORE_SSH_KEY
+          echo "$GITHUB_HOST_KEY" >"$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          cargo +stable fetch --locked --target wasm32-unknown-unknown
 
       - name: Build the website
         run: yarn web:build
