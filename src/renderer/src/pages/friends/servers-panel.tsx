@@ -24,6 +24,7 @@ import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import {
+  channelWarmer,
   deleteServer,
   getInviteCode,
   leaveServer,
@@ -199,6 +200,10 @@ export function ServersPanel({
           type="button"
           className={`friends__select ${active ? "friends__select--active" : ""}`}
           aria-current={active ? "true" : undefined}
+          onPointerEnter={() => {
+            if (!active) channelWarmer.warm(channel.id);
+          }}
+          onPointerLeave={channelWarmer.cancel}
           onClick={() => onSelectChannel(channel.id)}
         >
           {isPrivate(channel.access ?? channel.category.access) ? (

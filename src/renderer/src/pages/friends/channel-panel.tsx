@@ -87,6 +87,7 @@ import {
   channelFileUrl,
   createPoll,
   findMyPoll,
+  channelWarmer,
   fetchChannelMessages,
   fetchChannelMessagesById,
   loadChannelFile,
@@ -533,7 +534,9 @@ function Conversation({
   const load = useCallback(async () => {
     const known = new Map(linesRef.current.map((l) => [l.id, l]));
     try {
-      const page = await fetchChannelMessages(channelId, threadId);
+      const page = await (threadId || loadedRef.current
+        ? fetchChannelMessages(channelId, threadId)
+        : channelWarmer.take(channelId));
       if (!aliveRef.current) return;
       const { gap, lines: next } = refreshLines(
         linesRef.current,
