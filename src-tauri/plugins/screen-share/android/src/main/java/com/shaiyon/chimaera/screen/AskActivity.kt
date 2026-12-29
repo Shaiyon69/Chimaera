@@ -11,6 +11,9 @@ import android.os.Bundle
  * Chimaera itself brings that screen forward and closes the dialog above it, which cancels the share.
  */
 class AskActivity : Activity() {
+  /** From then on `asked` can be the next request, which is not this one's to refuse. */
+  private var answered = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     if (savedInstanceState != null) return
@@ -21,6 +24,7 @@ class AskActivity : Activity() {
   @Deprecated("Deprecated in Java")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
+    answered = true
     val asked = asked
     Companion.asked = null
     if (resultCode == RESULT_OK && data != null && asked != null) {
@@ -35,7 +39,7 @@ class AskActivity : Activity() {
 
   override fun onDestroy() {
     // Swept away without an answer. Not while it is only being made again.
-    if (isFinishing) {
+    if (isFinishing && !answered) {
       asked?.invoke?.reject("Not allowed")
       asked = null
     }
