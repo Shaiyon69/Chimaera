@@ -323,6 +323,11 @@ mod send {
             let line = history::get(&pc.store, "r1", &id).unwrap().unwrap();
             assert_eq!((line.at, line.call), (1000, Some(call.clone())));
         }
+
+        // A made-up time must not break the history page.
+        let body = Body { content: text("Call"), extras: Extras { call: Some(CallRecord { at: i64::MIN, ..call }), ..Default::default() } };
+        history::apply(&bob.store, "r1", "bad", "ana", 5, &body).unwrap();
+        assert_eq!(history::get(&bob.store, "r1", "bad").unwrap().unwrap().at, 0);
     }
 
     #[tokio::test]

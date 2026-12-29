@@ -359,7 +359,8 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 id: id.into(),
                 from_user: from_user.into(),
                 // It can be read long after, on a phone that was off.
-                at: body.extras.call.as_ref().map_or(at, |call| call.at.min(at)),
+                // The sender picks it, and a date out of range breaks the whole page.
+                at: body.extras.call.as_ref().map_or(at, |call| call.at.min(at).max(0)),
                 text: text.clone(),
                 reply_to: reply_to.clone(),
                 files: files.clone(),
