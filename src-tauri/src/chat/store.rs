@@ -230,4 +230,28 @@ mod tests {
         assert!(ChatStore::open(&path, "u1", &fresh).is_err());
         assert_eq!(fresh.get(&key_name("u1")).unwrap(), None);
     }
+
+    #[test]
+    fn opens_a_database_made_by_the_released_version() {
+        // Made with this file's code on rusqlite 0.32 (SQLite 3.46) and copied while still open,
+        // so the newest rows are only in the -wal file, as after a crash. The key is a throwaway.
+        let (dir, path) = file();
+        std::fs::write(&path, include_bytes!("../fixtures/rusqlite-0.32/chat.db")).unwrap();
+        std::fs::write(dir.0.join("chat.db-wal"), include_bytes!("../fixtures/rusqlite-0.32/chat.db-wal")).unwrap();
+        let secrets = MemoryStore::default();
+        secrets.set(&key_name("u1"), include_bytes!("../fixtures/rusqlite-0.32/chat-key.json")).unwrap();
+
+        // The second round reads what the new version itself wrote back.
+        for round in 0..2 {
+            let store = ChatStore::open(&path, "u1", &secrets).unwrap();
+            assert_eq!(store.get("device", "state").unwrap().unwrap(), b"newest ratchet");
+            assert_eq!(store.get("cache", "big").unwrap().unwrap(), [7; 20_000]);
+            assert_eq!(store.get("contact", "deleted").unwrap(), None);
+            assert_eq!(store.list("contact").unwrap().len(), 30 + round);
+            let mut kinds = store.kinds("").unwrap();
+            kinds.sort();
+            assert_eq!(kinds, ["cache", "contact", "device"]);
+            store.put("contact", "new", b"new").unwrap();
+        }
+    }
 }
