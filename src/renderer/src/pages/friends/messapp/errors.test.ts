@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { classifyAuthError, classifyUnlockError } from "./errors.js";
+import {
+  classifyAuthError,
+  classifyUnlockError,
+  isSuspended,
+} from "./errors.js";
 
 describe("classifyAuthError", () => {
   it("names the cases it recognises", () => {
@@ -52,6 +56,42 @@ describe("classifyAuthError", () => {
   it("falls back to unknown", () => {
     assert.equal(classifyAuthError(new Error("boom")), "unknown");
     assert.equal(classifyAuthError("boom"), "unknown");
+  });
+});
+
+describe("isSuspended", () => {
+  it("knows the refusal of a data request and of a sign-in", () => {
+    // A data request answers with a plain object, not an Error.
+    assert.equal(
+      isSuspended({
+        code: "account_suspended",
+        message: "This account is suspended",
+      }),
+      true
+    );
+    assert.equal(
+      isSuspended(
+        Object.assign(new Error("User is banned"), { code: "user_banned" })
+      ),
+      true
+    );
+  });
+
+  it("leaves every other failure alone", () => {
+    const others = [
+      null,
+      undefined,
+      "account_suspended",
+      new TypeError("Failed to fetch"),
+      // Offline, as a data request reports it.
+      { code: "", message: "TypeError: Failed to fetch" },
+      // A server without own_web_access.
+      { code: "PGRST202", message: "Could not find the function" },
+      { code: "42501", message: "permission denied" },
+      { code: "PGRST303", message: "JWT expired" },
+      { message: "This account is suspended" },
+    ];
+    for (const err of others) assert.equal(isSuspended(err), false);
   });
 });
 

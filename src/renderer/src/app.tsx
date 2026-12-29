@@ -93,6 +93,7 @@ import {
 } from "./pages/friends/messapp/library-sync";
 import { restoreProfileFromFriends } from "./pages/friends/messapp/sync-profile";
 import { useRemoteHost } from "./pages/friends/messapp/device-remote";
+import { useSuspensionCheck } from "./pages/friends/messapp/use-suspension-check";
 import { PcRemoteProvider } from "./pages/library/pc-remote-provider";
 import { useRichPresence } from "./rich-presence";
 
@@ -184,6 +185,7 @@ export function App() {
   useLibraryMirror(isMobile ? messappUserId : null);
   useRemoteHost(isMobile ? null : messappUserId);
   useChatSetup(messappUserId);
+  useSuspensionCheck(messappUserId);
 
   useEffect(() => {
     if (!messappUserId) return;

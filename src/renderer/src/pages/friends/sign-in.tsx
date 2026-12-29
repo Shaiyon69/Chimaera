@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 import { Button, TextField } from "@renderer/components";
@@ -16,7 +16,11 @@ function AuthForm() {
   const { t } = useTranslation("messapp");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // Set by the suspension check, which signed this person out.
+  const { state } = useLocation();
+  const [error, setError] = useState<string | null>(
+    state?.suspended ? t("account_suspended") : null
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

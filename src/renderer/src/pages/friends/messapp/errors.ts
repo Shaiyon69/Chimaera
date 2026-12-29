@@ -3,6 +3,13 @@
 export const isNetworkError = (err: unknown) =>
   err instanceof Error && /failed to fetch|network/i.test(err.message);
 
+/** `account_suspended` refuses a data request, `user_banned` a sign-in. */
+export const isSuspended = (err: unknown) =>
+  typeof err === "object" &&
+  err !== null &&
+  "code" in err &&
+  (err.code === "account_suspended" || err.code === "user_banned");
+
 export type AuthErrorKind =
   | "invalid_credentials"
   | "suspended"
@@ -27,7 +34,7 @@ export const classifyAuthError = (err: unknown): AuthErrorKind => {
   if (isNetworkError(err)) return "network";
   if (!(err instanceof Error)) return "unknown";
   if (err.message === "Invalid login credentials") return "invalid_credentials";
-  if ("code" in err && err.code === "user_banned") return "suspended";
+  if (isSuspended(err)) return "suspended";
   // "For security purposes, you can only request this after 40 seconds."
   if (/rate limit|too many|security purposes/i.test(err.message)) {
     return "rate_limited";
