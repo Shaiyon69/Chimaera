@@ -4,6 +4,7 @@ import cn from "classnames";
 
 import { GameArt } from "@renderer/components/game-art/game-art";
 import { useMobileLayout } from "@renderer/device";
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import type { MessappProfile } from "./messapp/api";
 import { steamArt } from "./messapp/friend-profile-core";
@@ -105,15 +106,18 @@ function CardBody({
 
   return (
     <>
-      <GameArt
-        className={cn("active-friends__art", {
-          "active-friends__art--past": !playing,
-        })}
-        sources={[
-          art && `${art}/library_hero.jpg`,
-          playing?.iconUrl ?? last?.icon_url,
-        ]}
-      />
+      {/* The website's security policy refuses pictures from the game stores. */}
+      {!isWebsite && (
+        <GameArt
+          className={cn("active-friends__art", {
+            "active-friends__art--past": !playing,
+          })}
+          sources={[
+            art && `${art}/library_hero.jpg`,
+            playing?.iconUrl ?? last?.icon_url,
+          ]}
+        />
+      )}
       {children}
       <span className="active-friends__text">
         <span className="active-friends__name">{firstName(profile)}</span>

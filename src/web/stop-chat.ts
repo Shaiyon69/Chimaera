@@ -1,4 +1,5 @@
 import { messapp } from "@renderer/pages/friends/messapp/client";
+import { resetUnread } from "@renderer/pages/friends/messapp/unread";
 
 /**
  * Everything that must end when the page locks or the person leaves: put it here, a call first,
@@ -7,4 +8,6 @@ import { messapp } from "@renderer/pages/friends/messapp/client";
  */
 export const stopChat = () => {
   void messapp.removeAllChannels();
+  // The next person to sign in here must not see this one's unread marks.
+  resetUnread();
 };

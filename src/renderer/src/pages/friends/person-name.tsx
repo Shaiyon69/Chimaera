@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { isWebsite } from "@renderer/device";
+
 interface PersonNameProps {
   id: string;
   name: string;
@@ -13,7 +15,9 @@ export function PersonName({ id, name, isFriend }: Readonly<PersonNameProps>) {
   const { t } = useTranslation("user_profile");
   const navigate = useNavigate();
 
-  if (!isFriend) return <span className="friends__name">{name}</span>;
+  // The website has no profile page.
+  if (!isFriend || isWebsite)
+    return <span className="friends__name">{name}</span>;
   return (
     <button
       type="button"

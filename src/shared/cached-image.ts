@@ -17,6 +17,11 @@ export const cachedImage = <T extends string | null | undefined>(url: T): T => {
       };
     }
   ).__TAURI_INTERNALS__;
+  // A website has no disk cache but the browser's own.
+  const { platform } =
+    (globalThis as { __CHIMAERA_PROCESS__?: { platform?: string } })
+      .__CHIMAERA_PROCESS__ ?? {};
+  if (platform === "web") return url;
   if (tauri) return tauri.convertFileSrc(url, CACHED_IMAGE_SCHEME) as T;
   return `${CACHED_IMAGE_SCHEME}:${encodeURIComponent(url)}` as T;
 };

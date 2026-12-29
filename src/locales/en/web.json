@@ -63,7 +63,11 @@
   "retry": "Try again",
   "no_access_title": "Your account has no access to Chimaera web",
   "no_access_body": "Ask Shaiyon to turn it on. Until then, use Chimaera on your computer or Android phone.",
-  "open_title": "You are signed in",
-  "open_body": "Your chats will open here soon.",
-  "sign_out": "Sign out"
+  "sign_out": "Sign out",
+  "settings_privacy": "Privacy",
+  "settings_account": "Account",
+  "sign_out_title": "Sign out here?",
+  "sign_out_body": "This signs you out in this browser. Your other devices stay signed in.",
+  "cancel": "Cancel",
+  "built": "Chimaera web, made on {{date}}"
 }

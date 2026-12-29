@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { isAndroidApp } from "@renderer/device";
+import { hasEncryptedChats, isAndroidApp, isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import {
@@ -123,6 +123,7 @@ export function useDmInbox() {
 
     /** What a message is, for its toast. Only this device can read it. */
     const describe = async (peer: string, message: InboxMessage) => {
+      if (!hasEncryptedChats) return "sent_message";
       const username = myNameIn.get(peer);
       try {
         const token = await chatToken();
@@ -173,6 +174,8 @@ export function useDmInbox() {
     };
 
     const raise = async (toast: Parameters<typeof showChatToast>[0]) => {
+      // shortcut: no notification on the website, only the sound, until it has its own
+      if (isWebsite) return playReceived();
       try {
         await showChatToast(toast);
         // Windows and Android play their own sound with a notification.

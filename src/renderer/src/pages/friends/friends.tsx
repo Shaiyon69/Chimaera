@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CommentDiscussionIcon } from "@primer/octicons-react";
@@ -7,11 +7,12 @@ import { useLastMessages } from "./messapp/use-last-messages";
 import { useMessapp } from "./messapp/use-messapp";
 import { usePresence } from "./messapp/presence";
 import { setViewingPeer } from "./messapp/unread";
-import { groupProfile } from "./messapp/groups-core";
+import { groupInitials, groupProfile } from "./messapp/groups-core";
 import { refreshInbox } from "./messapp/use-dm-inbox";
 import { useGroups } from "./messapp/use-groups";
 import { useServers } from "./messapp/use-servers";
 import { ChannelPanel } from "./channel-panel";
+import { NotReadyChat } from "./not-ready-chat";
 import { GroupMembers } from "./group-members";
 import { FriendsList } from "./friends-list";
 import { ChatPanel } from "./chat-panel";
@@ -20,7 +21,12 @@ import { ChatBanner } from "./security/chat-banner";
 import type { FriendRow } from "./messapp/api";
 import type { Forward } from "./messapp/send-forward";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
-import { keepsViewInUrl, useMobileLayout } from "@renderer/device";
+import {
+  hasEncryptedChats,
+  isWebsite,
+  keepsViewInUrl,
+  useMobileLayout,
+} from "@renderer/device";
 import "./friends.scss";
 
 export default function Friends() {
@@ -45,10 +51,16 @@ export default function Friends() {
   // gesture returns to the list like any other screen. The website does it in both views,
   // because a resize can switch them while the chat is open.
   const openParam = searchParams.get("open");
+  const openRef = useRef(openParam);
+  openRef.current = openParam;
   const pushOpen = (id: string) => {
     // From one chat straight to another, Back still leads to the list.
+    // An address on the website can name a chat that is not there: then no chat is replaced.
     if (keepsViewInUrl) {
-      setSearchParams({ open: id }, { replace: Boolean(openParam) });
+      setSearchParams(
+        { open: id },
+        { replace: Boolean(openParam) && (!isWebsite || activeId !== null) }
+      );
     }
   };
   useEffect(() => {
@@ -114,7 +126,10 @@ export default function Friends() {
     setForward(null);
   }, [messappState.userId]);
   // A message notification links here with the chat to open: a group's, friend's or channel's id.
-  const linkedChat = searchParams.get("chat");
+  // On the website ?open= can also come first: a reload, the Forward button or a typed address.
+  const linkedChat =
+    searchParams.get("chat") ??
+    (isWebsite && openParam !== activeId ? openParam : null);
   const linkedGroup = groups?.find((group) => group.id === linkedChat);
   const linkedFriend = messappState.friends.find(
     (f) => f.profile.id === linkedChat && f.friendship.status === "accepted"
@@ -127,16 +142,34 @@ export default function Friends() {
     setActiveChannelId(linkedChannel?.id ?? null);
     setActiveGroupId(linkedGroup?.id ?? null);
     setActive(linkedGroup ? null : (linkedFriend ?? null));
+    // Back must reach the list, so a chat opened by its address gets the list put under it.
+    const hasListBefore =
+      !searchParams.has("chat") && window.history.state?.idx;
+    if (isWebsite && !hasListBefore) {
+      navigate("/friends", { replace: true });
+      navigate(`/friends?open=${linkedChat}`);
+      return;
+    }
     setSearchParams(keepsViewInUrl && linkedChat ? { open: linkedChat } : {}, {
       replace: true,
     });
-  }, [linkedGroup, linkedFriend, linkedChannel, linkedChat, setSearchParams]);
+  }, [
+    linkedGroup,
+    linkedFriend,
+    linkedChannel,
+    linkedChat,
+    searchParams,
+    setSearchParams,
+    navigate,
+  ]);
 
   // Tells the inbox which chat is on screen so its messages count as read.
+  // A chat that only says it is not ready was not read.
+  const readId = hasEncryptedChats || activeChannel ? activeId : null;
   useEffect(() => {
-    setViewingPeer(activeId);
+    setViewingPeer(readId);
     return () => setViewingPeer(null);
-  }, [activeId]);
+  }, [readId]);
 
   if (!messappState.ready) {
     if (mobileLayout) {
@@ -214,8 +247,28 @@ export default function Friends() {
       />
 
       <section className="friends__chat">
-        <ChatBanner />
-        {activeGroup ? (
+        {hasEncryptedChats && <ChatBanner />}
+        {!hasEncryptedChats && (activeGroup || active) ? (
+          <NotReadyChat
+            key={activeId}
+            userId={messappState.userId}
+            peer={
+              active?.profile ??
+              groupProfile(activeGroup!, messappState.userId, t("group"))
+            }
+            friendshipId={active?.friendship.id}
+            presence={active ? presenceOf(active.profile.id) : undefined}
+            initials={
+              activeGroup && groupInitials(activeGroup, messappState.userId)
+            }
+            onRemoved={async () => {
+              // The list is always the entry before an open chat. The person may have left already.
+              if (openRef.current === activeId) navigate(-1);
+              await messappState.retryFriends();
+            }}
+            onBack={mobileLayout ? () => navigate(-1) : undefined}
+          />
+        ) : hasEncryptedChats && activeGroup ? (
           <ChatPanel
             key={activeGroup.id}
             userId={messappState.userId}
@@ -249,7 +302,7 @@ export default function Friends() {
             onUnlock={messappState.unlock}
             onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
-        ) : active ? (
+        ) : hasEncryptedChats && active ? (
           <ChatPanel
             key={active.profile.id}
             userId={messappState.userId}
@@ -282,12 +335,16 @@ export default function Friends() {
         ) : (
           <div className="friends__placeholder">
             <CommentDiscussionIcon size={32} />
-            <p className="friends__empty">{t("select_friend")}</p>
-            <p className="friends__hint">{t("select_friend_hint")}</p>
+            <p className="friends__empty">
+              {t(hasEncryptedChats ? "select_friend" : "select_chat")}
+            </p>
+            <p className="friends__hint">
+              {t(hasEncryptedChats ? "select_friend_hint" : "select_chat_hint")}
+            </p>
           </div>
         )}
       </section>
-      {forward && messappState.userId && (
+      {hasEncryptedChats && forward && messappState.userId && (
         <ForwardModal
           userId={messappState.userId}
           keyring={messappState.keyring}

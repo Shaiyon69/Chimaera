@@ -19,6 +19,7 @@ export function useKeepPlace(
 
     const size = () => `${list.clientWidth}x${list.clientHeight}`;
     let settled = size();
+    let restored = -1;
     let place: { atBottom: boolean; message?: Element; top: number };
 
     const topOf = (message: Element) =>
@@ -27,6 +28,9 @@ export function useKeepPlace(
     const note = () => {
       // Mid-resize: this scroll came from the new layout, not from the reader.
       if (size() !== settled) return;
+      // Our own scroll: keep the first place, so turning a phone back and forth does not drift.
+      if (list.scrollTop === restored) return;
+      restored = -1;
       const middle = list.clientHeight / 2;
       const message = [...list.querySelectorAll('[id^="message-"]')].find(
         (el) => topOf(el) + el.clientHeight > middle
@@ -42,13 +46,17 @@ export function useKeepPlace(
 
     const observer = new ResizeObserver(() => {
       if (!list.clientHeight) return;
-      if (pinnedRef.current || place.atBottom) {
+      // Not pinnedRef: the new layout's own scroll may have touched the end and set it.
+      if (place.atBottom) {
         list.scrollTop = list.scrollHeight;
         pinnedRef.current = true;
       } else if (place.message?.isConnected) {
-        list.scrollTop += topOf(place.message) - place.top;
+        // A lower screen would push the message out of view, and the next one would be kept instead.
+        const top = Math.min(place.top, list.clientHeight / 2);
+        list.scrollTop += topOf(place.message) - top;
       }
       settled = size();
+      restored = list.scrollTop;
     });
     observer.observe(list);
     list.addEventListener("scroll", note, { passive: true });

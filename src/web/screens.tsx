@@ -6,6 +6,7 @@ import { AuthForm } from "@renderer/pages/friends/auth-form";
 import { restartAccess, signOutHere, useScreen } from "./access";
 import { GetChimaera } from "./downloads";
 import { Page } from "./page";
+import { Shell } from "./shell";
 
 function SignOutButton() {
   const { t } = useTranslation("web");
@@ -56,11 +57,6 @@ export function Screens(): ReactNode {
         </Page>
       );
     case "open":
-      return (
-        <Page key={screen} title={t("open_title")} focusTitle>
-          <p>{t("open_body")}</p>
-          <SignOutButton />
-        </Page>
-      );
+      return <Shell key={screen} />;
   }
 }

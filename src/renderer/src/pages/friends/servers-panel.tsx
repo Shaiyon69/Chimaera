@@ -22,6 +22,7 @@ import { Button, ConfirmationModal } from "@renderer/components";
 import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { useToast } from "@renderer/hooks";
+import { hasCalls } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import {
   channelWarmer,
@@ -250,7 +251,10 @@ export function ServersPanel({
   );
 
   const channelList = (server: ChatServer) => {
-    const sections = channelSections(list?.channels ?? [], server.id);
+    const sections = channelSections(
+      (list?.channels ?? []).filter(({ type }) => hasCalls || type === "text"),
+      server.id
+    );
     return (
       <>
         {sections.length === 0 && (
@@ -263,7 +267,7 @@ export function ServersPanel({
             )}
             <ul className="friends__group">
               {section.channels.map((channel) =>
-                channel.type === "voice" ? (
+                hasCalls && channel.type === "voice" ? (
                   <VoiceChannelRow
                     key={channel.id}
                     userId={userId}

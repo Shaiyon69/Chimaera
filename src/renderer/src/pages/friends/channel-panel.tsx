@@ -32,7 +32,7 @@ import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refr
 import { Button, ConfirmationModal } from "@renderer/components";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { formatBytes } from "@shared";
-import { isTouch, useMobileLayout } from "@renderer/device";
+import { isTouch, isWebsite, useMobileLayout } from "@renderer/device";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { ChatFile } from "./chat-file";
@@ -1051,7 +1051,12 @@ function Conversation({
   /** Downloads it with the browser. Returns what went wrong, or null. */
   const openFile = async (attachment: MessageAttachment) => {
     try {
-      await window.electron.openExternal(await channelFileUrl(attachment));
+      const url = await channelFileUrl(attachment);
+      // A browser may block a new tab this long after the click. The server sends its own files as
+      // downloads, so the page stays open.
+      if (isWebsite && !isOutsideFile(attachment.file_url))
+        window.location.assign(url);
+      else await window.electron.openExternal(url);
       return null;
     } catch (err) {
       logger.error("Failed to open a channel file", err);

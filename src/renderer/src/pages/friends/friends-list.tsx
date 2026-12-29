@@ -44,7 +44,11 @@ import {
 } from "./messapp/api";
 import { stripEffects } from "./messapp/effects-core";
 import { logger } from "@renderer/logger";
-import { useMobileLayout } from "@renderer/device";
+import {
+  hasEncryptedChats,
+  isWebsite,
+  useMobileLayout,
+} from "@renderer/device";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
 import { groupInitials, groupProfile, groupTitle } from "./messapp/groups-core";
@@ -224,7 +228,8 @@ function PersonLabel({
           </span>
         </span>
       )}
-      {presence?.playing?.iconUrl && (
+      {/* The website's security policy refuses pictures from other hosts. */}
+      {!isWebsite && presence?.playing?.iconUrl && (
         <img
           className="friends__game-icon"
           src={iconImage(presence.playing.iconUrl, 32)}
@@ -276,7 +281,7 @@ export function FriendsList({
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [addingFriend, setAddingFriend] = useState(false);
   const [tab, setTab] = useState<Tab>("chats");
-  const e2eePhase = useE2eePhase();
+  const canReadChats = useE2eePhase() === "ready" && hasEncryptedChats;
   const searchRef = useRef<HTMLInputElement>(null);
   const tooltipId = useId();
   // The search shows in the app header and, on phones, the tabs above the nav dock.
@@ -705,7 +710,7 @@ export function FriendsList({
                 {foundGroups.map(groupRow)}
               </ul>
             )}
-            {e2eePhase === "ready" && !peerOfRoom && peersFailed && (
+            {canReadChats && !peerOfRoom && peersFailed && (
               <div className="friends__retry" role="alert">
                 <p className="friends__error">{t("network_error")}</p>
                 <Button theme="outline" onClick={loadPeers}>
@@ -713,7 +718,7 @@ export function FriendsList({
                 </Button>
               </div>
             )}
-            {e2eePhase === "ready" && peerOfRoom && (
+            {canReadChats && peerOfRoom && (
               <MessageHits
                 userId={userId}
                 query={query}
@@ -776,7 +781,7 @@ export function FriendsList({
             <div className="friends__list-head">
               <h3 className="friends__heading">{t("groups")}</h3>
               {/* Groups are always encrypted, so this PC must be set up first. */}
-              {e2eePhase === "ready" && accepted.length > 0 && (
+              {canReadChats && accepted.length > 0 && (
                 <button
                   type="button"
                   className="friends__menu"
@@ -916,8 +921,8 @@ export function FriendsList({
           position={menu}
           onClose={closeMenu}
           items={[
-            // The menu also opens on groups, which have no profile.
-            ...(accepted.some((f) => f.profile.id === menu.id)
+            // The menu also opens on groups, which have no profile. The website has no profile page.
+            ...(!isWebsite && accepted.some((f) => f.profile.id === menu.id)
               ? [
                   {
                     id: "profile",
@@ -972,12 +977,14 @@ export function FriendsList({
           onClose={() => setAddingFriend(false)}
         />
       )}
-      <NewGroupModal
-        visible={creatingGroup}
-        friends={accepted.map((f) => f.profile)}
-        onClose={() => setCreatingGroup(false)}
-        onCreated={onGroupCreated}
-      />
+      {hasEncryptedChats && (
+        <NewGroupModal
+          visible={creatingGroup}
+          friends={accepted.map((f) => f.profile)}
+          onClose={() => setCreatingGroup(false)}
+          onCreated={onGroupCreated}
+        />
+      )}
     </aside>
   );
 }

@@ -19,7 +19,7 @@ import {
   DownloadIcon,
   FileZipIcon,
 } from "@primer/octicons-react";
-import { useAppSelector, useUserDetails } from "@renderer/hooks";
+import { useAppSelector } from "@renderer/hooks";
 import { useDmInbox } from "@renderer/pages/friends/messapp/use-dm-inbox";
 import { useMutedChats } from "@renderer/pages/friends/messapp/muted-chats";
 import { hasLoudUnread } from "@renderer/pages/friends/messapp/muted-core";
@@ -52,7 +52,7 @@ export function NavDock() {
   const navigate = useNavigate();
   const tooltipId = useId();
   const { t: tMessapp } = useTranslation("messapp");
-  const { userDetails } = useUserDetails();
+  const { userDetails } = useAppSelector((state) => state.userDetails);
   const hasUnread = hasLoudUnread(
     useUnreadPeers(),
     useMutedChats(useMessappUserId())
