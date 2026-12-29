@@ -58,6 +58,7 @@ import { usePlayer } from "./messapp/use-player";
 import { usePeople } from "./messapp/use-people";
 import { tintFor } from "../library/library-game-row";
 import { PersonAvatar } from "./person-avatar";
+import { useCornerDrag } from "./use-corner-drag";
 // The pictures' styles.
 import "./friends.scss";
 import "./call-window.scss";
@@ -386,6 +387,7 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
     screen?: string;
   } | null>(null);
   const stage = useStage(expanded);
+  const drag = useCornerDrag("bottom-left");
   const people = usePeople([me, ...peers].map((peer) => peer.profileId));
 
   useEffect(() => {
@@ -446,36 +448,70 @@ function ActiveCall({ call }: Readonly<{ call: CallState }>) {
     tiles.length > 1 ? tiles.find(({ key }) => key === wanted)?.key : undefined;
   const small = tiles.filter(({ key }) => key !== focused);
 
+  // The minimized call shows one friend: whose tile has the stage, or who speaks. In a silence it
+  // stays with the last one.
+  const lastRef = useRef<string>();
+  const watchable = tiles.filter((t) => t.peer !== me && t.item);
+  const last = watchable.find(({ key }) => key === lastRef.current);
+  const preview =
+    watchable.find(({ key }) => key === focused) ??
+    [...(last ? [last] : []), ...watchable].find(({ key }) =>
+      speaking.includes(key)
+    ) ??
+    last ??
+    watchable[0];
+  useEffect(() => {
+    lastRef.current = preview?.key;
+  }, [preview?.key]);
+
   if (!expanded) {
     const talking = peers.some((peer) => speaking.includes(peer.id));
     return (
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the box is dragged; its buttons do the rest, and arrow keys on them move it
       <section
-        className="call call--mini"
+        className={`call call--mini ${preview ? "call--preview" : ""}`}
         aria-label={t("call_with", { title: place.title })}
+        {...drag}
       >
         {sounds}
-        <button
-          type="button"
-          className="call__summary"
-          aria-label={t("call_expand")}
-          title={t("call_expand")}
-          onClick={() => setExpanded(true)}
-        >
-          <span
-            className={`call__picture ${talking ? "call__picture--speaking" : ""}`}
+        {preview?.item && (
+          // The button below does the same for the keyboard.
+          <button
+            type="button"
+            className={`call__preview call__preview--${preview.item.kind} ${speaking.includes(preview.key) ? "call__preview--speaking" : ""}`}
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={() => setExpanded(true)}
           >
-            <PersonAvatar profile={place.profile} />
-          </span>
-          <span className="call__about">
-            <strong>{place.title}</strong>
-            <span>
-              <CallStatus call={call} />
+            <Picture track={preview.item.track} mirrored={false} />
+          </button>
+        )}
+        <div className="call__bar">
+          <button
+            type="button"
+            className="call__summary"
+            aria-label={t("call_expand")}
+            title={t("call_expand")}
+            onClick={() => setExpanded(true)}
+          >
+            {!preview && (
+              <span
+                className={`call__picture ${talking ? "call__picture--speaking" : ""}`}
+              >
+                <PersonAvatar profile={place.profile} />
+              </span>
+            )}
+            <span className="call__about">
+              <strong>{place.title}</strong>
+              <span>
+                <CallStatus call={call} />
+              </span>
             </span>
-          </span>
-          <Maximize2 size={16} />
-        </button>
-        <MuteControl muted={me.muted} />
-        <LeaveControl />
+            <Maximize2 size={16} />
+          </button>
+          <MuteControl muted={me.muted} />
+          <LeaveControl />
+        </div>
       </section>
     );
   }

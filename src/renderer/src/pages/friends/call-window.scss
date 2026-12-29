@@ -9,24 +9,79 @@
   &--mini,
   &--incoming {
     @include globals.glass(var(--glass-3), 16px);
-    right: 16px;
     max-width: calc(100vw - 32px);
   }
 
-  // Beside the nav dock, over the foot of the chat list: on the right it would cover the
-  // message box.
+  // Dragged to a corner (use-corner-drag.ts). It starts beside the nav dock, over the foot of the
+  // chat list.
   &--mini {
-    right: auto;
-    left: 106px;
-    bottom: calc(var(--dock-clearance, 48px) + 8px);
+    --edge-left: 106px;
+    --edge-bottom: calc(var(--dock-clearance, 48px) + 8px);
+
+    width: 304px;
+    padding: 8px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+
+    &[data-corner^="top"] {
+      top: calc(
+        var(--safe-top, 0px) + var(--window-title-bar-height, 40px) + 16px
+      );
+    }
+
+    &[data-corner^="bottom"] {
+      bottom: var(--edge-bottom);
+    }
+
+    &[data-corner$="left"] {
+      left: var(--edge-left);
+    }
+
+    &[data-corner$="right"] {
+      right: 16px;
+    }
+
+    &[data-dragging],
+    &[data-dragging] * {
+      cursor: grabbing;
+    }
+  }
+
+  &__bar {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 304px;
-    padding: 8px;
+  }
+
+  &__preview {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 0;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    border-radius: 10px;
+    background: #000;
+    cursor: inherit;
+
+    &--screen .call__video {
+      object-fit: contain;
+    }
+
+    &--speaking::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 2px solid var(--good);
+      border-radius: inherit;
+    }
   }
 
   &--incoming {
+    right: 16px;
     top: calc(var(--safe-top, 0px) + 48px);
     display: grid;
     grid-template-columns: auto 1fr;
@@ -517,9 +572,20 @@
   }
 }
 
-// The last chats scroll clear of the bar.
-html:not(.is-mobile):has(.call--mini) .friends__scroll {
-  padding-bottom: 80px;
+html:not(.is-mobile) {
+  // The last chats scroll clear of the bar.
+  &:has(.call--mini[data-corner="bottom-left"]) .friends__scroll {
+    padding-bottom: 80px;
+  }
+
+  &:has(.call--preview[data-corner="bottom-left"]) .friends__scroll {
+    padding-bottom: 250px;
+  }
+
+  // Above the message box.
+  &:has(.friends--chat-open) .call--mini[data-corner="bottom-right"] {
+    --edge-bottom: 128px;
+  }
 }
 
 html.is-mobile {
@@ -575,21 +641,36 @@ html.is-mobile {
     }
   }
 
+  // Narrow enough that left and right differ on a phone.
   .call--mini {
-    right: 16px;
-    left: 16px;
-    width: auto;
-    max-width: 360px;
-    margin-inline: auto;
+    --edge-left: 12px;
+
+    width: 224px;
+
+    &[data-corner$="right"] {
+      right: 12px;
+    }
+
+    .call__picture,
+    .call__summary > svg {
+      display: none;
+    }
   }
 
-  &:has(.call--mini) .friends__scroll {
+  &:has(.call--mini[data-corner^="bottom"]) .friends__scroll {
     padding-bottom: calc(var(--dock-clearance) + 132px);
+  }
+
+  &:has(.call--preview[data-corner^="bottom"]) .friends__scroll {
+    padding-bottom: calc(var(--dock-clearance) + 258px);
   }
 
   // The list's tab icons float above the nav dock; the bar and the toasts sit above both.
   &:has(.friends__tab-pill):not(:has(.friends--chat-open)) {
-    .call--mini,
+    .call--mini {
+      --edge-bottom: calc(var(--dock-clearance) + 68px);
+    }
+
     .toast--hint {
       bottom: calc(var(--dock-clearance) + 68px);
     }
