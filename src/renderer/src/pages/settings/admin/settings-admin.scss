@@ -20,10 +20,10 @@
     list-style: none;
   }
 
-  // Shared columns, so the switches line up whether or not a row has a button.
+  // Shared columns, so the switches and buttons line up whichever of them a row has.
   &__accounts {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto auto;
+    grid-template-columns: 40px minmax(0, 1fr) repeat(4, auto);
     column-gap: 14px;
   }
 
@@ -56,10 +56,10 @@
   }
 
   &__controls {
-    display: flex;
+    display: grid;
+    grid-column: span 3;
+    grid-template-columns: subgrid;
     align-items: center;
-    justify-content: space-between;
-    gap: 14px;
     margin-left: 10px;
   }
 
@@ -166,7 +166,10 @@
         grid-area: auto;
       }
     }
+  }
 
+  // One line needs this much, or the names and emails are cut off.
+  @container (max-width: 760px) {
     &__accounts {
       grid-template-columns: 40px minmax(0, 1fr);
     }
@@ -181,12 +184,10 @@
     }
 
     &__controls {
+      display: flex;
       flex-wrap: wrap;
+      gap: 4px 14px;
       margin: 8px 0 0;
-
-      .button {
-        margin-left: auto;
-      }
     }
   }
 }

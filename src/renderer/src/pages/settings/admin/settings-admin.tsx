@@ -9,6 +9,7 @@ import { logger } from "@renderer/logger";
 import { fetchAccountsAndInvites } from "./admin-api";
 import type { AccountRow } from "./admin-core";
 import { InviteLinks } from "./invite-links";
+import { ResetPasswordButton } from "./reset-password-button";
 import { SuspendButton } from "./suspend-button";
 import { WebAccessSwitch } from "./web-access-switch";
 import "./settings-admin.scss";
@@ -109,6 +110,7 @@ export function SettingsAdmin() {
                     onSaved={saved}
                     onFailed={load}
                   />
+                  <ResetPasswordButton account={account} />
                   {!account.isYou && (
                     <SuspendButton
                       account={account}
