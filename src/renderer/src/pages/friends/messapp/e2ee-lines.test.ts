@@ -39,6 +39,7 @@ test("a new-format message maps to the panel's line", () => {
     message({
       replyTo: "m0",
       edited: true,
+      forwarded: true,
       reactions: { "👍": ["ana", "bob"], "😂": ["bob"] },
       files: [{ name: "cat.png", mime: "image/png", size: 9, spoiler: true }],
     }),
@@ -48,6 +49,7 @@ test("a new-format message maps to the panel's line", () => {
   assert.equal(line.createdAt, "2026-12-19T12:00:00.000Z");
   assert.equal(line.replyToId, "m0");
   assert.equal(line.edited, true);
+  assert.equal(line.forwarded, true);
   assert.deepEqual(line.reactions, [
     { profile_id: "ana", emoji: "👍" },
     { profile_id: "bob", emoji: "👍" },

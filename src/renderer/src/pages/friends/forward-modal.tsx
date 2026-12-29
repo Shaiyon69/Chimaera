@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { Modal } from "@renderer/components";
 import type { ChatGroup, FriendRow } from "./messapp/api";
+import type { LinkPreview } from "./messapp/e2ee-lines";
 import { groupInitials, groupTitle } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
 import { PersonAvatar } from "./person-avatar";
@@ -10,6 +11,8 @@ import { PersonAvatar } from "./person-avatar";
 export interface Forward {
   text: string;
   file: File | null;
+  /** The card of the text's link, so forwarding does not contact the site again. */
+  preview?: LinkPreview;
 }
 
 interface ForwardModalProps {

@@ -46,6 +46,7 @@ import {
 } from "@primer/octicons-react";
 import {
   ChevronDown,
+  Forward as ForwardIcon,
   ImagePlay,
   Mic,
   Phone,
@@ -281,10 +282,10 @@ const FrozenRows = memo(Rows, (before, after) =>
   before.deps.every((dep, i) => Object.is(dep, after.deps[i]))
 );
 
-interface Composing {
-  mode: "reply" | "edit";
-  line: ChatLine;
-}
+type Composing =
+  | { mode: "reply" | "edit"; line: ChatLine }
+  /** Goes out as it is; what is typed follows as a message of its own. */
+  | { mode: "forward"; what: Forward };
 
 interface PickedFile {
   file: PreparedImage;
@@ -542,7 +543,10 @@ export function ChatPanel({
   const [composing, setComposing] = useState<Composing | null>(null);
   const linkPreview = useLinkPreview(
     draft,
-    e2ee && !pending && composing?.mode !== "edit"
+    e2ee &&
+      composing?.mode !== "edit" &&
+      // What is typed under a forward is a message of its own.
+      (!pending || composing?.mode === "forward")
   );
   const [confirming, setConfirming] = useState<{
     action: "hide" | "unsend";
@@ -812,6 +816,13 @@ export function ChatPanel({
   }, []);
 
   useEffect(() => clearPending, [clearPending]);
+
+  // Goes up when a file still being prepared is no longer wanted.
+  const attachRunRef = useRef(0);
+  const dropFile = () => {
+    attachRunRef.current += 1;
+    clearPending();
+  };
 
   useEffect(() => {
     if (e2ee ? !e2eeReady : !keyring) return;
@@ -1295,16 +1306,21 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canJump, jumpTo]);
 
-  const attachFileRef = useRef<(file: File) => Promise<void>>(async () => {});
+  const attachFileRef = useRef<(file: File) => Promise<unknown>>(
+    async () => {}
+  );
+  const takeForwardRef = useRef<(what: Forward) => Promise<void>>(
+    async () => {}
+  );
   const canTakeForward =
     Boolean(forwarded && roomId) &&
     !loading &&
     unlocked &&
+    voice.seconds === null &&
     (!e2ee || Boolean(peerState?.ready && !peerState.blocked));
   useEffect(() => {
     if (!canTakeForward || !forwarded) return;
-    setDraft((current) => quoteOf(forwarded.text) + current);
-    if (forwarded.file) void attachFileRef.current(forwarded.file);
+    void takeForwardRef.current(forwarded);
     draftRef.current?.focus();
     onForwarded();
   }, [canTakeForward, forwarded, onForwarded]);
@@ -1528,13 +1544,17 @@ export function ChatPanel({
 
   // One path for the picker, paste and drop. Old-format chats take images only, which
   // prepareImage checks.
-  const attachFile = async (file: File) => {
-    if (composing?.mode === "edit" || recording) return;
+  /** Returns whether the file is ready to send. */
+  const attachFile = async (file: File, forwarding = false) => {
+    const taken = composing !== null && composing.mode !== "reply";
+    if (recording || (taken && !forwarding)) return false;
     // The file wins over a microphone question that is still open.
     voice.cancel();
     setError(null);
+    const run = ++attachRunRef.current;
     try {
       const prepared = await (e2ee ? prepareFile : prepareImage)(file);
+      if (run !== attachRunRef.current) return false;
       voice.cancel();
       clearPending();
 
@@ -1542,7 +1562,9 @@ export function ChatPanel({
         file: prepared,
         messageId: crypto.randomUUID(),
       });
+      return true;
     } catch (err) {
+      if (run !== attachRunRef.current) return false;
       setError(
         t(
           err instanceof ImageError
@@ -1553,10 +1575,35 @@ export function ChatPanel({
         )
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
+      return false;
+    }
+  };
+
+  /** Puts back what an edit replaced, and drops a forward's file. */
+  const endComposing = () => {
+    if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
+    if (composing?.mode === "forward") dropFile();
+  };
+
+  const takeForward = async (what: Forward) => {
+    endComposing();
+    if (!e2ee) {
+      setComposing(null);
+      setDraft((current) => quoteOf(what.text) + current);
+      if (what.file) await attachFile(what.file, true);
+      return;
+    }
+    dropFile();
+    setComposing({ mode: "forward", what });
+    if (what.file && !(await attachFile(what.file, true))) {
+      setComposing((current) =>
+        current?.mode === "forward" && current.what === what ? null : current
+      );
     }
   };
 
   attachFileRef.current = attachFile;
+  takeForwardRef.current = takeForward;
 
   const pickFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -1621,15 +1668,20 @@ export function ChatPanel({
       : []),
   ];
   const cannotAttach =
-    sending || !roomId || composerLocked || composing?.mode === "edit";
+    sending ||
+    !roomId ||
+    composerLocked ||
+    composing?.mode === "edit" ||
+    composing?.mode === "forward";
 
   const startReply = (line: ChatLine) => {
-    if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
+    endComposing();
     setComposing({ mode: "reply", line });
     draftRef.current?.focus();
   };
 
   const startEdit = (line: ChatLine) => {
+    if (composing?.mode === "forward") dropFile();
     if (composing?.mode !== "edit") draftBeforeEditRef.current = draft;
     setComposing({ mode: "edit", line });
     setDraft(line.text ?? "");
@@ -1638,7 +1690,7 @@ export function ChatPanel({
 
   const stopComposing = () => {
     lastSentAtRef.current = Date.now();
-    if (composing?.mode === "edit") setDraft(draftBeforeEditRef.current);
+    endComposing();
     setComposing(null);
   };
 
@@ -1741,6 +1793,7 @@ export function ChatPanel({
         file: blob
           ? new File([blob], attachment.file_name, { type: blob.type })
           : null,
+        preview: line.preview,
       });
     } catch (err) {
       logger.error("Failed to forward message", err);
@@ -1804,7 +1857,9 @@ export function ChatPanel({
     if (!confirming) return;
     const { action, line } = confirming;
     setConfirming(null);
-    if (composing?.line.id === line.id) stopComposing();
+    if (composing?.mode !== "forward" && composing?.line.id === line.id) {
+      stopComposing();
+    }
 
     if (action === "unsend") {
       unsend(line);
@@ -1843,6 +1898,10 @@ export function ChatPanel({
         : "unreadable"
     );
 
+  /** A forwarded link goes by its card's title, as its address is not shown either. */
+  const forwardSnippet = ({ text, file, preview }: Forward) =>
+    (preview && isOnlyLink(text) && preview.title) || text || file?.name || "";
+
   const scrollToNewest = () => {
     pinnedRef.current = true;
     const el = messagesRef.current;
@@ -1861,7 +1920,8 @@ export function ChatPanel({
           },
         ]
       : []),
-    ...(line.mine && line.text !== null
+    // Edited, it would pass off new words as someone else's.
+    ...(line.mine && line.text !== null && !line.forwarded
       ? [
           {
             id: "edit",
@@ -1962,6 +2022,7 @@ export function ChatPanel({
       replyTo: line.replyToId ?? undefined,
       messageId: messageIdOf(line.id),
       expiresAt: line.expiresAt,
+      forwarded: line.forwarded,
     };
     const post = () =>
       sendE2ee((token, room) =>
@@ -2005,6 +2066,7 @@ export function ChatPanel({
               reply_to: line.replyToId ?? undefined,
               expires_at: line.expiresAt,
               preview,
+              forwarded: line.forwarded,
             },
             messageIdOf(tempId)
           );
@@ -2056,11 +2118,21 @@ export function ChatPanel({
   const expiryFromNow = () =>
     disappearMs ? Date.now() + disappearMs : undefined;
 
-  /** Shows the message at once; it settles when the server confirms. */
-  const postLine = (room: string, text: string, file?: PreparedImage) => {
+  /**
+   * Shows the message at once; it settles when the server confirms, which the returned promise
+   * waits for. Goes out only once `after` is done.
+   */
+  const postLine = (
+    room: string,
+    text: string,
+    file?: PreparedImage,
+    { forward, after }: { forward?: Forward; after?: Promise<void> } = {}
+  ) => {
     const tempId = localId();
     const messageId = messageIdOf(tempId);
-    const link = file ? null : linkPreview.link;
+    const typedLink = forward ? firstLink(text) : linkPreview.link;
+    const link = file ? null : typedLink;
+    const card = forward ? forward.preview : linkPreview.preview;
     if (link) previewWanted.add(messageId);
     const line: ChatLine = {
       id: tempId,
@@ -2075,9 +2147,8 @@ export function ChatPanel({
       status: "sending",
       expiresAt: expiryFromNow(),
       preview:
-        link && firstLink(text) === link
-          ? (linkPreview.preview ?? undefined)
-          : undefined,
+        link && firstLink(text) === link ? (card ?? undefined) : undefined,
+      forwarded: forward && true,
     };
     if (file) {
       // The id the stored copy will have, so nothing is downloaded again.
@@ -2101,7 +2172,9 @@ export function ChatPanel({
     setLines((current) => [...current, line]);
     setComposing(null);
     setError(null);
-    void sendLine(room, line, link ?? undefined);
+    return (after ?? Promise.resolve()).then(() =>
+      sendLine(room, line, link ?? undefined)
+    );
   };
 
   const mentionQuery = group ? findMentionQuery(draft, caret) : null;
@@ -2149,10 +2222,11 @@ export function ChatPanel({
     moveCaret(next.length);
   };
 
-  const canGg = !draft.trim() && !pending && composing?.mode !== "edit";
+  const canGg =
+    !draft.trim() && !pending && (!composing || composing.mode === "reply");
   const sendGg = () => {
     if (!roomId || Date.now() - lastSentAtRef.current < GG_GUARD_MS) return;
-    postLine(roomId, GG);
+    void postLine(roomId, GG);
   };
 
   const send = async (event: React.FormEvent) => {
@@ -2166,12 +2240,24 @@ export function ChatPanel({
       await saveEdit(composing.line, text);
       return;
     }
+    if (composing?.mode === "forward") {
+      const { what } = composing;
+      // Its file is still being prepared.
+      if (what.file && !pending) return;
+      setDraft("");
+      dropFile();
+      const sent = postLine(roomId, what.text, pending?.file, {
+        forward: what,
+      });
+      if (text) void postLine(roomId, text, undefined, { after: sent });
+      return;
+    }
     if (!text && !pending) return;
 
     if (!pending || e2ee) {
       setDraft("");
       clearPending();
-      postLine(roomId, text, pending?.file);
+      void postLine(roomId, text, pending?.file);
       return;
     }
     await sendOldImage(roomId, pending, text);
@@ -2238,7 +2324,7 @@ export function ChatPanel({
     try {
       const recorded = await voice.finish();
       if (!recorded || !roomId) return;
-      postLine(roomId, "", await readFile(recorded));
+      void postLine(roomId, "", await readFile(recorded));
     } catch (err) {
       logger.error("Failed to finish recording", err);
       setError(t("mic_failed"));
@@ -2946,6 +3032,12 @@ export function ChatPanel({
                           {nameOf(line.sender)}
                         </span>
                       )}
+                      {line.forwarded && (
+                        <span className="friends__forwarded">
+                          <ForwardIcon size={12} aria-hidden="true" />
+                          {t("forwarded")}
+                        </span>
+                      )}
                       {line.replyToId && (
                         <button
                           type="button"
@@ -3262,20 +3354,25 @@ export function ChatPanel({
 
         {composing && (
           <div className="friends__composing">
-            {composing.mode === "edit" ? (
-              <PencilIcon size={14} />
-            ) : (
-              <ReplyIcon size={14} />
+            {composing.mode === "edit" && <PencilIcon size={14} />}
+            {composing.mode === "reply" && <ReplyIcon size={14} />}
+            {composing.mode === "forward" && (
+              <ForwardIcon size={14} aria-hidden="true" />
             )}
             <span className="friends__composing-label">
-              {composing.mode === "edit"
-                ? t("editing")
-                : t("replying_to", {
-                    name: nameOf(composing.line.sender),
-                  })}
+              {composing.mode === "edit" && t("editing")}
+              {composing.mode === "reply" &&
+                t("replying_to", { name: nameOf(composing.line.sender) })}
+              {composing.mode === "forward" && t("forwarded")}
             </span>
             <span className="friends__name">
-              <EmojiText text={snippet(composing.line)} />
+              <EmojiText
+                text={
+                  composing.mode === "forward"
+                    ? forwardSnippet(composing.what)
+                    : snippet(composing.line)
+                }
+              />
             </span>
             <button
               type="button"
@@ -3294,7 +3391,9 @@ export function ChatPanel({
             sending={sending}
             removeLabel={t(e2ee ? "remove_file" : "remove_image")}
             onEdit={setEditingFile}
-            onRemove={clearPending}
+            onRemove={
+              composing?.mode === "forward" ? stopComposing : clearPending
+            }
           />
         )}
 
@@ -3565,7 +3664,7 @@ export function ChatPanel({
               // Up in an empty composer edits your last text message.
               if (event.key === "ArrowUp" && !draft && !composing) {
                 const last = visibleLines.findLast(
-                  (l) => l.mine && !l.status && !l.system
+                  (l) => l.mine && !l.status && !l.system && !l.forwarded
                 );
                 if (last?.text && !last.attachments.length) {
                   event.preventDefault();
@@ -3707,7 +3806,7 @@ export function ChatPanel({
               : undefined
           }
           onEdit={
-            composerLocked || recording || composing?.mode === "edit"
+            cannotAttach || recording
               ? undefined
               : (file) => {
                   setViewingPhoto(null);
@@ -3731,7 +3830,9 @@ export function ChatPanel({
           onCancel={() => setEditingFile(null)}
           onDone={(edited) => {
             setEditingFile(null);
-            if (edited !== editingFile) void attachFile(edited);
+            if (edited !== editingFile) {
+              void attachFile(edited, composing?.mode === "forward");
+            }
           }}
         />
       )}

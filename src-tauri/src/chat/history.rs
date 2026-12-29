@@ -45,6 +45,8 @@ pub struct Message {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<CallRecord>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forwarded: bool,
 }
 
 impl Message {
@@ -370,6 +372,7 @@ pub fn apply(store: &ChatStore, room: &str, id: &str, from_user: &str, at: i64, 
                 expires_at: body.extras.expires_at,
                 preview: body.extras.preview.clone(),
                 call: body.extras.call.clone(),
+                forwarded: body.extras.forwarded == Some(true),
                 ..Default::default()
             };
             save(store, &kind, id, &message)

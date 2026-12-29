@@ -326,6 +326,9 @@ export function OverlayConversation({
         {isGroup && !line.mine && isNewSender && (
           <span className="overlay__sender">{nameOf(line.sender)}</span>
         )}
+        {line.forwarded && (
+          <span className="overlay__sender">{tc("forwarded")}</span>
+        )}
         {line.attachments.map((file) => renderFile(line, file))}
         {!onlyCard && (text !== "" || !line.attachments.length) && (
           <div

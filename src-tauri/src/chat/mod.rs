@@ -387,7 +387,7 @@ pub async fn send_file(data_dir: &Path, token: &str, room: &str, in_group: bool,
         return Err("File is too large".into());
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(field("data")).map_err(|_| "Malformed file")?;
-    let extras = body::Extras { expires_at: file["expiresAt"].as_i64(), ..Default::default() };
+    let extras = body::Extras { expires_at: file["expiresAt"].as_i64(), forwarded: file["forwarded"].as_bool(), ..Default::default() };
     let reply_to = file["replyTo"].as_str().map(String::from);
     let message = message_id(file["messageId"].as_str())?;
     let start = std::time::Instant::now();

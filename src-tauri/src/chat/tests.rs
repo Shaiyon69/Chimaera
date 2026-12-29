@@ -331,6 +331,24 @@ mod send {
     }
 
     #[tokio::test]
+    async fn a_forward_is_marked_on_both_sides_and_an_edit_keeps_the_mark() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        let body = Body { content: text("https://a.b"), extras: Extras { forwarded: Some(true), ..Default::default() } };
+        let id = uuid::Uuid::new_v4().to_string();
+        crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), body).await.unwrap();
+        let own = send(&ana, &desktop.store, "ana", "r1", text("look")).await.unwrap().message_id;
+        send(&ana, &desktop.store, "ana", "r1", Content::Edit { target: id.clone(), text: "changed".into() }).await.unwrap();
+        crate::chat::receive::sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
+
+        for pc in [&desktop, &bob] {
+            let forwarded = |id: &str| history::get(&pc.store, "r1", id).unwrap().unwrap().forwarded;
+            assert_eq!((forwarded(&id), forwarded(&own)), (true, false));
+        }
+    }
+
+    #[tokio::test]
     async fn anyone_pins_and_unpins_a_message_for_the_whole_chat() {
         let world = Arc::new(World::default());
         let (desktop, _laptop, bob) = people(&world).await;

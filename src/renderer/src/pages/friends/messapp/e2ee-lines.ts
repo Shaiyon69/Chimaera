@@ -50,6 +50,8 @@ export interface ChatLine {
   threadReplies?: number;
   /** The text stays covered until clicked. */
   spoiler?: boolean;
+  /** It was someone else's message first. */
+  forwarded?: true;
   /** Set only on messages sent from here that the server hasn't confirmed. */
   status?: "sending" | "failed";
 }
@@ -71,6 +73,7 @@ export interface StoredMessage {
   preview?: LinkPreview;
   pinned?: boolean;
   call?: CallRecord;
+  forwarded?: boolean;
 }
 
 /** Attachment ids of the new format are `<message id>:<file index>`; Rust opens the file by both. */
@@ -104,6 +107,7 @@ export const toChatLine = (
   expiresAt: message.expiresAt,
   preview: message.preview,
   pinned: message.pinned,
+  forwarded: message.forwarded || undefined,
   edited: message.edited,
   reactions: Object.entries(message.reactions).flatMap(([emoji, users]) =>
     users.map((profile_id) => ({ profile_id, emoji }))

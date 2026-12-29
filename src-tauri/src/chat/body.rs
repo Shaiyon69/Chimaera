@@ -29,6 +29,9 @@ pub struct Extras {
     /// Makes a message the record of a call. An older app shows the text, which says the same.
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub call: Option<CallRecord>,
+    /// The text or file was someone else's message first. An older app shows it unmarked.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub forwarded: Option<bool>,
 }
 
 /// A call that is over, written by whoever started it.

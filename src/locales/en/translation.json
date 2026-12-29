@@ -3287,6 +3287,7 @@
     "reaction_count": "{{emoji}} {{total}}",
     "forward": "Forward",
     "forward_to": "Forward to",
+    "forwarded": "Forwarded",
     "idle": "Idle",
     "dnd": "Do Not Disturb",
     "your_status": "Your status: {{status}}",

@@ -148,6 +148,7 @@ declare global {
         expires_at?: number;
         preview?: ChatLinkPreview;
         call?: ChatCallRecord;
+        forwarded?: true;
       }
     | {
         type: "edit";
@@ -205,6 +206,7 @@ declare global {
     preview?: ChatLinkPreview;
     pinned?: boolean;
     call?: ChatCallRecord;
+    forwarded?: boolean;
   }
 
   /** A call that is over; its message's text says the same for older apps. */
@@ -233,6 +235,7 @@ declare global {
     messageId?: string;
     /** When it disappears, milliseconds since the Unix epoch. */
     expiresAt?: number;
+    forwarded?: true;
   }
 
   interface ChatFileInfo {

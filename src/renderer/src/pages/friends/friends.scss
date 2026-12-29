@@ -1571,6 +1571,15 @@
   }
 
   // Tucked under the reply it belongs to, as in Messenger.
+  &__forwarded {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: globals.$spacing-unit;
+    color: globals.$body-color;
+    font-size: globals.$small-font-size;
+  }
+
   &__quote {
     display: flex;
     flex-direction: column;
