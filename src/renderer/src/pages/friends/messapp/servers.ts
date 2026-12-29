@@ -18,7 +18,7 @@ import { messapp } from "./client";
 import { chatFiles } from "./file-cache";
 import { attachmentKind, fileKind } from "./file-kinds-core";
 import { mentions } from "./mentions-core";
-import { deleteServerPicture, uploadProfileImage } from "./profile";
+import { deletePicture, uploadProfileImage } from "./profile";
 import { shownName } from "./profile-merge";
 import { channelAction, type ServerLevel } from "./push-core";
 import {
@@ -36,6 +36,7 @@ import {
   type ServerChannel,
   type ServerRank,
 } from "./servers-core";
+import { createWarmer } from "./warm-core";
 
 // Servers are not encrypted: the server's row rules decide who reads and writes.
 
@@ -337,11 +338,11 @@ export const editServer = async (
   });
   // Without a code the answer was lost, and the server may already show the new picture.
   if (saved.error?.code && picture && iconUrl) {
-    await deleteServerPicture(userId, iconUrl);
+    await deletePicture(userId, iconUrl, "server");
   }
   orThrow(saved);
   if (server.iconUrl && server.iconUrl !== iconUrl) {
-    await deleteServerPicture(userId, server.iconUrl);
+    await deletePicture(userId, server.iconUrl, "server");
   }
 };
 
@@ -762,6 +763,11 @@ export const fetchChannelMessages = async (
       .overrideTypes<never[], { merge: false }>()
   ).toReversed();
 };
+
+/** The newest page of the channel the pointer is on. */
+export const channelWarmer = createWarmer((channelId) =>
+  fetchChannelMessages(channelId, null)
+);
 
 export const fetchChannelMessagesById = async (
   channelId: string,

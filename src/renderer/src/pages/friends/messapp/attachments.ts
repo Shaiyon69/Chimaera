@@ -140,6 +140,42 @@ export const prepareImage = async (file: File): Promise<PreparedImage> => {
   };
 };
 
+const PHOTO_SIDE = 512;
+
+/**
+ * The middle square of a picture, for a group's photo. Always drawn again, so a phone's
+ * location and other details in the file never reach the public bucket; a GIF stops moving.
+ */
+export const squarePhoto = async (file: File): Promise<File> => {
+  const type = file.type.toLowerCase();
+  if (!IMAGE_TYPES.includes(type)) throw new ImageError("type");
+  if (file.size > MAX_SOURCE_BYTES) throw new ImageError("size");
+
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new ImageError("read");
+  });
+  const from = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.min(PHOTO_SIDE, from);
+  canvas
+    .getContext("2d")
+    ?.drawImage(
+      bitmap,
+      (bitmap.width - from) / 2,
+      (bitmap.height - from) / 2,
+      from,
+      from,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+  bitmap.close();
+  const blob = await smallBlob(canvas);
+  if (!blob) throw new ImageError("read");
+  return new File([blob], renamedTo("photo", blob.type), { type: blob.type });
+};
+
 export const readFile = async (file: File): Promise<PreparedImage> => ({
   bytes: await file.arrayBuffer(),
   type: file.type,

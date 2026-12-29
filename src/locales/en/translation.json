@@ -3492,6 +3492,7 @@
     "poll_message": "Poll: {{question}}",
     "back_to_channels": "Back to channels",
     "edit_server": "Edit server",
+    "saving": "Saving",
     "add_picture": "Add picture",
     "change_picture": "Change picture",
     "remove_picture": "Remove picture",

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { groupErrorKey, groupInitials, groupTitle } from "./groups-core.js";
+import {
+  groupErrorKey,
+  groupInitials,
+  groupProfile,
+  groupTitle,
+} from "./groups-core.js";
 
 const person = (id: string, display_name: string | null = null) => ({
   profile: { id, username: id, display_name },
@@ -26,6 +31,14 @@ test("initials come from two other members, never from me", () => {
     groupInitials({ name: null, members: [person("me")] }, "me"),
     ""
   );
+});
+
+test("a group shows its photo, also from a list saved before photos", () => {
+  const group = { id: "g", name: "Raid", members };
+  const photo = { ...group, photo_url: "https://x/p.webp" };
+  assert.equal(groupProfile(photo, "me", "Group").avatar_url, photo.photo_url);
+  assert.equal(groupProfile(group, "me", "Group").avatar_url, undefined);
+  assert.equal(groupProfile(group, "me", "Group").username, "Raid");
 });
 
 test("only known refusals get their own text", () => {

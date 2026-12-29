@@ -18,6 +18,19 @@ const others = (group: NamedGroup, myId: string) =>
 export const groupTitle = (group: NamedGroup, myId: string, fallback: string) =>
   group.name || others(group, myId).map(shownName).join(", ") || fallback;
 
+/** A group in the shape of a person, for the rows and avatars both share. */
+export const groupProfile = (
+  group: NamedGroup & { id: string; photo_url?: string | null },
+  myId: string,
+  fallback: string
+) => ({
+  id: group.id,
+  username: groupTitle(group, myId, fallback),
+  avatar_url: group.photo_url,
+  unique_tag: null,
+  public_key: null,
+});
+
 /** First letters of up to two other members, standing in for a group photo. */
 export const groupInitials = (group: NamedGroup, myId: string) =>
   others(group, myId)

@@ -92,11 +92,16 @@ import { callText } from "./messapp/call-log";
 import { joinCall, type CallPlace } from "./messapp/call-session";
 import { GIFS_ENABLED, GifModal } from "./gif-modal";
 import { groupInitials } from "./messapp/groups-core";
+import { useGroupPhoto } from "./use-group-photo";
 import { shownName } from "./messapp/profile-merge";
 import { playtimeLabel, type FriendPresence } from "./messapp/presence-core";
 import { useMinuteClock } from "./messapp/presence";
 import { dayDiff, foldCalls, groupLines } from "./messapp/message-groups";
-import { isJumboEmoji, seenMessage } from "./messapp/chat-feel-core";
+import {
+  isJumboEmoji,
+  scrolledUp,
+  seenMessage,
+} from "./messapp/chat-feel-core";
 import {
   applyMessageEffect,
   applyWordEffect,
@@ -299,6 +304,8 @@ interface ChatPanelProps {
   group?: ChatGroup;
   /** The info screen's members view. */
   membersPanel?: React.ReactNode;
+  /** Called after the group's photo changed, so the page can load it. */
+  onGroupChanged?: () => Promise<void>;
   /** Group members who are online now, you included. */
   activeMembers?: number;
   /** Absent for a group. */
@@ -369,11 +376,17 @@ function UnlockForm({
 /** The last lines each chat showed, so opening it again draws at once while it refreshes. */
 const shownLines = new Map<string, ChatLine[]>();
 
+type PeerState = ChatPeer & { profile: MessappProfile };
+
+/** The last device check of each chat, so its composer opens at once; every send checks again. */
+const shownPeers = new Map<string, PeerState>();
+
 export function ChatPanel({
   userId,
   peer,
   group,
   membersPanel,
+  onGroupChanged,
   activeMembers = 0,
   friendshipId,
   presence,
@@ -411,6 +424,7 @@ export function ChatPanel({
     | null
   >(null);
   const closePane = () => setPane(null);
+  const groupPhoto = useGroupPhoto(userId, group, onGroupChanged);
   const [pinsSaved, setPinsSaved] = useState(0);
   const [choosingEffect, setChoosingEffect] = useState(false);
   const [screenEffect, setScreenEffect] = useState<{
@@ -527,9 +541,9 @@ export function ChatPanel({
   }, [phase, e2ee, e2eeKey, peer.id]);
   const e2eeReady = e2ee && phase === "ready";
   // In a group, the member who holds up sending, if any; the key notices are about them.
-  const [peerState, setPeerState] = useState<
-    (ChatPeer & { profile: MessappProfile }) | null
-  >(null);
+  const [peerState, setPeerState] = useState<PeerState | null>(
+    () => shownPeers.get(cacheKey) ?? null
+  );
   const keyPeer = peerState?.profile ?? peer;
   // Everyone else in the chat. A ref, so a change of members doesn't reload the messages.
   const contacts = group
@@ -566,7 +580,7 @@ export function ChatPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef<HTMLDivElement>(null);
-  const scrollTopRef = useRef(0);
+  const scrollRef = useRef({ top: 0, height: 0 });
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const pinnedRef = useRef(true);
   // Height before older messages were prepended, so the view can hold its place.
@@ -710,20 +724,19 @@ export function ChatPanel({
         ...(await window.electron.chatPeerReady(token, profile.id)),
       }))
     );
-    setPeerState(
-      states.find((s) => !s.ready) ??
-        states.find((s) => s.blocked) ??
-        states.find((s) => s.keyChanged) ??
-        states[0] ??
-          // Everyone else left the group: nobody to wait for.
-          {
-            profile: peer,
-            ready: true,
-            verified: false,
-            keyChanged: false,
-            blocked: false,
-          }
-    );
+    const state = states.find((s) => !s.ready) ??
+      states.find((s) => s.blocked) ??
+      states.find((s) => s.keyChanged) ??
+      // Everyone else left the group: nobody to wait for.
+      states[0] ?? {
+        profile: peer,
+        ready: true,
+        verified: false,
+        keyChanged: false,
+        blocked: false,
+      };
+    shownPeers.set(cacheKey, state);
+    setPeerState(state);
     if (peerFailedRef.current) {
       peerFailedRef.current = false;
       setError(null);
@@ -2501,6 +2514,7 @@ export function ChatPanel({
               },
             ],
             [
+              ...groupPhoto.items,
               {
                 ...opensPane("look"),
                 icon: <PaintbrushIcon size={16} />,
@@ -2546,6 +2560,7 @@ export function ChatPanel({
           ]}
         />
       )}
+      {pane === "info" && groupPhoto.picker}
       {pane === "members" && membersPanel}
       {roomId && pane === "search" && (
         <ChatSearchModal
@@ -2733,11 +2748,12 @@ export function ChatPanel({
             if (atBottom) setNewBelow(false);
             // Content that grew since the last jump also reads as "not at the bottom";
             // only moving up means the user left it.
+            const spot = { top: el.scrollTop, height: el.scrollHeight };
             if (atBottom) pinnedRef.current = true;
-            else if (el.scrollTop < scrollTopRef.current) {
+            else if (scrolledUp(scrollRef.current, spot)) {
               pinnedRef.current = false;
             }
-            scrollTopRef.current = el.scrollTop;
+            scrollRef.current = spot;
           }}
           // Only a finger or a wheel: the chat also scrolls by itself.
           onTouchMove={() => closeTools()}

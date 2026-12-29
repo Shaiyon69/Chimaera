@@ -52,6 +52,7 @@ export interface ChatGroup {
   /** Also its room id. */
   id: string;
   name: string | null;
+  photo_url: string | null;
   members: GroupMember[];
 }
 
@@ -510,12 +511,12 @@ export const setReaction = async (
 const fetchGroupRooms = async () => {
   const result = await messapp
     .from("dm_rooms")
-    .select("id, name")
+    .select("id, name, photo_url")
     .eq("is_group", true)
     .order("created_at", { ascending: false });
   // Undefined column: the groups migration isn't deployed, and DMs must still work.
   if (result.error?.code === "42703") return null;
-  return orThrow<{ id: string; name: string | null }[]>(result);
+  return orThrow<Omit<ChatGroup, "members">[]>(result);
 };
 
 /** RLS leaves out people with no tie to me, such as a stranger who left the group. */
@@ -731,7 +732,7 @@ export const subscribeToRoom = (
   };
 };
 
-/** `chat_groups` is a change of members; the other two are new encrypted content. */
+/** `chat_groups` is a change of members, name or photo; the other two are new encrypted content. */
 const CHAT_EVENTS = [
   "chat_envelopes",
   "chat_group_messages",

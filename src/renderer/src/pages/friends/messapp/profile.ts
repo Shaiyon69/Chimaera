@@ -110,12 +110,12 @@ export const uploadGameArt = async (userId: string, file: File) => {
 
 /**
  * Uploads to the public `avatars` bucket. Its policy needs every object name to
- * start with `<uid>-avatar-`, so banners and server pictures carry an infix after that prefix.
+ * start with `<uid>-avatar-`, so banners, server and group pictures carry an infix after that prefix.
  */
 export const uploadProfileImage = async (
   userId: string,
   file: File,
-  kind: ProfileImageKind | "server"
+  kind: ProfileImageKind | "server" | "group"
 ) => {
   const type = file.type.toLowerCase();
   if (!IMAGE_TYPES.includes(type)) throw new ProfileImageError("type");
@@ -136,12 +136,16 @@ export const uploadProfileImage = async (
 };
 
 /**
- * Deletes a server picture I uploaded. Anyone who manages the server can point it at any
- * address, so only the name `uploadProfileImage` gives server pictures counts.
+ * Deletes a server or group picture I uploaded. Anyone who manages the server or group can point
+ * it at any address, so only the name `uploadProfileImage` gives such pictures counts.
  */
-export const deleteServerPicture = async (userId: string, url: string) => {
+export const deletePicture = async (
+  userId: string,
+  url: string,
+  kind: "server" | "group"
+) => {
   const name = url.split("/avatars/")[1];
-  if (!name?.startsWith(`${userId}-avatar-server-`)) return;
+  if (!name?.startsWith(`${userId}-avatar-${kind}-`)) return;
   const { error } = await messapp.storage.from("avatars").remove([name]);
-  if (error) logger.error("Failed to delete a server picture", error.message);
+  if (error) logger.error("Failed to delete a picture", error.message);
 };

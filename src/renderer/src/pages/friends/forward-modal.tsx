@@ -8,7 +8,7 @@ import { logger } from "@renderer/logger";
 import type { ChatGroup, FriendRow, MessappProfile } from "./messapp/api";
 import { FILE_ERROR_KEYS, ImageError } from "./messapp/attachments";
 import type { DmKeyring } from "./messapp/dm-crypto";
-import { groupInitials, groupTitle } from "./messapp/groups-core";
+import { groupInitials, groupProfile } from "./messapp/groups-core";
 import { isOnlyLink } from "./messapp/link-preview-core";
 import { shownName } from "./messapp/profile-merge";
 import { type Forward, sendForward } from "./messapp/send-forward";
@@ -86,12 +86,7 @@ export function ForwardModal({
   }[] = [
     ...friends.map(({ profile }) => ({ profile, isGroup: false })),
     ...groups.map((group) => ({
-      profile: {
-        id: group.id,
-        username: groupTitle(group, userId, t("group")),
-        unique_tag: null,
-        public_key: null,
-      },
+      profile: groupProfile(group, userId, t("group")),
       initials: groupInitials(group, userId),
       isGroup: true,
     })),

@@ -47,7 +47,7 @@ import { logger } from "@renderer/logger";
 import { isMobile } from "@renderer/helpers";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
-import { groupInitials, groupTitle } from "./messapp/groups-core";
+import { groupInitials, groupProfile, groupTitle } from "./messapp/groups-core";
 import { shownName } from "./messapp/profile-merge";
 import {
   dmPeerRooms,
@@ -462,12 +462,7 @@ export function FriendsList({
         onClick={() => onSelectGroup(group.id)}
       >
         <PersonLabel
-          profile={{
-            id: group.id,
-            username: groupTitle(group, userId, t("group")),
-            unique_tag: null,
-            public_key: null,
-          }}
+          profile={groupProfile(group, userId, t("group"))}
           initials={groupInitials(group, userId)}
           preview={t(
             unread.has(group.id) ? "new_group_message" : "member_count",

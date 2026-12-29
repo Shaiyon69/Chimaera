@@ -9,6 +9,7 @@ import {
   pinnedFirst,
   seenMessage,
   swipeOffset,
+  scrolledUp,
 } from "./chat-feel-core.js";
 
 test("a message only follows the finger toward the middle, up to a limit", () => {
@@ -95,4 +96,12 @@ test("seen marks my newest read message and names its readers", () => {
     seenMessage(lines, { ann: "2026-01-01T00:00:09+00:00" })?.id,
     "d"
   );
+});
+
+test("only a move up at the same height counts as scrolling up", () => {
+  const before = { top: 5001, height: 5908 };
+  assert.equal(scrolledUp(before, { top: 4800, height: 5908 }), true);
+  assert.equal(scrolledUp(before, { top: 5001, height: 5908 }), false);
+  // Seen on a phone: the list shrank by 60, then grew, before the scroll event came.
+  assert.equal(scrolledUp(before, { top: 4941, height: 6004 }), false);
 });

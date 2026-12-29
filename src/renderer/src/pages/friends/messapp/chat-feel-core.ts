@@ -95,3 +95,13 @@ export const seenMessage = (
   }
   return null;
 };
+
+export interface ScrollSpot {
+  top: number;
+  height: number;
+}
+
+/** Whether a scroll came from someone moving up. When the messages change height the browser
+ * moves the view itself, which also reads as up. */
+export const scrolledUp = (before: ScrollSpot, now: ScrollSpot) =>
+  now.top < before.top && now.height === before.height;

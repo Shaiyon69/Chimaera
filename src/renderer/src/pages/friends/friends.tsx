@@ -7,7 +7,7 @@ import { useLastMessages } from "./messapp/use-last-messages";
 import { useMessapp } from "./messapp/use-messapp";
 import { usePresence } from "./messapp/presence";
 import { setViewingPeer } from "./messapp/unread";
-import { groupTitle } from "./messapp/groups-core";
+import { groupProfile } from "./messapp/groups-core";
 import { refreshInbox } from "./messapp/use-dm-inbox";
 import { useGroups } from "./messapp/use-groups";
 import { useServers } from "./messapp/use-servers";
@@ -218,16 +218,7 @@ export default function Friends() {
             key={activeGroup.id}
             userId={messappState.userId}
             group={activeGroup}
-            peer={{
-              id: activeGroup.id,
-              username: groupTitle(
-                activeGroup,
-                messappState.userId,
-                t("group")
-              ),
-              unique_tag: null,
-              public_key: null,
-            }}
+            peer={groupProfile(activeGroup, messappState.userId, t("group"))}
             activeMembers={
               activeGroup.members.filter(
                 (m) => memberPresence(m.profile.id).online
@@ -243,6 +234,7 @@ export default function Friends() {
                 onChanged={refreshGroups}
               />
             }
+            onGroupChanged={refreshGroups}
             onRemoved={async () => {
               setActiveGroupId(null);
               await refreshGroups();
