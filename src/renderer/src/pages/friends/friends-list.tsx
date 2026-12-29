@@ -18,6 +18,7 @@ import {
   CommentDiscussionIcon,
   CommentIcon,
   DotFillIcon,
+  PersonAddIcon,
   PersonIcon,
   PinIcon,
   PlusIcon,
@@ -67,6 +68,7 @@ import {
 import type { FriendsStatus } from "./messapp/use-messapp";
 import type { useServers } from "./messapp/use-servers";
 import { MessageHits } from "./message-search";
+import { AddFriendModal } from "./add-friend-modal";
 import { NewGroupModal } from "./new-group-modal";
 import { ActiveFriends } from "./active-friends";
 import { PersonAvatar } from "./person-avatar";
@@ -270,6 +272,7 @@ export function FriendsList({
   const [searched, setSearched] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [addingFriend, setAddingFriend] = useState(false);
   const [tab, setTab] = useState<Tab>("chats");
   const e2eePhase = useE2eePhase();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -527,7 +530,53 @@ export function FriendsList({
     }
   };
 
-  const known = new Set(friends.map((f) => f.profile.id));
+  const acceptButton = ({ friendship, profile }: FriendRow) => (
+    <Button
+      theme="outline"
+      disabled={busyKey !== null}
+      aria-label={t("accept_named", { name: profile.username })}
+      onClick={() =>
+        run(friendship.id, () => acceptFriendRequest(friendship.id))
+      }
+    >
+      <CheckIcon size={16} />
+      {t("accept")}
+    </Button>
+  );
+
+  const foundPerson = (profile: MessappProfile) => {
+    const row = friends.find((f) => f.profile.id === profile.id);
+    let action = (
+      <Button
+        theme="outline"
+        disabled={busyKey !== null}
+        aria-label={t("add_named", { name: profile.username })}
+        onClick={() =>
+          run(`add-${profile.id}`, () => sendFriendRequest(userId, profile.id))
+        }
+      >
+        {t("add_friend")}
+      </Button>
+    );
+    if (row && incoming.includes(row)) action = acceptButton(row);
+    else if (row) {
+      action = (
+        <span className="friends__tag">
+          {t(outgoing.includes(row) ? "request_sent" : "already_added")}
+        </span>
+      );
+    }
+    return (
+      <li key={profile.id} className="friends__row">
+        {/* Usernames can repeat; the tag tells two people apart. */}
+        <PersonLabel
+          profile={profile}
+          preview={profile.unique_tag ?? undefined}
+        />
+        {action}
+      </li>
+    );
+  };
   // Chats and friends both wait on the friends list.
   const status =
     accepted.length === 0 && friendsStatus === "loading" ? (
@@ -694,30 +743,7 @@ export function FriendsList({
         {results.length > 0 && (
           <>
             <h3 className="friends__heading">{t("search_results")}</h3>
-            <ul className="friends__group">
-              {results.map((profile) => (
-                <li key={profile.id} className="friends__row">
-                  <PersonLabel profile={profile} />
-                  {known.has(profile.id) ? (
-                    <span className="friends__tag">{t("already_added")}</span>
-                  ) : (
-                    <Button
-                      theme="outline"
-                      disabled={busyKey !== null}
-                      aria-label={t("add_named", { name: profile.username })}
-                      onClick={() =>
-                        run(`add-${profile.id}`, async () => {
-                          await sendFriendRequest(userId, profile.id);
-                          clearSearch();
-                        })
-                      }
-                    >
-                      {t("add_friend")}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <ul className="friends__group">{results.map(foundPerson)}</ul>
           </>
         )}
 
@@ -781,45 +807,49 @@ export function FriendsList({
 
         {!filter && tab === "friends" && (
           <div className="friends__tab-panel" role="tabpanel">
+            <div className="friends__list-head">
+              <h3 className="friends__heading">{t("friends")}</h3>
+              <button
+                type="button"
+                className="friends__menu"
+                aria-label={t("add_a_friend")}
+                title={t("add_a_friend")}
+                onClick={() => {
+                  setError(null);
+                  setAddingFriend(true);
+                }}
+              >
+                <PersonAddIcon size={18} />
+              </button>
+            </div>
             {incoming.length > 0 && (
               <>
                 <h3 className="friends__heading">{t("requests")}</h3>
                 <ul className="friends__group">
-                  {incoming.map(({ friendship, profile }) => (
-                    <li key={friendship.id} className="friends__row">
-                      <PersonLabel profile={profile} />
-                      <Button
-                        theme="outline"
-                        title={t("accept")}
-                        disabled={busyKey !== null}
-                        aria-label={t("accept_named", {
-                          name: profile.username,
-                        })}
-                        onClick={() =>
-                          run(friendship.id, () =>
-                            acceptFriendRequest(friendship.id)
-                          )
-                        }
-                      >
-                        <CheckIcon size={16} />
-                      </Button>
-                      <Button
-                        theme="outline"
-                        title={t("decline")}
-                        disabled={busyKey !== null}
-                        aria-label={t("decline_named", {
-                          name: profile.username,
-                        })}
-                        onClick={() =>
-                          run(friendship.id, () =>
-                            removeFriendship(friendship.id)
-                          )
-                        }
-                      >
-                        <XIcon size={16} />
-                      </Button>
-                    </li>
-                  ))}
+                  {incoming.map((friend) => {
+                    const { friendship, profile } = friend;
+                    return (
+                      <li key={friendship.id} className="friends__row">
+                        <PersonLabel profile={profile} />
+                        {acceptButton(friend)}
+                        <Button
+                          theme="outline"
+                          title={t("decline")}
+                          disabled={busyKey !== null}
+                          aria-label={t("decline_named", {
+                            name: profile.username,
+                          })}
+                          onClick={() =>
+                            run(friendship.id, () =>
+                              removeFriendship(friendship.id)
+                            )
+                          }
+                        >
+                          <XIcon size={16} />
+                        </Button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             )}
@@ -933,6 +963,13 @@ export function FriendsList({
         />
       )}
 
+      <AddFriendModal
+        visible={addingFriend}
+        userId={userId}
+        actionError={error}
+        renderPerson={foundPerson}
+        onClose={() => setAddingFriend(false)}
+      />
       <NewGroupModal
         visible={creatingGroup}
         friends={accepted.map((f) => f.profile)}
