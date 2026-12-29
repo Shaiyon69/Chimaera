@@ -10,6 +10,7 @@ const account = (id: string, over: Partial<Account> = {}): Account => ({
   lastSignIn: null,
   isYou: false,
   webAccess: false,
+  suspended: false,
   ...over,
 });
 

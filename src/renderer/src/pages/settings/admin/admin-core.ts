@@ -6,6 +6,7 @@ export interface Account {
   lastSignIn: string | null;
   isYou: boolean;
   webAccess: boolean;
+  suspended: boolean;
 }
 
 /** One invite link as the server lists it. The link itself is never sent again. */

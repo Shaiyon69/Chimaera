@@ -93,7 +93,8 @@ export const orThrow = <T>({
 
 export const signIn = async (email: string, password: string) => {
   const { error } = await messapp.auth.signInWithPassword({ email, password });
-  if (error) throw new Error(error.message);
+  // Whole: its code tells a suspended account apart.
+  if (error) throw error;
 };
 
 /** Same as the project's own limit. */

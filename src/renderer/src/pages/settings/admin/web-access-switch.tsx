@@ -10,7 +10,7 @@ import type { AccountRow } from "./admin-core";
 
 interface WebAccessSwitchProps {
   account: AccountRow;
-  onSaved: (id: string, webAccess: boolean) => void;
+  onSaved: (id: string, change: Pick<AccountRow, "webAccess">) => void;
   onFailed: () => Promise<void>;
 }
 
@@ -28,7 +28,9 @@ export function WebAccessSwitch({
     if (saving !== null) return;
     setSaving(webAccess);
     try {
-      onSaved(account.id, await setWebAccess(account.id, webAccess));
+      onSaved(account.id, {
+        webAccess: await setWebAccess(account.id, webAccess),
+      });
     } catch (err) {
       logger.error("Failed to change web access", err);
       showErrorToast(t("admin_web_failed", { name: account.name }));

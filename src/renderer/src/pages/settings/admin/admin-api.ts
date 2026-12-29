@@ -53,6 +53,15 @@ export const setWebAccess = async (account: string, webAccess: boolean) => {
   return data.webAccess;
 };
 
+/** Suspends an account or lifts it. Gives back the value the server now holds. */
+export const setSuspended = async (account: string, suspended: boolean) => {
+  const { data, error } = await messapp.functions.invoke<{
+    suspended: boolean;
+  }>("accounts", { body: { action: "set_suspended", account, suspended } });
+  if (error || !data) throw error ?? new Error("No suspended value");
+  return data.suspended;
+};
+
 /** False when someone used the link first, so an account exists. */
 export const cancelInvite = async (invite: string) => {
   const { error } = await messapp.functions.invoke("accounts", {
