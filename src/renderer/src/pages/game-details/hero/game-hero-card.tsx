@@ -1,6 +1,5 @@
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
-import Skeleton from "react-loading-skeleton";
 import { PencilIcon } from "@primer/octicons-react";
 import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { gameDetailsContext } from "@renderer/context";
@@ -29,7 +28,7 @@ export function GameHeroCard({
   onEdit,
 }: Readonly<GameHeroCardProps>) {
   const { t } = useTranslation("game_details");
-  const { game, gameTitle, isLoading, shop, shopDetails, stats } =
+  const { game, gameTitle, isLoading, shopDetails } =
     useContext(gameDetailsContext);
   const { formatDistance } = useDate();
   const { numberFormatter } = useFormat();
@@ -63,14 +62,6 @@ export function GameHeroCard({
     },
     { label: t("achievements"), value: trophies },
     { label: t("last_played_label"), value: lastPlayed },
-    {
-      label: t("player_count"),
-      value:
-        typeof stats?.playerCount === "number"
-          ? numberFormatter.format(stats.playerCount)
-          : // Keeps the row's place, so the page below does not jump when it arrives.
-            stats === null && shop !== "custom" && <Skeleton width={64} />,
-    },
   ].filter((fact) => fact.value);
 
   return (

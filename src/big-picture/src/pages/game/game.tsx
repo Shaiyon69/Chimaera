@@ -1714,15 +1714,6 @@ export default function Game() {
                           {formatNumber(stats?.downloadCount ?? 0)}
                         </Typography>
                       </div>
-
-                      <div className="game-page__stats-row">
-                        <Typography className="game-page__stats-label">
-                          Playing now
-                        </Typography>
-                        <Typography className="game-page__stats-value">
-                          {formatNumber(stats?.playerCount ?? 0)}
-                        </Typography>
-                      </div>
                     </section>
                   </FocusItem>
                 )}

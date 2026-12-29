@@ -18,12 +18,7 @@ import {
   useProtonDB,
   useUserDetails,
 } from "@renderer/hooks";
-import {
-  DownloadIcon,
-  LockIcon,
-  PeopleIcon,
-  StarIcon,
-} from "@primer/octicons-react";
+import { DownloadIcon, LockIcon, StarIcon } from "@primer/octicons-react";
 import { HowLongToBeatSection } from "./how-long-to-beat-section";
 import { SteamNewsSection } from "./steam-news-section";
 import { LaunchboxDetailsSection } from "./launchbox-details-section";
@@ -239,43 +234,34 @@ export function Sidebar() {
       )}
 
       {/* Hydra's stats call can fail or return an empty object; "NaN" rows say nothing. */}
-      {typeof stats?.downloadCount === "number" &&
-        typeof stats?.playerCount === "number" && (
-          <SidebarSection title={t("stats")}>
-            <div className="stats__section">
-              <div className="stats__category">
-                <p className="stats__category-title">
-                  <DownloadIcon size={18} />
-                  {t("download_count")}
-                </p>
-                <p>{numberFormatter.format(stats?.downloadCount)}</p>
-              </div>
-
-              <div className="stats__category">
-                <p className="stats__category-title">
-                  <PeopleIcon size={18} />
-                  {t("player_count")}
-                </p>
-                <p>{numberFormatter.format(stats?.playerCount)}</p>
-              </div>
-
-              <div className="stats__category">
-                <p className="stats__category-title">
-                  <StarIcon size={18} />
-                  {t("rating_count")}
-                </p>
-                <StarRating
-                  rating={
-                    stats?.averageScore === 0
-                      ? null
-                      : (stats?.averageScore ?? null)
-                  }
-                  size={16}
-                />
-              </div>
+      {typeof stats?.downloadCount === "number" && (
+        <SidebarSection title={t("stats")}>
+          <div className="stats__section">
+            <div className="stats__category">
+              <p className="stats__category-title">
+                <DownloadIcon size={18} />
+                {t("download_count")}
+              </p>
+              <p>{numberFormatter.format(stats?.downloadCount)}</p>
             </div>
-          </SidebarSection>
-        )}
+
+            <div className="stats__category">
+              <p className="stats__category-title">
+                <StarIcon size={18} />
+                {t("rating_count")}
+              </p>
+              <StarRating
+                rating={
+                  stats?.averageScore === 0
+                    ? null
+                    : (stats?.averageScore ?? null)
+                }
+                size={16}
+              />
+            </div>
+          </div>
+        </SidebarSection>
+      )}
 
       {shop === "launchbox" && (
         <LaunchboxDetailsSection
