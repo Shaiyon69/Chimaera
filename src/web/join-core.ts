@@ -21,7 +21,7 @@ export interface Account {
 /** The web string that says what is wrong with each field. */
 export type Problems = Partial<Record<keyof Account, string>>;
 
-/** The rules of `readAccount` in MessApp's `accounts` function, which has the last word. */
+/** The rules of `readAccount` in the `accounts` function, which has the last word. */
 export function accountProblems({
   username,
   email,
@@ -46,6 +46,13 @@ export type JoinAnswer =
   | { kind: "refused"; problems: Problems }
   | { kind: "dead" | "maybe_made" | "unclear" };
 
+/** By the `field` that the `accounts` function sends. */
+const REFUSED_FIELDS: Record<string, Problems | undefined> = {
+  username: { username: "name_invalid" },
+  email: { email: "email_invalid" },
+  password: { password: "password_weak" },
+};
+
 /**
  * What the `accounts` function's answer means. Status 0 is no answer at all.
  * `unclearBefore`: an earlier try on this link got no clear answer, so it may have used the link.
@@ -55,24 +62,14 @@ export function joinAnswer(
   body: unknown,
   unclearBefore: boolean
 ): JoinAnswer {
-  const { error, webAllowed } = (body ?? {}) as Record<string, unknown>;
+  const { field, webAllowed } = (body ?? {}) as Record<string, unknown>;
 
   if (status === 201) return { kind: "made", webAllowed: webAllowed === true };
   if (status === 410) return { kind: unclearBefore ? "maybe_made" : "dead" };
   if (status === 409) {
     return { kind: "refused", problems: { email: "email_taken" } };
   }
-  // The function sends words, not codes. Email goes before password: Supabase quotes the address.
-  if (status === 400 && typeof error === "string") {
-    if (/^display name/i.test(error)) {
-      return { kind: "refused", problems: { username: "name_invalid" } };
-    }
-    if (/email/i.test(error)) {
-      return { kind: "refused", problems: { email: "email_invalid" } };
-    }
-    if (/password/i.test(error)) {
-      return { kind: "refused", problems: { password: "password_weak" } };
-    }
-  }
+  const problem = status === 400 && REFUSED_FIELDS[String(field)];
+  if (problem) return { kind: "refused", problems: problem };
   return { kind: "unclear" };
 }

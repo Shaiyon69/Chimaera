@@ -80,38 +80,24 @@ test("a made account says whether web is allowed", () => {
   }
 });
 
-test("a refused field is named", () => {
-  const refused = (status: number, error: string) =>
-    joinAnswer(status, { error }, false);
+test("a refused field is named, whatever the words say", () => {
+  const refused = (status: number, body: object) =>
+    joinAnswer(status, body, false);
 
-  assert.deepEqual(refused(409, "This email already has an account."), {
+  assert.deepEqual(refused(409, { error: "Taken." }), {
     kind: "refused",
     problems: { email: "email_taken" },
   });
-  // From Supabase Auth, passed on by the function.
-  for (const error of [
-    "Password is known to be weak and easy to guess, please choose a different one.",
-    "Password should contain at least one character of each: abc, 0123456789",
+  for (const [field, problem] of [
+    ["username", "name_invalid"],
+    ["email", "email_invalid"],
+    ["password", "password_weak"],
   ]) {
-    assert.deepEqual(refused(400, error), {
+    assert.deepEqual(refused(400, { error: "Reworded.", field }), {
       kind: "refused",
-      problems: { password: "password_weak" },
+      problems: { [field]: problem },
     });
   }
-  for (const error of [
-    "Enter a valid email address.",
-    "Unable to validate email address: invalid format",
-    'Email address "password@example.com" is invalid',
-  ]) {
-    assert.deepEqual(refused(400, error), {
-      kind: "refused",
-      problems: { email: "email_invalid" },
-    });
-  }
-  assert.deepEqual(refused(400, "Display name must be 2-32 characters."), {
-    kind: "refused",
-    problems: { username: "name_invalid" },
-  });
 });
 
 test("a dead link after an answer that never came may have made the account", () => {
@@ -127,7 +113,8 @@ test("anything else leaves it unclear whether the account was made", () => {
     [504, "<html>"],
     [429, null],
     [400, { error: "Unknown action." }],
-    [400, { error: 5 }],
+    [400, { error: "No.", field: "phone" }],
+    [400, { error: "No.", field: 5 }],
   ] as const) {
     assert.deepEqual(joinAnswer(status, body, false), { kind: "unclear" });
   }

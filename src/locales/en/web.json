@@ -19,7 +19,7 @@
   "name_hint": "Your friends see this name.",
   "name_invalid": "Use 2 to 32 letters, numbers, spaces, dots, dashes or underscores.",
   "email": "Email",
-  "email_hint": "Check the spelling. You sign in with this email, and password resets go to it.",
+  "email_hint": "Check the spelling. You sign in with this email.",
   "email_invalid": "Enter a full email address, such as ana@example.com.",
   "email_taken": "This email already has an account. Sign in to the Chimaera app with it, or use another email here.",
   "password": "Password",
