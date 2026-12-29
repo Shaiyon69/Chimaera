@@ -34,6 +34,16 @@ pub async fn peer<S: Server>(server: &S, store: &ChatStore, peer: &str) -> Resul
     Ok(Peer { ready: true, verified: contact.verified, key_changed: store.get("key_changed", peer)?.is_some(), blocked: false })
 }
 
+/// `peer`, when it has nothing new to save, so it needs no chat lock. None: ask `peer`.
+pub async fn unchanged<S: Server>(server: &S, store: &ChatStore, peer: &str) -> Result<Option<Peer>, String> {
+    let Some(list) = server.device_list(peer).await? else { return Ok(Some(Peer::default())) };
+    let Some(known) = load::<Contact>(store, "contact", peer)? else { return Ok(None) };
+    if !Contact::review(Some(&known), peer, &list).is_ok_and(|r| !r.key_changed && r.contact == known) {
+        return Ok(None);
+    }
+    Ok(Some(Peer { ready: true, verified: known.verified, key_changed: store.get("key_changed", peer)?.is_some(), blocked: false }))
+}
+
 /// The key the server holds now, unverified and not stored, so a changed key shows its new number.
 async fn current<S: Server>(server: &S, peer: &str) -> Result<Contact, String> {
     let list = server.device_list(peer).await?.ok_or(PEER_NOT_READY)?;

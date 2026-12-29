@@ -3,10 +3,75 @@
 //! keeps secrets in memory only, so every start asked for the PIN again and lost the chat
 //! storage key; secrets go to files in the app's private data folder instead.
 #[cfg(not(target_os = "android"))]
-pub use shaiyon_keys::OsStore as Secrets;
+pub use desktop::Secrets;
 
 #[cfg(target_os = "android")]
 pub use android::{init, Secrets};
+
+#[cfg(not(target_os = "android"))]
+mod desktop {
+    use shaiyon_keys::{OsStore, Result, SecretStore};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    static STORE: Kept<OsStore> = Kept { store: OsStore, kept: Mutex::new(None) };
+
+    /// The OS keyring, with the chat storage key kept in memory: a read takes about 27 ms and
+    /// every chat call needs that key. The other keys are shared with Messapp desktop and Purrch,
+    /// which may change them, so those are always read.
+    pub struct Secrets;
+
+    pub(super) struct Kept<S> {
+        pub store: S,
+        pub kept: Mutex<Option<HashMap<String, Vec<u8>>>>,
+    }
+
+    impl<S: SecretStore> SecretStore for Kept<S> {
+        fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
+            if !name.starts_with("chat-db:") {
+                return self.store.get(name);
+            }
+            // Held across the read, so a delete can't slip in between and be undone.
+            let mut kept = self.kept.lock().unwrap();
+            if let Some(secret) = kept.as_ref().and_then(|k| k.get(name)) {
+                return Ok(Some(secret.clone()));
+            }
+            let secret = self.store.get(name)?;
+            if let Some(secret) = &secret {
+                kept.get_or_insert_default().insert(name.into(), secret.clone());
+            }
+            Ok(secret)
+        }
+
+        fn set(&self, name: &str, secret: &[u8]) -> Result<()> {
+            let mut kept = self.kept.lock().unwrap();
+            if let Some(k) = kept.as_mut() {
+                k.remove(name);
+            }
+            self.store.set(name, secret)
+        }
+
+        fn delete(&self, name: &str) -> Result<()> {
+            let mut kept = self.kept.lock().unwrap();
+            if let Some(k) = kept.as_mut() {
+                k.remove(name);
+            }
+            self.store.delete(name)
+        }
+    }
+
+    impl SecretStore for Secrets {
+        fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
+            STORE.get(name)
+        }
+        fn set(&self, name: &str, secret: &[u8]) -> Result<()> {
+            STORE.set(name, secret)
+        }
+        fn delete(&self, name: &str) -> Result<()> {
+            STORE.delete(name)
+        }
+    }
+}
 
 #[cfg(any(test, target_os = "android"))]
 pub use file::FileStore;
@@ -128,7 +193,25 @@ mod android {
 #[cfg(test)]
 mod tests {
     use super::FileStore;
-    use shaiyon_keys::SecretStore;
+    use shaiyon_keys::{MemoryStore, SecretStore};
+
+    #[test]
+    fn only_the_chat_storage_key_is_kept_in_memory() {
+        let secrets = super::desktop::Kept { store: MemoryStore::default(), kept: Default::default() };
+        for name in ["chat-db:u1", "u1:private"] {
+            secrets.store.set(name, b"one").unwrap();
+            assert_eq!(secrets.get(name).unwrap().as_deref(), Some(&b"one"[..]));
+            secrets.store.set(name, b"two").unwrap();
+        }
+        assert_eq!(secrets.get("chat-db:u1").unwrap().as_deref(), Some(&b"one"[..]));
+        // Messapp or Purrch changed it: the new one counts.
+        assert_eq!(secrets.get("u1:private").unwrap().as_deref(), Some(&b"two"[..]));
+
+        secrets.set("chat-db:u1", b"three").unwrap();
+        assert_eq!(secrets.get("chat-db:u1").unwrap().as_deref(), Some(&b"three"[..]));
+        secrets.delete("chat-db:u1").unwrap();
+        assert_eq!(secrets.get("chat-db:u1").unwrap(), None);
+    }
 
     #[test]
     fn file_store_keeps_secrets_across_instances() {

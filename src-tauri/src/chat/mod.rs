@@ -31,12 +31,15 @@ use store::ChatStore;
 /// One chat operation at a time: ratchet state must be saved before the next one reads it.
 static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Held for writing while an account is deleted: `status` can skip `BUSY`, and opening the
-/// store then would make its file and key again.
+/// Held for writing while an account is deleted: `status`, `peer_ready` and `history_page` can
+/// skip `BUSY`, and opening the store then would make its file and key again.
 static DELETING: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 
 async fn open(data_dir: &Path, token: &str) -> Result<(Rest, ChatStore), String> {
-    let server = Rest::new(token).await?;
+    open_as(data_dir, Rest::new(token).await?)
+}
+
+fn open_as(data_dir: &Path, server: Rest) -> Result<(Rest, ChatStore), String> {
     let store = ChatStore::open(&data_dir.join(format!("chat-{}.db", server.user)), &server.user, &Secrets)?;
     Ok((server, store))
 }
@@ -140,8 +143,13 @@ fn peer_id(peer: &str) -> Result<String, String> {
 /// `{ ready, verified, keyChanged, blocked }` for the chat with `peer`.
 pub async fn peer_ready(data_dir: &Path, token: &str, peer: &str) -> Result<Value, String> {
     let peer = peer_id(peer)?;
-    let _busy = BUSY.lock().await;
+    let _open = DELETING.read().await;
     let (server, store) = open(data_dir, token).await?;
+    // The composer waits for this answer, so it must not wait for a sync or an import.
+    if let Some(known) = peer::unchanged(&server, &store, &peer).await? {
+        return Ok(json!(known));
+    }
+    let _busy = BUSY.lock().await;
     peer::peer(&server, &store, &peer).await.map(|p| json!(p))
 }
 
@@ -294,14 +302,24 @@ const PAGE: usize = 100;
 pub async fn history_page(data_dir: &Path, token: &str, room: &str, before: Option<i64>, before_id: &str) -> Result<Value, String> {
     let room = room_id(room)?;
     let before = before.map(|at| (at, before_id));
-    let (server, store) = open(data_dir, token).await?;
-    let keys = KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?;
+    let _open = DELETING.read().await;
+    let (server, store) = open_as(data_dir, Rest::recent(token).await?)?;
+    // Every key is its own slow keyring read, so only a room that may need importing pays for them.
+    let keys = match before {
+        None if store.get("imported", &room)?.is_none() => {
+            crate::messapp_keys::verify_session(token).await?;
+            KeyVault::new(Secrets).load(&server.user).map_err(|e| e.to_string())?
+        }
+        _ => Default::default(),
+    };
     let rows = |messages: &[history::Message]| Value::Array(messages.iter().map(files::for_renderer).collect());
     // Without the chat lock, so opening a chat never waits for another chat's send or sync: this
     // only reads history. Every sync sweeps, and an expired message never shows.
     if let Some(messages) = history::ready_page(&store, &room, before, PAGE, keys.private.is_some())? {
         return Ok(rows(&messages));
     }
+    // The rest writes, which a session last checked long ago may not.
+    crate::messapp_keys::verify_session(token).await?;
     let _busy = BUSY.lock().await;
     if before.is_none() {
         history::sweep(&store, &server.user)?;

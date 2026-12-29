@@ -657,7 +657,7 @@ mod backup {
 mod peer {
     use super::send::{people, swap_bob_key, text};
     use super::*;
-    use crate::chat::peer::{NUMBER_CHANGED, Peer, accept_key, number, peer, verify};
+    use crate::chat::peer::{NUMBER_CHANGED, Peer, accept_key, number, peer, unchanged, verify};
     use crate::chat::send::{KEY_CHANGED, send};
 
     #[tokio::test]
@@ -692,6 +692,28 @@ mod peer {
         assert_eq!(peer(&ana, &desktop.store, "bob").await.unwrap(), Peer { ready: true, verified: true, ..Peer::default() });
         verify(&ana, &desktop.store, "ana", "bob", None).await.unwrap();
         assert!(!peer(&ana, &desktop.store, "bob").await.unwrap().verified);
+    }
+
+    /// The answer given without the chat lock may never save or hide a change.
+    #[tokio::test]
+    async fn an_unchanged_peer_is_answered_without_saving() {
+        let world = Arc::new(World::default());
+        let (desktop, _laptop, _bob) = people(&world).await;
+        let ana = Fake::new("ana", &world);
+        assert_eq!(unchanged(&ana, &desktop.store, "carol").await.unwrap(), Some(Peer::default()));
+        // Never seen: the key has to be remembered first.
+        desktop.store.delete("contact", "bob").unwrap();
+        assert_eq!(unchanged(&ana, &desktop.store, "bob").await.unwrap(), None);
+        assert!(desktop.store.get("contact", "bob").unwrap().is_none());
+        let known = peer(&ana, &desktop.store, "bob").await.unwrap();
+        assert_eq!(unchanged(&ana, &desktop.store, "bob").await.unwrap(), Some(known));
+
+        swap_bob_key(&world);
+        assert_eq!(unchanged(&ana, &desktop.store, "bob").await.unwrap(), None);
+        // Once saved, the notice still shows.
+        let changed = peer(&ana, &desktop.store, "bob").await.unwrap();
+        assert!(changed.key_changed);
+        assert_eq!(unchanged(&ana, &desktop.store, "bob").await.unwrap(), Some(changed));
     }
 }
 

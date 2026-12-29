@@ -250,8 +250,16 @@ struct PgError {
 
 impl Rest {
     pub async fn new(token: &str) -> Result<Self, String> {
-        let user = crate::messapp_keys::verify_session(token).await?;
-        Ok(Self { token: token.into(), user, http: crate::messapp_keys::supabase_http().clone() })
+        Ok(Self::of(crate::messapp_keys::verify_session(token).await?, token))
+    }
+
+    /// `new`, without waiting for a check that is due again. For reading what this device holds.
+    pub async fn recent(token: &str) -> Result<Self, String> {
+        Ok(Self::of(crate::messapp_keys::recent_session(token).await?, token))
+    }
+
+    fn of(user: String, token: &str) -> Self {
+        Self { token: token.into(), user, http: crate::messapp_keys::supabase_http().clone() }
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
