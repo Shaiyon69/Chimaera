@@ -100,12 +100,6 @@ export const signIn = async (email: string, password: string) => {
 /** Same as the project's own limit. */
 export const MIN_PASSWORD_LENGTH = 6;
 
-/** Emails a link. It opens the Messapp website, where the new password is set. */
-export const sendPasswordReset = async (email: string) => {
-  const { error } = await messapp.auth.resetPasswordForEmail(email);
-  if (error) throw new Error(error.message);
-};
-
 /** Signs in again, so an unlocked PC alone can't change or delete the account. */
 export const provePassword = async (password: string) => {
   const { data } = await messapp.auth.getSession();

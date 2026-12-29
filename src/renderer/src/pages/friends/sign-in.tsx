@@ -6,7 +6,7 @@ import { Button, TextField } from "@renderer/components";
 import { useLibrary, useUserDetails } from "@renderer/hooks";
 import chimaeraIcon from "@renderer/assets/icons/chimaera.png";
 import { resolveImageSource } from "@renderer/components/game-art/image-source";
-import { sendPasswordReset, signIn } from "./messapp/api";
+import { signIn } from "./messapp/api";
 import { AUTH_ERROR_KEYS, classifyAuthError } from "./messapp/errors";
 import { useMessappUserId } from "./messapp/use-messapp";
 import "./friends.scss";
@@ -21,14 +21,12 @@ function AuthForm() {
   const [error, setError] = useState<string | null>(
     state?.suspended ? t("account_suspended") : null
   );
-  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
-    setNotice(null);
 
     try {
       await signIn(email, password);
@@ -40,31 +38,11 @@ function AuthForm() {
     }
   };
 
-  const resetPassword = async () => {
-    setNotice(null);
-    if (!email) return setError(t("reset_needs_email"));
-    setBusy(true);
-    setError(null);
-    try {
-      await sendPasswordReset(email);
-      setNotice(t("reset_sent"));
-    } catch (err) {
-      setError(t(AUTH_ERROR_KEYS[classifyAuthError(err)]));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <form className="sign-in__form" onSubmit={submit}>
       <img className="sign-in__logo" src={chimaeraIcon} alt="" />
       <h1 className="sign-in__title">{t("sign_in_title")}</h1>
       <p className="sign-in__hint">{t("sign_in_description")}</p>
-      {notice && (
-        <p className="friends__notice" role="status">
-          {notice}
-        </p>
-      )}
       <TextField
         label={t("email")}
         type="email"
@@ -80,14 +58,6 @@ function AuthForm() {
         onChange={(event) => setPassword(event.target.value)}
         error={error}
       />
-      <button
-        type="button"
-        className="friends__link sign-in__forgot"
-        disabled={busy}
-        onClick={() => void resetPassword()}
-      >
-        {t("forgot_password")}
-      </button>
       <Button
         type="submit"
         className="sign-in__submit"
