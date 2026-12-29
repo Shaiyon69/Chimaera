@@ -963,13 +963,14 @@ export function FriendsList({
         />
       )}
 
-      <AddFriendModal
-        visible={addingFriend}
-        userId={userId}
-        actionError={error}
-        renderPerson={foundPerson}
-        onClose={() => setAddingFriend(false)}
-      />
+      {addingFriend && (
+        <AddFriendModal
+          userId={userId}
+          actionError={error}
+          renderPerson={foundPerson}
+          onClose={() => setAddingFriend(false)}
+        />
+      )}
       <NewGroupModal
         visible={creatingGroup}
         friends={accepted.map((f) => f.profile)}

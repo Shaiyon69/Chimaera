@@ -7,7 +7,6 @@ import { searchProfiles, type MessappProfile } from "./messapp/api";
 import { isNetworkError } from "./messapp/errors";
 
 interface AddFriendModalProps {
-  visible: boolean;
   userId: string;
   /** What went wrong with a row's own button. */
   actionError: string | null;
@@ -16,8 +15,8 @@ interface AddFriendModalProps {
   onClose: () => void;
 }
 
+/** Mounted only while open, so a search left running cannot fill the next one. */
 export function AddFriendModal({
-  visible,
   userId,
   actionError,
   renderPerson,
@@ -30,13 +29,6 @@ export function AddFriendModal({
   const [busy, setBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const error = searchError ?? actionError;
-
-  const close = () => {
-    setName("");
-    setFound(null);
-    setSearchError(null);
-    onClose();
-  };
 
   const search = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -58,7 +50,7 @@ export function AddFriendModal({
   };
 
   return (
-    <Modal visible={visible} title={t("add_a_friend")} onClose={close}>
+    <Modal visible title={t("add_a_friend")} onClose={onClose}>
       <form className="friends__group-form" onSubmit={search}>
         <TextField
           label={t("username")}
