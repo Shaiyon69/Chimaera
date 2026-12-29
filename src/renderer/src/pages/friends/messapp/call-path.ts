@@ -14,6 +14,7 @@ const outgoing = async (path: OpenedCallPath, sdp: string) => {
   if (!own) throw new Error("The webview gave no address of its own");
   await window.electron.joinCallPath(path.id, {
     webkit: Number(own.split(":")[1]),
+    ownPassword: icePassword(sdp),
   });
   return withAddresses(sdp, [
     ...(path.direct ? [{ address: path.direct, type: "srflx" as const }] : []),

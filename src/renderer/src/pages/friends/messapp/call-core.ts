@@ -217,6 +217,8 @@ export interface CallPathEnds {
   webkit?: number;
   /** The other side's, for the answers it signs. */
   password?: string;
+  /** The webview's own, for the checks the other side signs. */
+  ownPassword?: string;
   /** The other side's addresses, as "ip:port". */
   peers?: string[];
 }

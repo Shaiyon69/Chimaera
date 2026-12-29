@@ -6,7 +6,7 @@
 //!
 //! shortcut: IPv4 and UDP only. Add TURN over TCP if calls fail on networks that block UDP.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -26,6 +26,8 @@ const STUN_SERVER: (&str, u16) = ("stun.l.google.com", 19302);
 const RENEW: Duration = Duration::from_secs(240);
 /// WebKitGTK asks the friend for consent every few seconds, so a quiet one is gone.
 const IDLE: Duration = Duration::from_secs(60);
+/// How soon an address the relay did not agree to is tried again.
+const TICK: Duration = Duration::from_secs(5);
 const RESENDS: [u64; 4] = [250, 500, 750, 1000];
 /// Anyone can send to the outside socket, so the addresses it makes room for are limited.
 const MAX_WAYS: usize = 64;
@@ -127,6 +129,16 @@ fn read_address(value: &[u8]) -> Option<SocketAddrV4> {
     (v[1] == 1).then(|| SocketAddrV4::new(Ipv4Addr::from(std::array::from_fn::<u8, 4, _>(|i| v[4 + i] ^ COOKIE[i])), port))
 }
 
+/// The attributes a signature covers. None when it is missing or made with another password.
+fn signed<'a>(packet: &'a [u8], password: &str) -> Option<Attributes<'a>> {
+    let mut all = attributes(packet)?;
+    let end = all.iter().position(|(name, _)| *name == INTEGRITY)?;
+    let size = 20 + all[..end].iter().map(|(_, value)| 4 + value.len().next_multiple_of(4)).sum::<usize>();
+    signer(&packet[..size], password.as_bytes()).verify_slice(all[end].1).ok()?;
+    all.truncate(end);
+    Some(all)
+}
+
 /// The friend's answer to a check names the address they saw. Seeing another one than its own,
 /// librice drops the friend's choice of connection (its issue 168), so it gets to see its own.
 /// None when the packet is no such answer, or not signed by the friend.
@@ -134,12 +146,9 @@ fn with_address(packet: &[u8], address: SocketAddrV4, password: &str) -> Option<
     if kind(packet)? != BINDING | SUCCESS {
         return None;
     }
-    let all = attributes(packet)?;
-    let end = all.iter().position(|(name, _)| *name == INTEGRITY)?;
-    let signed = 20 + all[..end].iter().map(|(_, value)| 4 + value.len().next_multiple_of(4)).sum::<usize>();
-    signer(&packet[..signed], password.as_bytes()).verify_slice(all[end].1).ok()?;
+    let all = signed(packet, password)?;
     let own = xor_address(address);
-    let kept: Vec<(u16, &[u8])> = all[..end].iter().map(|&(name, value)| (name, if name == MAPPED { &own[..] } else { value })).collect();
+    let kept: Vec<(u16, &[u8])> = all.iter().map(|&(name, value)| (name, if name == MAPPED { &own[..] } else { value })).collect();
     let mut changed = message(BINDING | SUCCESS, &packet[8..20], &kept);
     sign(&mut changed, password.as_bytes());
     push_fingerprint(&mut changed);
@@ -181,9 +190,12 @@ struct Path {
     webkit: Mutex<Option<SocketAddrV4>>,
     /// The friend's, for the answers they sign.
     password: Mutex<String>,
+    /// WebKitGTK's, which the friend signs their checks with.
+    own_password: Mutex<Option<String>>,
     /// The sockets that stand for the friend's addresses. True: through the relay.
     ways: Mutex<HashMap<(SocketAddrV4, bool), Arc<UdpSocket>>>,
-    allowed: Mutex<HashSet<Ipv4Addr>>,
+    /// The friend's addresses, and whether the relay last agreed to let them through.
+    allowed: Mutex<HashMap<Ipv4Addr, bool>>,
     waiting: Mutex<HashMap<[u8; 12], oneshot::Sender<Vec<u8>>>>,
     heard: Mutex<Instant>,
     /// None once closed, so that a `join` still on its way starts nothing.
@@ -278,10 +290,17 @@ impl Path {
     async fn allow(&self, ips: Vec<Ipv4Addr>) {
         for ip in ips {
             let peer = xor_address(SocketAddrV4::new(ip, 0));
-            if let Err(e) = self.ask(CREATE_PERMISSION, &[(PEER, &peer)]).await {
+            let answer = self.ask(CREATE_PERMISSION, &[(PEER, &peer)]).await;
+            self.allowed.lock().unwrap().insert(ip, answer.is_ok());
+            if let Err(e) = answer {
                 eprintln!("[call] the relay lets nothing through: {e}");
             }
         }
+    }
+
+    /// The addresses to tell the relay of: all of them, or only those it did not agree to yet.
+    fn to_allow(&self, all: bool) -> Vec<Ipv4Addr> {
+        self.allowed.lock().unwrap().iter().filter(|(_, agreed)| all || !**agreed).map(|(ip, _)| *ip).collect()
     }
 
     /// The socket that stands for this address of the friend.
@@ -326,9 +345,14 @@ impl Path {
     async fn deliver(self: &Arc<Self>, peer: SocketAddrV4, relayed: bool, packet: &[u8]) {
         let Some(webkit) = *self.webkit.lock().unwrap() else { return };
         let known = self.ways.lock().unwrap().contains_key(&(peer, relayed));
-        // The friend's router can show another address than they know of. They start with a check.
-        if !known && kind(packet) != Some(BINDING) {
-            return;
+        // The friend's router can show another address than they know of. They start with a check,
+        // and only they can sign it: a stranger's would use up the room for new addresses.
+        if !known {
+            let own = self.own_password.lock().unwrap();
+            let Some(own) = own.as_deref() else { return };
+            if kind(packet) != Some(BINDING) || signed(packet, own).is_none() {
+                return;
+            }
         }
         let Some(way) = self.way(peer, relayed).await else { return };
         let changed = with_address(packet, webkit, &self.password.lock().unwrap());
@@ -367,7 +391,11 @@ impl Path {
             let way = self.way(peer, relayed).await;
             ports[usize::from(relayed)] = way.and_then(|way| Some(way.local_addr().ok()?.port()));
         }
-        if self.server.is_some() && self.allowed.lock().unwrap().insert(*peer.ip()) {
+        let new = self.server.is_some() && {
+            let mut allowed = self.allowed.lock().unwrap();
+            !allowed.contains_key(peer.ip()) && allowed.insert(*peer.ip(), false).is_none()
+        };
+        if new {
             let path = self.clone();
             self.run(async move { path.allow(vec![*peer.ip()]).await });
         }
@@ -378,20 +406,23 @@ impl Path {
     async fn keep(self: Arc<Self>, id: u32) {
         let mut renewed = Instant::now();
         loop {
-            sleep(Duration::from_secs(15)).await;
+            sleep(TICK).await;
             if self.heard.lock().unwrap().elapsed() > IDLE {
                 spawn(close(id));
                 return;
             }
-            if self.server.is_none() || renewed.elapsed() < RENEW {
+            if self.server.is_none() {
+                continue;
+            }
+            if renewed.elapsed() < RENEW {
+                self.allow(self.to_allow(false)).await;
                 continue;
             }
             renewed = Instant::now();
             if let Err(e) = self.ask(REFRESH, &[(LIFETIME, &600u32.to_be_bytes())]).await {
                 eprintln!("[call] the relay was not renewed: {e}");
             }
-            let ips = self.allowed.lock().unwrap().iter().copied().collect();
-            self.allow(ips).await;
+            self.allow(self.to_allow(true)).await;
         }
     }
 
@@ -441,6 +472,7 @@ async fn open_from(ip: Ipv4Addr, server: Option<SocketAddrV4>, relay: Option<Rel
         login: Mutex::new(Login { username, credential, ..Login::default() }),
         webkit: Mutex::default(),
         password: Mutex::default(),
+        own_password: Mutex::default(),
         ways: Mutex::default(),
         allowed: Mutex::default(),
         waiting: Mutex::default(),
@@ -466,10 +498,12 @@ async fn open_from(ip: Ipv4Addr, server: Option<SocketAddrV4>, relay: Option<Rel
 }
 
 #[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Ends {
     /// The port of WebKitGTK's own socket.
     webkit: Option<u16>,
     password: Option<String>,
+    own_password: Option<String>,
     #[serde(default)]
     peers: Vec<SocketAddrV4>,
 }
@@ -483,6 +517,9 @@ pub async fn join(id: u32, ends: Ends) -> Result<Vec<[Option<u16>; 2]>, String> 
     }
     if let Some(password) = ends.password {
         *path.password.lock().unwrap() = password;
+    }
+    if let Some(password) = ends.own_password {
+        *path.own_password.lock().unwrap() = Some(password);
     }
     let mut ports = Vec::new();
     for peer in &ends.peers {
@@ -504,6 +541,8 @@ pub async fn close(id: u32) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     /// RFC 5769, 2.2: a signed answer that saw 192.0.2.1:32853.
@@ -538,12 +577,16 @@ mod tests {
         }
     }
 
+    /// The relay below refuses this address the first time.
+    const REFUSED_ONCE: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 9);
+
     /// A relay with one customer, which only signs in with the right password.
     async fn relay(socket: UdpSocket, relayed: UdpSocket) {
         let key = Md5::digest(b"me:home:secret");
         let (mut buffer, mut other) = (vec![0; 2000], vec![0; 2000]);
         let mut customer = None;
         let mut allowed = HashSet::new();
+        let mut refused = false;
         loop {
             tokio::select! {
                 Ok((size, from)) = socket.recv_from(&mut buffer) => {
@@ -564,6 +607,11 @@ mod tests {
                     signer(&packet[..size - 24], &key).verify_slice(signature).unwrap();
                     customer = Some(from);
                     if let Some(peer) = find(&said, PEER).and_then(read_address) {
+                        if *peer.ip() == REFUSED_ONCE && !std::mem::replace(&mut refused, true) {
+                            let refusal = message(what | 0x0110, &packet[8..20], &[(ERROR_CODE, &[0, 0, 4, 3])]);
+                            socket.send_to(&refusal, from).await.unwrap();
+                            continue;
+                        }
                         allowed.insert(*peer.ip());
                     }
                     let own = xor_address(v4(relayed.local_addr().unwrap()).unwrap());
@@ -601,7 +649,7 @@ mod tests {
         let direct = opened.direct.unwrap();
 
         let ((webkit, webkit_at), (friend, friend_at)) = (local().await, local().await);
-        join(opened.id, Ends { webkit: Some(webkit_at.port()), ..Ends::default() }).await.unwrap();
+        join(opened.id, Ends { webkit: Some(webkit_at.port()), own_password: Some("mine".into()), ..Ends::default() }).await.unwrap();
         let path = PATHS.lock().unwrap()[&opened.id].clone();
         path.allow(vec![*friend_at.ip()]).await;
         let ports = path.reach(friend_at).await;
@@ -614,10 +662,22 @@ mod tests {
             assert_eq!(next(&webkit).await, (b"hi".to_vec(), way));
         }
 
-        // From an address nobody told of: only a check gets in.
+        // One the relay refuses is still to be told of, until it agrees.
+        path.allow(vec![REFUSED_ONCE]).await;
+        assert_eq!(path.to_allow(false), [REFUSED_ONCE]);
+        path.allow(path.to_allow(false)).await;
+        assert!(path.to_allow(false).is_empty());
+        assert_eq!(path.to_allow(true).len(), 2);
+
+        // From an address nobody told of: only a check the friend signed gets in.
         let (stranger, _) = local().await;
         stranger.send_to(b"noise", direct).await.unwrap();
-        let check = message(BINDING, &new_id(), &[]);
+        let mut check = message(BINDING, &new_id(), &[]);
+        stranger.send_to(&check, direct).await.unwrap();
+        let mut forged = check.clone();
+        sign(&mut forged, b"");
+        stranger.send_to(&forged, direct).await.unwrap();
+        sign(&mut check, b"mine");
         stranger.send_to(&check, direct).await.unwrap();
         assert_eq!(next(&webkit).await.0, check);
 
