@@ -23,8 +23,6 @@ const TRACK_RETRY_MS = 5_000;
 // New on each run, so it does not follow the user around.
 const DEVICE = crypto.randomUUID();
 
-// shortcut: channels are public, so any signed-in user can join one by name; fine for
-// "playing" data, move to private channels with RLS on realtime.messages if that changes.
 const channelName = (userId: string) => `chimaera-presence-${userId}`;
 
 type SharedChannel = {
@@ -45,7 +43,10 @@ const joinPresence = (userId: string) => {
   let entry = shared.get(userId);
   if (!entry) {
     const created: SharedChannel = {
-      channel: messapp.channel(channelName(userId)),
+      // Private, so the server lets only signed-in users who are not blocked read it.
+      channel: messapp.channel(channelName(userId), {
+        config: { private: true },
+      }),
       refs: 0,
       subscribed: false,
       onSync: new Set(),
