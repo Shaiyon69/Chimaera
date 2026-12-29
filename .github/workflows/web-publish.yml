@@ -1,0 +1,82 @@
+name: Publish website
+
+# Builds the website (src/web) and uploads the finished files to the chimaera Vercel project.
+# - Started by hand on main: the public address.
+# - A push to the web branch: the test address, behind the owner's Vercel login.
+# App releases never start this, and this never starts an app release.
+# VERCEL_TOKEN: Vercel token limited to the chimaera project. VERCEL_ORG_ID, VERCEL_PROJECT_ID: its team and project ids.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [web]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Forks never run this, and a manual run counts only on main.
+    if: >-
+      github.repository == 'Shaiyon69/Chimaera' && !github.event.deleted &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/web'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.21.0
+
+      - name: Install dependencies
+        run: yarn --frozen-lockfile --ignore-scripts
+
+      - name: Test
+        run: yarn test
+
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Build the website
+        run: yarn web:build
+
+      - name: Install Vercel CLI
+        run: npm install --global --ignore-scripts vercel@69.10.0
+
+      # The only step that sees the Vercel token. It runs in out/web, away from the repo's own scripts.
+      - name: Upload
+        working-directory: out/web
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          TEST_ADDRESS: chimaera-git-web-shaiyons-projects.vercel.app
+        run: |
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            test -n "${!name}" || { echo "::error::Set the $name secret"; exit 1; }
+          done
+
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            vercel deploy --prod --yes
+            exit 0
+          fi
+
+          # Vercel makes a project's first upload public whatever the options say, so a test upload
+          # waits until a public one exists. An unreadable answer also stops here.
+          vercel list --environment production --status READY --limit 1 --json \
+            | jq -e '.deployments | length > 0' >/dev/null \
+            || { echo "::error::No public version found. Run this workflow by hand on main first."; exit 1; }
+
+          url=$(vercel deploy --yes --meta githubDeployment=1 --meta githubCommitRef=web)
+          # Set by name: Vercel documents the automatic branch address only for git-connected projects.
+          vercel alias set "$url" "$TEST_ADDRESS"
