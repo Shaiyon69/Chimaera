@@ -14,6 +14,9 @@ const focus = (element: HTMLElement | null) => element?.focus();
 export function Page({ title, focusTitle, children }: Readonly<PageProps>) {
   useEffect(() => {
     document.title = title;
+    return () => {
+      document.title = "Chimaera";
+    };
   }, [title]);
 
   return (

@@ -122,8 +122,9 @@ export const signOut = async () => {
   const { error } = await messapp.auth.signOut({
     scope: isWebsite ? "local" : "global",
   });
+  // The local kind ends the session here even when the server could not be told.
+  if (!error || isWebsite) chatFiles.clear();
   if (error) throw error;
-  chatFiles.clear();
 };
 
 // A missing or failing profile table must not hide people; they just show bare.

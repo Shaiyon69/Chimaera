@@ -56,6 +56,7 @@
   "reset_maybe_title": "Your password may be changed",
   "reset_maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the password from that try. If that does not work, ask Shaiyon for a new link.",
   "starting": "Opening Chimaera…",
+  "signing_out": "Signing out…",
   "get_app": "Download the app for your computer or Android phone",
   "cannot_connect_title": "Can't connect",
   "cannot_connect_body": "Chimaera did not answer. Check your connection, then try again.",

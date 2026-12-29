@@ -24,14 +24,15 @@ export function Screens(): ReactNode {
 
   switch (screen) {
     case "starting":
+    case "signing_out":
       return (
         <main className="starting">
-          <p role="status">{t("starting")}</p>
+          <p role="status">{t(screen)}</p>
         </main>
       );
     case "cannot_connect":
       return (
-        <Page title={t("cannot_connect_title")} focusTitle>
+        <Page key={screen} title={t("cannot_connect_title")} focusTitle>
           <p>{t("cannot_connect_body")}</p>
           <Button onClick={restartAccess}>{t("retry")}</Button>
         </Page>
@@ -48,7 +49,7 @@ export function Screens(): ReactNode {
       );
     case "no_access":
       return (
-        <Page title={t("no_access_title")} focusTitle>
+        <Page key={screen} title={t("no_access_title")} focusTitle>
           <p>{t("no_access_body")}</p>
           <GetChimaera />
           <SignOutButton />
@@ -56,7 +57,7 @@ export function Screens(): ReactNode {
       );
     case "open":
       return (
-        <Page title={t("open_title")} focusTitle>
+        <Page key={screen} title={t("open_title")} focusTitle>
           <p>{t("open_body")}</p>
           <SignOutButton />
         </Page>

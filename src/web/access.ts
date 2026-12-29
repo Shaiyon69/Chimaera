@@ -70,8 +70,10 @@ export const restartAccess = () => {
     // The library signs a suspended account out before it reports why.
     const signedOutFirst = answer === "suspended" && !userId;
     if (own !== round && !signedOutFirst) return;
+    // Without this, signing in again to the same account would look like no change.
+    if (answer === "signed_out") userId = null;
     show(nextScreen(screen, answer));
-    if (answer === "suspended") await signOutHere();
+    if (answer === "suspended") await endSession();
   });
 };
 
@@ -82,11 +84,22 @@ const leave = () => {
 };
 
 /** Ends this browser's session only. The other devices stay signed in. */
-export const signOutHere = async () => {
-  leave();
+const endSession = async () => {
+  const own = round;
   await logoutMessapp(userId ?? null).catch((err) =>
     logger.error("Failed to sign out", err)
   );
+  // The library's own sign-out event normally came first, and someone may have signed in since.
+  if (own === round) leave();
+};
+
+/** The sign-in form waits until the saved session is gone, which can take a while offline. A
+ * person who closes the page earlier must not think they are signed out. */
+export const signOutHere = () => {
+  round++;
+  stopChecks();
+  show("signing_out");
+  return endSession();
 };
 
 /** Call once, before the first render. */

@@ -7,6 +7,7 @@ export type Screen =
   /** Sign-in, with the suspension message. */
   | "suspended"
   | "no_access"
+  | "signing_out"
   | "open";
 
 /** null when no usable answer came back, being offline included. */
