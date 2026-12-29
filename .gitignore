@@ -52,3 +52,6 @@ installer/src-tauri/gen
 # Noise reduction for calls (scripts/build-noise.mjs)
 native/noise/target/
 src/renderer/public/noise.wasm
+
+# Database and server code, kept on this PC only
+/supabase/
