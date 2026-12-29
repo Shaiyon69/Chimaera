@@ -35,12 +35,22 @@ pub fn dir(app: &AppHandle) -> Result<PathBuf, String> {
     }
 }
 
-/// The niri action that starts Chimaera with `arg`, ready to paste into a key bind.
+/// The compositor action that starts Chimaera with `arg`, ready to paste into a key bind.
 /// It names the running program, as an AppImage is not on PATH.
-pub fn niri_action(arg: &str) -> Result<String, String> {
+pub fn bind_action(arg: &str) -> Result<String, String> {
     let exe = crate::shortcuts::launcher_exe(std::env::var("APPIMAGE").ok()).map_err(|e| e.to_string())?;
+    if std::env::var_os("UMBRIEL_SOCKET").is_some() {
+        return Ok(umbriel_action(&exe, arg));
+    }
     // JSON and KDL escape quotes and backslashes the same way.
     Ok(format!("spawn {} {};", json!(exe), json!(arg)))
+}
+
+/// umbriel gives the action to a shell, inside a TOML string, which escapes like JSON.
+fn umbriel_action(exe: &str, arg: &str) -> String {
+    let plain = exe.chars().all(|c| c.is_alphanumeric() || "/._-+".contains(c));
+    let exe = if plain { exe.to_string() } else { crate::umu_launch::shell_quote(exe) };
+    format!("{{ action = {}, repeat = false }}", json!(format!("spawn {exe} {arg}")))
 }
 
 /// `isAchievementSouvenirsEnabled`: on by default except on Linux.
@@ -150,15 +160,22 @@ fn owns_window(window: &Value, pids: &HashSet<u32>, app_ids: &[String]) -> bool 
 
 /// The game's window in `niri msg -j windows`. The focused one wins, then the largest.
 #[cfg(any(target_os = "linux", test))]
-fn pick_window(windows: &Value, pids: &HashSet<u32>, app_ids: &[String], only_focused: bool) -> Option<u64> {
+fn pick_window<'a>(windows: &'a Value, pids: &HashSet<u32>, app_ids: &[String], only_focused: bool) -> Option<&'a Value> {
     let area = |w: &Value| w["layout"]["window_size"].as_array().map_or(0, |s| s.iter().filter_map(Value::as_u64).product::<u64>());
     windows
         .as_array()?
         .iter()
         .filter(|w| owns_window(w, pids, app_ids))
         .filter(|w| !only_focused || w["is_focused"] == true)
-        .max_by_key(|w| (w["is_focused"].as_bool().unwrap_or(false), area(w)))?["id"]
-        .as_u64()
+        .max_by_key(|w| (w["is_focused"].as_bool().unwrap_or(false), area(w)))
+        .map(|w| &w["id"])
+}
+
+/// `umbriel windows --json` in niri's words. Its own `focused` is true once on every workspace.
+#[cfg(any(target_os = "linux", test))]
+fn from_umbriel(windows: &Value) -> Value {
+    let window = |w: &Value| json!({ "id": w["id"], "pid": w["pid"], "app_id": w["app_id"], "is_focused": w["active"], "layout": { "window_size": [w["w"], w["h"]] } });
+    windows.as_array().into_iter().flatten().map(window).collect()
 }
 
 /// The kind of clipboard content to put back after a capture: plain text, else the first real type.
@@ -223,25 +240,33 @@ impl Clipboard {
     }
 }
 
-/// Asks the niri compositor for the game's window. None when there is no such window.
-// shortcut: niri only. Other desktops need a PipeWire portal capture; add it when someone runs one.
+/// Runs a compositor's own command line tool and gives back what it prints.
+#[cfg(target_os = "linux")]
+fn ask(program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    let mut command = std::process::Command::new(program);
+    let output = crate::proton::use_host_env(&mut command).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("{program}: {e}"))?;
+    if output.status.success() { Ok(output.stdout) } else { Err(format!("{program}: {}", String::from_utf8_lossy(&output.stderr).trim())) }
+}
+
+/// Asks the compositor for the game's window. None when there is no such window.
+// shortcut: niri and umbriel only. Wayland does not tell which process owns a window, so another
+// desktop needs its own window list here; add it when someone runs one.
 #[cfg(target_os = "linux")]
 fn grab_game_window(games: &[Value], pids: &HashSet<u32>, only_focused: bool) -> Result<Option<RgbaImage>, String> {
-    use std::process::{Command, Stdio};
-    if std::env::var_os("NIRI_SOCKET").is_none() {
-        return Err("screenshots on Linux need the niri compositor".into());
-    }
-    let niri = |args: &[&str]| -> Result<Vec<u8>, String> {
-        let mut command = Command::new("niri");
-        let output = crate::proton::use_host_env(&mut command).arg("msg").args(args).stdin(Stdio::null()).output().map_err(|e| format!("niri: {e}"))?;
-        if output.status.success() { Ok(output.stdout) } else { Err(format!("niri: {}", String::from_utf8_lossy(&output.stderr).trim())) }
-    };
-    let windows: Value = serde_json::from_slice(&niri(&["-j", "windows"])?).map_err(|e| e.to_string())?;
     let app_ids: Vec<String> = games.iter().flat_map(window_app_ids).collect();
+    if std::env::var_os("UMBRIEL_SOCKET").is_some() {
+        let windows = from_umbriel(&serde_json::from_slice(&ask("umbriel", &["windows", "--json"])?).map_err(|e| e.to_string())?);
+        let window = pick_window(&windows, pids, &app_ids, only_focused).and_then(Value::as_str);
+        return window.map(crate::wayland_capture::window).transpose();
+    }
+    if std::env::var_os("NIRI_SOCKET").is_none() {
+        return Err("screenshots on Linux need the niri or umbriel compositor".into());
+    }
+    let windows: Value = serde_json::from_slice(&ask("niri", &["msg", "-j", "windows"])?).map_err(|e| e.to_string())?;
     let Some(window) = pick_window(&windows, pids, &app_ids, only_focused) else { return Ok(None) };
     let file = std::env::temp_dir().join(format!("chimaera-souvenir-{}.png", uuid::Uuid::new_v4()));
     let copied = Clipboard::save();
-    niri(&["action", "screenshot-window", "--id", &window.to_string(), "--path", &file.to_string_lossy()])?;
+    ask("niri", &["msg", "action", "screenshot-window", "--id", &window.to_string(), "--path", &file.to_string_lossy()])?;
     // niri writes the file after it answers, so try until the picture is whole.
     let mut image = Err("niri did not write the screenshot".to_string());
     for _ in 0..50 {
@@ -586,11 +611,25 @@ mod tests {
         ]);
         let ids = window_app_ids(&json!({ "shop": "steam", "objectId": "42", "executablePath": "/g/Game.EXE" }));
         assert_eq!(ids, ["steam_app_42", "game.exe"]);
-        assert_eq!(pick_window(&windows, &Default::default(), &ids, false), Some(2));
-        assert_eq!(pick_window(&windows, &[77].into(), &[], false), Some(3));
+        assert_eq!(pick_window(&windows, &Default::default(), &ids, false), Some(&json!(2)));
+        assert_eq!(pick_window(&windows, &[77].into(), &[], false), Some(&json!(3)));
         assert_eq!(pick_window(&windows, &Default::default(), &[], false), None);
         assert_eq!(pick_window(&windows, &[77].into(), &[], true), None);
-        assert_eq!(pick_window(&windows, &[10, 77].into(), &[], true), Some(1));
+        assert_eq!(pick_window(&windows, &[10, 77].into(), &[], true), Some(&json!(1)));
+
+        // umbriel: the window in front of another workspace is not the one the user looks at.
+        let windows = from_umbriel(&json!([
+            { "id": "aa", "app_id": "steam_app_1", "pid": 5, "focused": true, "active": false, "w": 1920, "h": 1080 },
+            { "id": "bb", "app_id": "steam_app_1", "pid": 5, "focused": true, "active": true, "w": 800, "h": 600 },
+        ]));
+        assert_eq!(pick_window(&windows, &[5].into(), &[], false), Some(&json!("bb")));
+        assert_eq!(pick_window(&windows, &[5].into(), &[], true), Some(&json!("bb")));
+    }
+
+    #[test]
+    fn umbriel_action_quotes_only_odd_paths() {
+        assert_eq!(umbriel_action("/opt/chimaera.appimage", "--overlay"), r#"{ action = "spawn /opt/chimaera.appimage --overlay", repeat = false }"#);
+        assert_eq!(umbriel_action("/my apps/c", "--overlay"), r#"{ action = "spawn '/my apps/c' --overlay", repeat = false }"#);
     }
 
     /// Grabs a live Explorer window: `cargo test captures_a_live_window -- --ignored`.

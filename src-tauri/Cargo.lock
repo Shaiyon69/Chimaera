@@ -901,6 +901,8 @@ dependencies = [
  "unicode-normalization",
  "url",
  "uuid 1.29.0",
+ "wayland-client",
+ "wayland-protocols",
  "webkit2gtk",
  "webview2-com",
  "windows 0.62.2",

@@ -116,6 +116,8 @@ mod phone_web;
 mod tray;
 mod updater;
 mod watcher;
+#[cfg(target_os = "linux")]
+mod wayland_capture;
 mod webview_memory;
 
 #[cfg(mobile)]

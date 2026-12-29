@@ -170,6 +170,9 @@ gtk = "0.18"
 gstreamer = "0.21"
 # Opens gtk-layer-shell at run time, so hosts without it still start the app.
 libloading = "0.8"
+# Pictures of a game's window (wayland_capture.rs).
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # Signs what goes to the call relay (call_path.rs).
 hmac = "0.12"
 md-5 = "0.10"

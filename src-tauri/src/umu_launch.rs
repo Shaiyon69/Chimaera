@@ -48,7 +48,7 @@ pub fn log_path(logs_dir: &Path, key: &str) -> PathBuf {
     logs_dir.join(format!("umu-{safe}.log"))
 }
 
-fn shell_quote(value: &str) -> String {
+pub fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 

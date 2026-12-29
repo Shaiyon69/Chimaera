@@ -787,9 +787,9 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "getLocalScreenshots" => screenshots::list_all(app).map(Value::from),
         "getLocalScreenshotsForGame" => screenshots::list_for_game(app, shop(args), object_id(args)).map(Value::from),
         "deleteLocalScreenshotForGame" => screenshots::delete_for_game(app, shop(args), object_id(args), arg_str(args, 2).unwrap_or_default()).map(|_| Value::Null),
-        "getScreenshotCommand" => screenshots::niri_action(screenshots::ARG).map(Value::String),
+        "getScreenshotCommand" => screenshots::bind_action(screenshots::ARG).map(Value::String),
         #[cfg(desktop)]
-        "getOverlayCommand" => screenshots::niri_action(crate::overlay::ARG).map(Value::String),
+        "getOverlayCommand" => screenshots::bind_action(crate::overlay::ARG).map(Value::String),
         #[cfg(desktop)]
         "overlayReady" => crate::overlay::show(app).map(|_| Value::Null),
         #[cfg(desktop)]

@@ -1635,7 +1635,7 @@ declare global {
       path: string
     ) => Promise<void>;
     getScreenshotCommand: () => Promise<string>;
-    /** The niri config action that opens the in-game overlay. */
+    /** The compositor config action that opens the in-game overlay. */
     getOverlayCommand: () => Promise<string>;
     /** Shows the overlay's window; its page calls this once it can be closed. */
     overlayReady: () => Promise<void>;
