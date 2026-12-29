@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CommentDiscussionIcon } from "@primer/octicons-react";
@@ -51,6 +51,8 @@ export default function Friends() {
   // gesture returns to the list like any other screen. The website does it in both views,
   // because a resize can switch them while the chat is open.
   const openParam = searchParams.get("open");
+  const openRef = useRef(openParam);
+  openRef.current = openParam;
   const pushOpen = (id: string) => {
     // From one chat straight to another, Back still leads to the list.
     // An address on the website can name a chat that is not there: then no chat is replaced.
@@ -260,9 +262,9 @@ export default function Friends() {
               activeGroup && groupInitials(activeGroup, messappState.userId)
             }
             onRemoved={async () => {
-              await messappState.refreshFriends();
-              // The list is always the entry before an open chat.
-              navigate(-1);
+              // The list is always the entry before an open chat. The person may have left already.
+              if (openRef.current === activeId) navigate(-1);
+              await messappState.retryFriends();
             }}
             onBack={mobileLayout ? () => navigate(-1) : undefined}
           />

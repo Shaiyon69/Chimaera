@@ -30,6 +30,7 @@ export function useKeepPlace(
       if (size() !== settled) return;
       // Our own scroll: keep the first place, so turning a phone back and forth does not drift.
       if (list.scrollTop === restored) return;
+      restored = -1;
       const middle = list.clientHeight / 2;
       const message = [...list.querySelectorAll('[id^="message-"]')].find(
         (el) => topOf(el) + el.clientHeight > middle

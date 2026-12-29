@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
   ChevronRightIcon,
@@ -90,6 +90,7 @@ export function Settings() {
   const { t: tSettings } = useTranslation("settings");
   const mobileLayout = useMobileLayout();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const picked = SECTIONS.find(({ id }) => id === searchParams.get("section"));
   const section = picked ?? SECTIONS[0];
@@ -113,7 +114,12 @@ export function Settings() {
                 onClick={() =>
                   setSearchParams(
                     { section: id },
-                    { replace: Boolean(picked) || !mobileLayout }
+                    {
+                      replace: Boolean(picked) || !mobileLayout,
+                      state: picked
+                        ? location.state
+                        : { afterList: mobileLayout },
+                    }
                   )
                 }
               >
@@ -147,8 +153,8 @@ export function Settings() {
                 className="settings__back"
                 aria-label={tSettings("back_to_settings")}
                 onClick={() =>
-                  // A section opened by its address has no list before it.
-                  window.history.state?.idx
+                  // Opened by its address or in the wide view, a section has no list before it.
+                  location.state?.afterList
                     ? navigate(-1)
                     : navigate("/settings", { replace: true })
                 }
