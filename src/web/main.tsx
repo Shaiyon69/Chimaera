@@ -7,11 +7,26 @@ import "@fontsource/figtree/400.css";
 import "@fontsource/figtree/600.css";
 import "@fontsource/outfit/500.css";
 import web from "../locales/en/web.json";
+import { inviteToken } from "../shared/invite-link-core";
 import { ComingPage } from "./coming-page";
+import { JoinPage } from "./join-page";
 import "./web.scss";
 
+const joining = /^\/join\/?$/.test(location.pathname);
+// Kept in memory only, and out of the address bar before anything else runs.
+const token = joining ? inviteToken(location.hash) : null;
+if (location.hash) history.replaceState(null, "", location.pathname);
+// A link pasted into this same tab changes only the hash, which does not load the page again.
+window.addEventListener("hashchange", () => location.reload());
+
 void i18n.use(initReactI18next).init({
-  resources: { en: { web } },
+  resources: {
+    en: {
+      web,
+      // The shared TextField asks for its one string here.
+      forms: { toggle_password_visibility: web.toggle_password_visibility },
+    },
+  },
   lng: "en",
   defaultNS: "web",
   interpolation: { escapeValue: false },
@@ -19,6 +34,6 @@ void i18n.use(initReactI18next).init({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ComingPage />
+    {joining ? <JoinPage token={token} /> : <ComingPage />}
   </StrictMode>
 );

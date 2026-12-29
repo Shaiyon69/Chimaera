@@ -12,6 +12,7 @@ import {
   newestDownloads,
   RELEASE_LIST,
   SKIBIDEVS_PAGE,
+  type System,
   SYSTEMS,
 } from "./downloads-core";
 
@@ -21,7 +22,31 @@ const ICONS = {
   android: AndroidLogoIcon,
 };
 
-export function Downloads() {
+/** For a visitor whose device has no Chimaera app: names the devices, with nothing to download. */
+export function SupportedDevices() {
+  const { t } = useTranslation("web");
+
+  return (
+    <section className="downloads" aria-labelledby="devices-title">
+      <h2 id="devices-title">{t("devices")}</h2>
+      <p>{t("devices_body", { address: location.host })}</p>
+      <ul>
+        {SYSTEMS.map((system) => {
+          const Icon = ICONS[system];
+          return (
+            <li key={system} className="downloads__row">
+              <Icon size={24} aria-hidden />
+              <span className="downloads__system">{t(system)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** `device` is the visitor's own system, listed first. */
+export function Downloads({ device }: Readonly<{ device?: System | null }>) {
   const { t } = useTranslation("web");
   const [list, setList] = useState<unknown>();
   const [loading, setLoading] = useState(true);
@@ -37,6 +62,10 @@ export function Downloads() {
 
   const { version, links } = newestDownloads(list);
 
+  const systems = device
+    ? [device, ...SYSTEMS.filter((system) => system !== device)]
+    : SYSTEMS;
+
   let status = t("list_failed");
   if (loading) status = t("list_loading");
   else if (version) status = t("list_ready", { version });
@@ -46,15 +75,18 @@ export function Downloads() {
       <h2 id="downloads-title">{t("downloads")}</h2>
       <p role="status">{status}</p>
       <ul>
-        {SYSTEMS.map((system) => {
+        {systems.map((system) => {
           const Icon = ICONS[system];
           const onSkibidevs = links[system] === SKIBIDEVS_PAGE;
           const Action = onSkibidevs ? ArrowSquareOutIcon : DownloadSimpleIcon;
           return (
             <li key={system}>
-              <a href={links[system]}>
+              <a className="downloads__row" href={links[system]}>
                 <Icon size={24} aria-hidden />
-                <span className="downloads__system">{t(system)}</span>
+                <span className="downloads__system">
+                  {t(system)}
+                  {system === device && <small>{t("this_device")}</small>}
+                </span>
                 {!loading && (
                   <>
                     <span className="downloads__action">

@@ -12,6 +12,7 @@
   --rim: 0 0 transparent;
   --accent: #adc6ff;
   --accent-text: #adc6ff;
+  --on-accent: #0f1d3a;
 }
 
 // tokens.scss hides scrollbars for the app window; a website keeps the browser's own.
@@ -40,6 +41,24 @@ p {
   margin: 0;
 }
 
+button,
+input {
+  border: 0;
+  background: none;
+  color: inherit;
+  // Also keeps an iPhone from zooming in on a field.
+  font: inherit;
+}
+
+small {
+  font-size: 14px;
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 3px;
+}
+
 h1,
 h2 {
   color: var(--text);
@@ -51,6 +70,11 @@ h2 {
 h1 {
   font-size: clamp(32px, 9vw, 44px);
   line-height: 1.1;
+
+  // Focused by script only, so that a screen reader reads it.
+  &:focus {
+    outline: none;
+  }
 }
 
 h2 {
@@ -58,6 +82,8 @@ h2 {
 }
 
 .page {
+  // A long email address must not push a small phone sideways.
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -79,6 +105,45 @@ h2 {
   }
 }
 
+.join {
+  display: flex;
+  flex-direction: column;
+  gap: globals.$spacing-unit * 2.5;
+  margin-top: globals.$spacing-unit * 2;
+
+  label {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .button {
+    min-height: 48px;
+  }
+
+  // The shared field draws its own ring around the input.
+  input:focus-visible {
+    outline: none;
+  }
+
+  // The shared field's eye is small for a thumb.
+  .text-field-container__toggle-password-button {
+    min-width: 48px;
+    min-height: 48px;
+    border-radius: 16px;
+  }
+
+  &__error {
+    display: flex;
+    gap: globals.$spacing-unit;
+    color: var(--danger);
+
+    svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+  }
+}
+
 .downloads {
   margin-top: globals.$spacing-unit * 3;
 
@@ -89,7 +154,7 @@ h2 {
     list-style: none;
   }
 
-  a {
+  &__row {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -97,6 +162,9 @@ h2 {
     padding: globals.$spacing-unit 12px;
     border-radius: 12px;
     color: var(--text);
+  }
+
+  a {
     text-decoration: none;
     transition: background-color 0.18s var(--ease);
 
@@ -111,6 +179,12 @@ h2 {
 
   &__system {
     font-weight: 600;
+
+    small {
+      display: block;
+      color: var(--muted);
+      font-weight: 400;
+    }
   }
 
   &__action {
