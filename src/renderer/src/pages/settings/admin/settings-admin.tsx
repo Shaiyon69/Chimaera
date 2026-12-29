@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Ban } from "lucide-react";
 
 import { Avatar, Badge, Button } from "@renderer/components";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { logger } from "@renderer/logger";
 
 import { fetchAccountsAndInvites } from "./admin-api";
+import type { AccountRow } from "./admin-core";
 import { InviteLinks } from "./invite-links";
+import { SuspendButton } from "./suspend-button";
 import { WebAccessSwitch } from "./web-access-switch";
 import "./settings-admin.scss";
 
@@ -33,13 +36,13 @@ export function SettingsAdmin() {
     void load();
   }, [load]);
 
-  const saveWebAccess = (id: string, webAccess: boolean) =>
+  const saved = (id: string, change: Partial<AccountRow>) =>
     setData(
       (current) =>
         current && {
           ...current,
           accounts: current.accounts.map((account) =>
-            account.id === id ? { ...account, webAccess } : account
+            account.id === id ? { ...account, ...change } : account
           ),
         }
     );
@@ -80,7 +83,7 @@ export function SettingsAdmin() {
         )}
         {accounts?.length === 0 && <p>{t("admin_accounts_empty")}</p>}
         {accounts && accounts.length > 0 && (
-          <ul className="settings-admin__list">
+          <ul className="settings-admin__list settings-admin__accounts">
             {accounts.map((account) => (
               <li key={account.id} className="settings-admin__row">
                 <Avatar size={40} src={account.avatarUrl} alt="" />
@@ -88,6 +91,12 @@ export function SettingsAdmin() {
                   <div className="settings-admin__title">
                     <span className="settings-admin__name">{account.name}</span>
                     {account.isYou && <Badge>{t("admin_you")}</Badge>}
+                    {account.suspended && (
+                      <Badge>
+                        <Ban size={12} aria-hidden />
+                        {t("admin_suspended")}
+                      </Badge>
+                    )}
                   </div>
                   <span className="settings-admin__email">{account.email}</span>
                 </div>
@@ -97,9 +106,16 @@ export function SettingsAdmin() {
                 <div className="settings-admin__controls">
                   <WebAccessSwitch
                     account={account}
-                    onSaved={saveWebAccess}
+                    onSaved={saved}
                     onFailed={load}
                   />
+                  {!account.isYou && (
+                    <SuspendButton
+                      account={account}
+                      onSaved={saved}
+                      onFailed={load}
+                    />
+                  )}
                 </div>
               </li>
             ))}

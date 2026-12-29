@@ -40,6 +40,15 @@ describe("classifyAuthError", () => {
     );
   });
 
+  it("knows a suspended account by the server's code", () => {
+    assert.equal(
+      classifyAuthError(
+        Object.assign(new Error("User is banned"), { code: "user_banned" })
+      ),
+      "suspended"
+    );
+  });
+
   it("falls back to unknown", () => {
     assert.equal(classifyAuthError(new Error("boom")), "unknown");
     assert.equal(classifyAuthError("boom"), "unknown");

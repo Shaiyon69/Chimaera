@@ -20,11 +20,19 @@
     list-style: none;
   }
 
-  &__row {
+  // Shared columns, so the switches line up whether or not a row has a button.
+  &__accounts {
     display: grid;
     grid-template-columns: 40px minmax(0, 1fr) auto auto;
+    column-gap: 14px;
+  }
+
+  &__row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    gap: 2px 14px;
+    row-gap: 2px;
     padding: 12px 0;
 
     & + & {
@@ -48,6 +56,10 @@
   }
 
   &__controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
     margin-left: 10px;
   }
 
@@ -155,6 +167,10 @@
       }
     }
 
+    &__accounts {
+      grid-template-columns: 40px minmax(0, 1fr);
+    }
+
     &__row {
       align-items: start;
     }
@@ -165,7 +181,12 @@
     }
 
     &__controls {
+      flex-wrap: wrap;
       margin: 8px 0 0;
+
+      .button {
+        margin-left: auto;
+      }
     }
   }
 }
