@@ -1,3 +1,4 @@
+// The pages anyone can open without signing in. They load nothing of the app.
 import i18n from "i18next";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +10,7 @@ import "@fontsource/outfit/500.css";
 import web from "../locales/en/web.json";
 import { inviteToken } from "../shared/invite-link-core";
 import { resetToken } from "../shared/reset-link-core";
-import { ComingPage } from "./coming-page";
+import { DownloadPage } from "./download-page";
 import { JoinPage } from "./join-page";
 import { ResetPage } from "./reset-page";
 import "./web.scss";
@@ -19,7 +20,7 @@ const page = () => {
     return <JoinPage token={inviteToken(location.hash)} />;
   if (/^\/reset\/?$/.test(location.pathname))
     return <ResetPage token={resetToken(location.hash)} />;
-  return <ComingPage />;
+  return <DownloadPage />;
 };
 // A token is kept in memory only, and out of the address bar before anything else runs.
 const opened = page();

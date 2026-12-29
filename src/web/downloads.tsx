@@ -15,6 +15,7 @@ import {
   type System,
   SYSTEMS,
 } from "./downloads-core";
+import { deviceFrom } from "./join-core";
 
 const ICONS = {
   windows: WindowsLogoIcon,
@@ -23,13 +24,13 @@ const ICONS = {
 };
 
 /** For a visitor whose device has no Chimaera app: names the devices, with nothing to download. */
-export function SupportedDevices() {
+function SupportedDevices() {
   const { t } = useTranslation("web");
 
   return (
     <section className="downloads" aria-labelledby="devices-title">
       <h2 id="devices-title">{t("devices")}</h2>
-      <p>{t("devices_body", { address: location.host })}</p>
+      <p>{t("devices_body", { address: `${location.host}/download` })}</p>
       <ul>
         {SYSTEMS.map((system) => {
           const Icon = ICONS[system];
@@ -46,7 +47,7 @@ export function SupportedDevices() {
 }
 
 /** `device` is the visitor's own system, listed first. */
-export function Downloads({ device }: Readonly<{ device?: System | null }>) {
+function Downloads({ device }: Readonly<{ device?: System | null }>) {
   const { t } = useTranslation("web");
   const [list, setList] = useState<unknown>();
   const [loading, setLoading] = useState(true);
@@ -101,5 +102,15 @@ export function Downloads({ device }: Readonly<{ device?: System | null }>) {
         })}
       </ul>
     </section>
+  );
+}
+
+/** The downloads that fit the visitor's device. */
+export function GetChimaera() {
+  const device = deviceFrom(navigator.userAgent);
+  return device === "apple" ? (
+    <SupportedDevices />
+  ) : (
+    <Downloads device={device} />
   );
 }

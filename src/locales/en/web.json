@@ -1,6 +1,7 @@
 {
-  "coming_title": "Chimaera web is coming",
-  "coming_body": "Until then, use Chimaera on your computer or Android phone.",
+  "download_title": "Get the Chimaera app",
+  "download_body": "Sign in to the app with the same email and password as here.",
+  "open_web": "Open Chimaera web",
   "downloads": "Download Chimaera",
   "windows": "Windows",
   "linux": "Linux",
@@ -38,7 +39,7 @@
   "dead_downloads": "Download Chimaera and sign in",
   "made_title": "Your account is ready",
   "made_body": "Install Chimaera, then sign in with {{email}} and your password.",
-  "made_web": "Your account will also work on Chimaera web when it opens. Come back to this address then.",
+  "made_web": "Your account also works here, in your browser.",
   "maybe_title": "Your account may be ready",
   "maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the email and password from that try. If that does not work, ask Shaiyon for a new link.",
   "reset_title": "Choose a new password",
@@ -53,5 +54,15 @@
   "reset_changed_body": "You are signed out everywhere. Open Chimaera and sign in with your new password.",
   "reset_changed_recovery": "On a new device, you still need your recovery code to read your chats.",
   "reset_maybe_title": "Your password may be changed",
-  "reset_maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the password from that try. If that does not work, ask Shaiyon for a new link."
+  "reset_maybe_body": "This link was used, most likely by your earlier try. Sign in to Chimaera with the password from that try. If that does not work, ask Shaiyon for a new link.",
+  "starting": "Opening Chimaera…",
+  "get_app": "Download the app for your computer or Android phone",
+  "cannot_connect_title": "Can't connect",
+  "cannot_connect_body": "Chimaera did not answer. Check your connection, then try again.",
+  "retry": "Try again",
+  "no_access_title": "Your account has no access to Chimaera web",
+  "no_access_body": "Ask Shaiyon to turn it on. Until then, use Chimaera on your computer or Android phone.",
+  "open_title": "You are signed in",
+  "open_body": "Your chats will open here soon.",
+  "sign_out": "Sign out"
 }

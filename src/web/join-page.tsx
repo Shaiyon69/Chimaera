@@ -4,25 +4,15 @@ import { useTranslation } from "react-i18next";
 import "../renderer/src/components/button/button.scss";
 import { TextField } from "../renderer/src/components/text-field/text-field";
 import { askAccounts } from "./accounts";
-import { Downloads, SupportedDevices } from "./downloads";
+import { GetChimaera } from "./downloads";
 import {
   accountProblems,
-  deviceFrom,
   joinAnswer,
   type JoinAnswer,
   type Problems,
 } from "./join-core";
 import { Page } from "./page";
 import { Wrong } from "./wrong";
-
-function GetChimaera() {
-  const device = deviceFrom(navigator.userAgent);
-  return device === "apple" ? (
-    <SupportedDevices />
-  ) : (
-    <Downloads device={device} />
-  );
-}
 
 /** `token` is null when the link has none that can be read. */
 export function JoinPage({ token }: Readonly<{ token: string | null }>) {
@@ -75,7 +65,7 @@ export function JoinPage({ token }: Readonly<{ token: string | null }>) {
       <Page title={t("dead_title")} focusTitle={Boolean(token)}>
         <p>{t(token ? "dead_body" : "unreadable_body")}</p>
         <p>
-          {t("dead_have_account")} <a href="/">{t("dead_downloads")}</a>
+          {t("dead_have_account")} <a href="/download">{t("dead_downloads")}</a>
         </p>
       </Page>
     );
@@ -85,7 +75,14 @@ export function JoinPage({ token }: Readonly<{ token: string | null }>) {
     return (
       <Page title={t("made_title")} focusTitle>
         <p>{t("made_body", { email })}</p>
-        {answer.webAllowed && <p>{t("made_web")}</p>}
+        {answer.webAllowed && (
+          <>
+            <p>{t("made_web")}</p>
+            <a className="button button--primary" href="/">
+              {t("open_web")}
+            </a>
+          </>
+        )}
         <GetChimaera />
       </Page>
     );

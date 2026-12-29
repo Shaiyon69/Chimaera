@@ -5,14 +5,24 @@
 // the launcher's theme code, and the page's security policy refuses styles added by a script.
 :root {
   --bg: #121212;
+  --bg-2: #1b1c1f;
+  --backdrop: #121212;
   --text: #e6e6ea;
   --muted: #b6bac4;
+  --faint: #9a9fab;
   --glass-1: #1b1c1f;
+  --glass-2: #24262b;
+  --glass-3: #2e3138;
   --fill: #24262b;
+  --fill-hover: #2e3138;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: #2e3138;
   --rim: 0 0 transparent;
   --accent: #adc6ff;
   --accent-text: #adc6ff;
   --on-accent: #0f1d3a;
+  --accent-container: #2c4068;
+  --danger: #e5676f;
 }
 
 // tokens.scss hides scrollbars for the app window; a website keeps the browser's own.
@@ -105,13 +115,9 @@ h2 {
   }
 }
 
-// The form on the pages that a link from Shaiyon opens.
-.link-form {
-  display: flex;
-  flex-direction: column;
-  gap: globals.$spacing-unit * 2.5;
-  margin-top: globals.$spacing-unit * 2;
-
+// Both forms: thumb sizes and labels.
+.link-form,
+.sign-in {
   label {
     color: var(--text);
     font-weight: 600;
@@ -132,6 +138,14 @@ h2 {
     min-height: 48px;
     border-radius: 16px;
   }
+}
+
+// The form on the pages that a link from Shaiyon opens.
+.link-form {
+  display: flex;
+  flex-direction: column;
+  gap: globals.$spacing-unit * 2.5;
+  margin-top: globals.$spacing-unit * 2;
 
   &__error {
     display: flex;
@@ -142,6 +156,56 @@ h2 {
       flex-shrink: 0;
       margin-top: 2px;
     }
+  }
+}
+
+// A link that looks like the button it stands beside.
+a.button {
+  min-height: 48px;
+  text-decoration: none;
+}
+
+// Shows only when the first answer takes a moment, so a quick start does not flash.
+.starting {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 32px;
+
+  p {
+    animation: starting 0.2s 0.5s both;
+  }
+}
+
+@keyframes starting {
+  from {
+    opacity: 0;
+  }
+}
+
+// In the apps the sign-in fills the page area. Here it is the whole page.
+#root > .sign-in {
+  height: auto;
+  min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  align-content: center;
+  gap: globals.$spacing-unit * 2;
+
+  // The panel is lighter than the page, so its fields go dark to stand apart.
+  .sign-in__form {
+    margin: 0 auto;
+    background: var(--glass-1);
+  }
+}
+
+.sign-in__app {
+  text-align: center;
+
+  a {
+    display: inline-block;
+    padding: 12px 0;
   }
 }
 
