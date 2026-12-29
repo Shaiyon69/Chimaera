@@ -19,6 +19,7 @@ export type SettingsCategoryId =
   | "compatibility"
   | "account_privacy"
   | "big_picture"
+  | "admin"
   | "emulation";
 
 const legacyTabMap: Record<number, SettingsCategoryId> = {
@@ -30,6 +31,8 @@ const legacyTabMap: Record<number, SettingsCategoryId> = {
   5: "account_privacy",
 };
 
+// "admin" is left out: it shows only after a server check, and reopening on it would make
+// Settings jump once that check ends.
 const isSettingsCategoryId = (value: string): value is SettingsCategoryId => {
   return [
     "general",

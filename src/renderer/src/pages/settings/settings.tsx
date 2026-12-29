@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Tv,
+  UserCog,
 } from "lucide-react";
 import { SettingsContextGeneral } from "./settings-context-general";
 import { SettingsAppearance } from "./appearance";
@@ -38,6 +39,8 @@ import { SettingsContextContentGameplay } from "./settings-context-content-gamep
 import { SettingsContextIntegrations } from "./settings-context-integrations";
 import { SettingsContextCompatibility } from "./settings-context-compatibility";
 import { SettingsContextBigPicture } from "./settings-context-big-picture";
+import { SettingsAdmin } from "./admin/settings-admin";
+import { useIsAdmin } from "./admin/use-is-admin";
 import { SettingsContextEmulation } from "./emulation/settings-context-emulation";
 
 // A phone runs no PC games: no downloads page, Big Picture, Wine or emulators to set up.
@@ -53,6 +56,7 @@ export default function Settings() {
   const { t } = useTranslation("settings");
 
   const { userDetails } = useUserDetails();
+  const isAdmin = useIsAdmin();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Phone: a list of sections first, like a messenger app; one opens as its own page.
@@ -92,6 +96,16 @@ export default function Settings() {
         icon: tile(Tv, "#adc6ff"),
         group: "general" as const,
       },
+      ...(isAdmin
+        ? [
+            {
+              id: "admin" as const,
+              label: t("admin"),
+              icon: tile(UserCog, "#9fb3c8"),
+              group: "general" as const,
+            },
+          ]
+        : []),
       {
         id: "downloads" as const,
         label: t("downloads"),
@@ -129,7 +143,7 @@ export default function Settings() {
         group: "classics" as const,
       },
     ],
-    [t, userDetails]
+    [t, userDetails, isAdmin]
   );
   const categories = isMobile
     ? allCategories.filter(({ id }) => !MOBILE_HIDDEN.has(id))
@@ -186,6 +200,10 @@ export default function Settings() {
 
             if (selectedCategoryId === "emulation") {
               return <SettingsContextEmulation />;
+            }
+
+            if (selectedCategoryId === "admin") {
+              return <SettingsAdmin />;
             }
 
             return <SettingsProfileData />;
