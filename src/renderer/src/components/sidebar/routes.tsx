@@ -1,4 +1,5 @@
 import {
+  GearIcon,
   DownloadIcon,
   BookIcon,
   HomeIcon,
@@ -6,9 +7,11 @@ import {
   PeopleIcon,
 } from "@primer/octicons-react";
 
+import { isWebsite } from "@renderer/device";
+
 // Each page has its own icon colour (palette blues, gold, teal, slate, soft pink and error red;
 // no green, orange or purple). Labels sit in tooltips, so colour only helps scanning.
-export const routes = [
+const appRoutes = [
   {
     path: "/",
     tint: "#adc6ff",
@@ -41,3 +44,16 @@ export const routes = [
     requiresAuth: false,
   },
 ];
+
+/** The website has Friends, and Settings, which the apps open from their header. */
+export const routes: typeof appRoutes = isWebsite
+  ? [
+      ...appRoutes.filter(({ path }) => path === "/friends"),
+      {
+        path: "/settings",
+        tint: "#9fb3cf",
+        nameKey: "settings",
+        render: () => <GearIcon />,
+      },
+    ]
+  : appRoutes;

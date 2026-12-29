@@ -198,6 +198,14 @@
     border-bottom: 0.5px solid var(--line);
   }
 
+  &__not-ready-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: globals.$spacing-unit;
+    margin-top: globals.$spacing-unit;
+  }
+
   &__header-main {
     display: flex;
     flex: 1;

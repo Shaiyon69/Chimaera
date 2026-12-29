@@ -259,3 +259,77 @@ a.button {
     text-align: right;
   }
 }
+
+// app.scss, which the open app needs, also styles bare elements. These put the pages before
+// sign-in back as they were.
+body:not(:has(.shell)) {
+  overflow: auto;
+  user-select: auto;
+
+  #root {
+    display: block;
+    height: auto;
+  }
+
+  main:not(.page, .starting, .sign-in) {
+    display: block;
+  }
+
+  main {
+    height: auto;
+    overflow: visible;
+  }
+
+  p {
+    line-height: 1.5;
+  }
+
+  label {
+    font-size: 16px;
+  }
+}
+
+body:has(.shell) {
+  font-size: globals.$body-font-size;
+  line-height: normal;
+
+  #root {
+    height: 100dvh;
+  }
+
+  // Takes the focus when it opens, only so Tab starts inside it.
+  .modal:focus {
+    outline: none;
+  }
+
+  // An iPhone zooms in on a field with smaller text.
+  @media (pointer: coarse) {
+    :is(input, textarea) {
+      font-size: 16px;
+    }
+  }
+}
+
+.shell {
+  // The dock leaves room for the app window's title bar, which a website does not have.
+  --window-title-bar-height: 0px;
+
+  // Settings has no search, and an empty bar would float over it.
+  .header:has(.header__search-slot:empty) {
+    display: none;
+  }
+
+  // An upright tablet: a narrower list, still beside the chat. The apps stack them instead.
+  @media (max-width: 1023px) {
+    .friends {
+      grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: globals.$spacing-unit * 2;
+      padding: globals.$spacing-unit * 2;
+    }
+  }
+
+  &__account {
+    align-items: flex-start;
+  }
+}

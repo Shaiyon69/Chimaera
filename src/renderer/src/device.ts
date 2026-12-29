@@ -13,6 +13,12 @@ export const isAndroidApp = platform === "android";
 
 export const isWebsite = platform === "web";
 
+/** Direct messages, groups and what belongs to them. Off on the website until it has the keys. */
+export const hasEncryptedChats = !isWebsite;
+
+/** Calls and voice channels. */
+export const hasCalls = !isWebsite;
+
 /** Behaviour for fingers: swipes, holds, no focus that opens the keyboard, Enter breaks the line. */
 export const isTouch = isTouchDevice(
   platform,

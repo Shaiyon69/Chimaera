@@ -4,6 +4,7 @@ import { logger } from "@renderer/logger";
 
 import { fetchDmMembers, fetchLastMessage, type FriendRow } from "./api";
 import { decryptDm, type DmKeyring } from "./dm-crypto";
+import { hasEncryptedChats } from "@renderer/device";
 import { chatToken } from "./e2ee-chat";
 import { readHidden } from "./hidden-messages";
 import { dmPeerRooms, type LastMessage } from "./recency";
@@ -105,21 +106,23 @@ export function useLastMessages(
                     })
               );
               // The server holds only a placeholder; Rust has the text, syncing if it must.
-              const text = message.sender_device
-                ? await chatToken()
-                    .then((token) =>
-                      window.electron.chatPreview(token, room, message.id)
-                    )
-                    .then((preview) => preview?.text ?? null)
-                    .catch(() => null)
-                : keyring
-                  ? await decryptDm(
-                      keyring,
-                      message.content,
-                      mine,
-                      parseKey(friend.profile.public_key)
-                    )
-                  : null;
+              const text = !hasEncryptedChats
+                ? null
+                : message.sender_device
+                  ? await chatToken()
+                      .then((token) =>
+                        window.electron.chatPreview(token, room, message.id)
+                      )
+                      .then((preview) => preview?.text ?? null)
+                      .catch(() => null)
+                  : keyring
+                    ? await decryptDm(
+                        keyring,
+                        message.content,
+                        mine,
+                        parseKey(friend.profile.public_key)
+                      )
+                    : null;
               const shown = {
                 createdAt,
                 mine,
