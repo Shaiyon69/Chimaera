@@ -412,6 +412,10 @@ export const fetchMessages = async (roomId: string, before?: string) => {
   return rows.toReversed();
 };
 
+/** Postgres refused a row because its id is already there. */
+export const isDuplicate = (error: { code?: string } | null) =>
+  error?.code === "23505";
+
 export const sendMessage = async (
   myId: string,
   roomId: string,
@@ -419,24 +423,37 @@ export const sendMessage = async (
   isSpoiler = false,
   replyToId: string | null = null,
   /** When it disappears, milliseconds since the Unix epoch. */
-  expiresAt?: number
-) =>
-  orThrow<DmMessage>(
-    await messapp
-      .from("messages")
-      .insert({
-        profile_id: myId,
-        dm_room_id: roomId,
-        content,
-        is_encrypted: true,
-        is_spoiler: isSpoiler,
-        origin: ORIGIN,
-        reply_to_message_id: replyToId,
-        expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
-      })
-      .select(MESSAGE_COLUMNS)
-      .single()
-  );
+  expiresAt?: number,
+  /** The same for another try, so the message is never posted twice. */
+  id: string = crypto.randomUUID()
+) => {
+  const result = await messapp
+    .from("messages")
+    .insert({
+      id,
+      profile_id: myId,
+      dm_room_id: roomId,
+      content,
+      is_encrypted: true,
+      is_spoiler: isSpoiler,
+      origin: ORIGIN,
+      reply_to_message_id: replyToId,
+      expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+    })
+    .select(MESSAGE_COLUMNS)
+    .single();
+  // An earlier try arrived and only its answer was lost.
+  if (isDuplicate(result.error)) {
+    return orThrow<DmMessage>(
+      await messapp
+        .from("messages")
+        .select(MESSAGE_COLUMNS)
+        .eq("id", id)
+        .single()
+    );
+  }
+  return orThrow<DmMessage>(result);
+};
 
 /* RLS lets only the author edit or delete. A row it refuses comes back as no
    rows rather than an error, so both calls check that something changed. */

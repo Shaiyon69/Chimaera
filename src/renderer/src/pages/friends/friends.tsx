@@ -15,9 +15,10 @@ import { ChannelPanel } from "./channel-panel";
 import { GroupMembers } from "./group-members";
 import { FriendsList } from "./friends-list";
 import { ChatPanel } from "./chat-panel";
-import { type Forward, ForwardModal } from "./forward-modal";
+import { ForwardModal } from "./forward-modal";
 import { ChatBanner } from "./security/chat-banner";
 import type { FriendRow } from "./messapp/api";
+import type { Forward } from "./messapp/send-forward";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { isMobile } from "@renderer/helpers";
 import "./friends.scss";
@@ -43,7 +44,7 @@ export default function Friends() {
   // gesture returns to the list like any other screen.
   const openParam = searchParams.get("open");
   const pushOpen = (id: string) => {
-    // Forwarding goes from one chat to another; Back still leads to the list.
+    // From one chat straight to another, Back still leads to the list.
     if (isMobile) {
       setSearchParams({ open: id }, { replace: Boolean(openParam) });
     }
@@ -59,16 +60,8 @@ export default function Friends() {
     null
   );
   const jumped = useCallback(() => setJump(null), []);
-  // A message on its way to another chat; `chat` is set once one is picked.
-  const [forward, setForward] = useState<{
-    chat: string | null;
-    what: Forward;
-  } | null>(null);
-  const askForward = useCallback(
-    (what: Forward) => setForward({ chat: null, what }),
-    []
-  );
-  const forwarded = useCallback(() => setForward(null), []);
+  // A message on its way to other chats, while they are being picked.
+  const [forward, setForward] = useState<Forward | null>(null);
   const openGroup = (groupId: string) => {
     setForward(null);
     setActive(null);
@@ -257,11 +250,7 @@ export default function Friends() {
             presence={presenceOf(activeGroup.id)}
             jumpTo={jump?.chat === activeGroup.id ? jump.message : undefined}
             onJumped={jumped}
-            onForward={askForward}
-            forwarded={
-              forward?.chat === activeGroup.id ? forward.what : undefined
-            }
-            onForwarded={forwarded}
+            onForward={setForward}
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onBack={isMobile ? () => navigate(-1) : undefined}
@@ -279,11 +268,7 @@ export default function Friends() {
             presence={presenceOf(active.profile.id)}
             jumpTo={jump?.chat === active.profile.id ? jump.message : undefined}
             onJumped={jumped}
-            onForward={askForward}
-            forwarded={
-              forward?.chat === active.profile.id ? forward.what : undefined
-            }
-            onForwarded={forwarded}
+            onForward={setForward}
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onActivity={bumpActivity}
@@ -308,22 +293,17 @@ export default function Friends() {
           </div>
         )}
       </section>
-      {forward?.chat === null && (
+      {forward && messappState.userId && (
         <ForwardModal
           userId={messappState.userId}
+          keyring={messappState.keyring}
+          what={forward}
           friends={messappState.friends.filter(
             (f) =>
               f.friendship.status === "accepted" && f.profile.id !== activeId
           )}
           groups={(groups ?? []).filter((group) => group.id !== activeId)}
-          onPickFriend={(friend) => {
-            openFriend(friend);
-            setForward({ chat: friend.profile.id, what: forward.what });
-          }}
-          onPickGroup={(groupId) => {
-            openGroup(groupId);
-            setForward({ chat: groupId, what: forward.what });
-          }}
+          onSent={bumpActivity}
           onClose={() => setForward(null)}
         />
       )}

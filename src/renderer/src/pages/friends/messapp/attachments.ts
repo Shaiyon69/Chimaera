@@ -1,5 +1,5 @@
 import { messapp } from "./client";
-import { sendMessage, type DmMessage } from "./api";
+import { isDuplicate, orThrow, sendMessage, type DmMessage } from "./api";
 import {
   IMAGE_TYPES,
   attachmentObjectPath,
@@ -168,6 +168,8 @@ interface SendImageArgs {
   caption: string;
   replyToId: string | null;
   expiresAt?: number;
+  /** The same for another try, so nothing arrives twice. */
+  messageId: string;
 }
 
 /**
@@ -183,10 +185,12 @@ export const sendImageMessage = async ({
   caption,
   replyToId,
   expiresAt,
+  messageId,
 }: SendImageArgs): Promise<{
   message: DmMessage;
   attachment: MessageAttachment;
 }> => {
+  // New on every try: the server deletes the file of a removed attachment later on.
   const path = `${userId}/${roomId}/${crypto.randomUUID()}.json`;
   const blob = await sealAttachment(keyring, peerKey, image.bytes, {
     type: image.type,
@@ -206,45 +210,70 @@ export const sendImageMessage = async ({
     );
   if (uploadError) throw new Error(uploadError.message);
 
-  let message: DmMessage;
+  const removeUpload = () => messapp.storage.from(BUCKET).remove([path]);
+
   try {
-    message = await sendMessage(
+    const message = await sendMessage(
       userId,
       roomId,
       await encryptDm(keyring, peerKey, caption),
       true,
       replyToId,
-      expiresAt
+      expiresAt,
+      messageId
     );
+
+    const attachments = () => messapp.from("message_attachments");
+    const added = await attachments()
+      .insert({
+        // One attachment per message, so another try cannot add a second.
+        id: messageId,
+        message_id: messageId,
+        // MESSAPP readers pull the object path out of this URL and sign it themselves.
+        file_url: messapp.storage.from(BUCKET).getPublicUrl(path).data
+          .publicUrl,
+        file_type: `encrypted:${image.type}`,
+        // The real name lives inside the encrypted blob; this column is readable by the server.
+        file_name: "image",
+        file_size: image.size,
+        is_spoiler: true,
+      })
+      .select()
+      .single();
+    if (!isDuplicate(added.error)) {
+      return { message, attachment: orThrow<MessageAttachment>(added) };
+    }
+
+    // An earlier try arrived whole, with its own upload.
+    const attachment = orThrow<MessageAttachment>(
+      await attachments().select().eq("id", messageId).single()
+    );
+    await removeUpload();
+    return { message, attachment };
   } catch (err) {
-    // The upload is useless without its message; a retry uploads under a new name.
-    await messapp.storage.from(BUCKET).remove([path]);
+    // This try or an earlier one may have arrived whole, with only an answer lost.
+    const found = await messapp
+      .from("message_attachments")
+      .select("file_url")
+      .eq("id", messageId)
+      .maybeSingle();
+    // Not known: leave everything, another try settles it.
+    if (found.error) throw err;
+    if (found.data) {
+      if (attachmentObjectPath(found.data.file_url) !== path) {
+        await removeUpload();
+      }
+      throw err;
+    }
+    // A message without its image would show as an empty bubble in both apps.
+    const { error } = await messapp
+      .from("messages")
+      .delete()
+      .eq("id", messageId);
+    // While the message may still be there, it may need this file.
+    if (!error) await removeUpload();
     throw err;
   }
-
-  const { data, error } = await messapp
-    .from("message_attachments")
-    .insert({
-      message_id: message.id,
-      // MESSAPP readers pull the object path out of this URL and sign it themselves.
-      file_url: messapp.storage.from(BUCKET).getPublicUrl(path).data.publicUrl,
-      file_type: `encrypted:${image.type}`,
-      // The real name lives inside the encrypted blob; this column is readable by the server.
-      file_name: "image",
-      file_size: image.size,
-      is_spoiler: true,
-    })
-    .select()
-    .single();
-
-  if (error) {
-    // A message without its image would show as an empty bubble in both apps.
-    await messapp.from("messages").delete().eq("id", message.id);
-    await messapp.storage.from(BUCKET).remove([path]);
-    throw new Error(error.message);
-  }
-
-  return { message, attachment: data as MessageAttachment };
 };
 
 export const fetchAttachments = async (messageIds: string[]) => {
