@@ -922,6 +922,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "chimaera-chat-web"
+version = "0.1.0"
+dependencies = [
+ "chimaera-chat",
+ "js-sys",
+ "rsqlite-vfs",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "shaiyon-keys",
+ "sqlite-wasm-rs",
+ "sqlite-wasm-vfs",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5840,11 +5858,12 @@ dependencies = [
 
 [[package]]
 name = "shaiyon-crypto"
-version = "0.5.0"
-source = "git+https://github.com/Shaiyon69/shaiyon-core?tag=v0.5.0#bf2def857866b0c1acdbbb3db9566ab9e5aec1c9"
+version = "0.5.1"
+source = "git+https://github.com/Shaiyon69/shaiyon-core?tag=v0.5.1#c74d63c6ed10dff55d0b02f94fe768420400782f"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "getrandom 0.2.17",
  "p256",
  "pbkdf2",
  "rand_core 0.6.4",
@@ -5855,8 +5874,8 @@ dependencies = [
 
 [[package]]
 name = "shaiyon-keys"
-version = "0.5.0"
-source = "git+https://github.com/Shaiyon69/shaiyon-core?tag=v0.5.0#bf2def857866b0c1acdbbb3db9566ab9e5aec1c9"
+version = "0.5.1"
+source = "git+https://github.com/Shaiyon69/shaiyon-core?tag=v0.5.1#c74d63c6ed10dff55d0b02f94fe768420400782f"
 dependencies = [
  "keyring",
  "serde",
@@ -5866,8 +5885,8 @@ dependencies = [
 
 [[package]]
 name = "shaiyon-ratchet"
-version = "0.5.0"
-source = "git+https://github.com/Shaiyon69/shaiyon-core?tag=v0.5.0#bf2def857866b0c1acdbbb3db9566ab9e5aec1c9"
+version = "0.5.1"
+source = "git+https://github.com/Shaiyon69/shaiyon-core?tag=v0.5.1#c74d63c6ed10dff55d0b02f94fe768420400782f"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -6042,7 +6061,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
 dependencies = [
  "cc",
+ "js-sys",
  "rsqlite-vfs",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "sqlite-wasm-vfs"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "245c25c10b4800e40839d2c3b837344ce3461a7352a657310febe5b668a800f2"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "rsqlite-vfs",
+ "thiserror 2.0.21",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

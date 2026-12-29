@@ -1,0 +1,29 @@
+[package]
+name = "chimaera-chat-web"
+version = "0.1.0"
+description = "Chimaera Chat for the website: the chat crate as WebAssembly, in a dedicated worker"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Adds the test page's calls against the in-memory server. Never in the published site.
+fake = ["chimaera-chat/fake", "dep:serde"]
+
+# Empty on every other target, so the apps never build any of this.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+chimaera-chat = { path = "../chat" }
+js-sys = "0.3"
+rusqlite = "0.44"
+serde = { version = "1", optional = true }
+serde_json = "1"
+shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.1" }
+rsqlite-vfs = "0.2"
+sqlite-wasm-rs = "0.7"
+sqlite-wasm-vfs = { version = "0.3", features = ["sahpool"] }
+tokio = { version = "1", features = ["sync"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
