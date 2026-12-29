@@ -17,6 +17,7 @@ import {
 import { messapp } from "./client";
 import { chatFiles } from "./file-cache";
 import { attachmentKind, fileKind } from "./file-kinds-core";
+import { klipyGif } from "./klipy-core";
 import { mentions } from "./mentions-core";
 import { deletePicture, uploadProfileImage } from "./profile";
 import { shownName } from "./profile-merge";
@@ -253,7 +254,8 @@ export const fetchChannelNotice = async (userId: string, messageId: string) => {
     level,
     mentioned: Boolean(me && mentions(message.content ?? "", me.username)),
     inThread: mine ? orThrow<{ id: string }[]>(mine).length > 0 : null,
-    attachmentKind: message.attachment_kind,
+    attachmentKind:
+      message.attachment_kind ?? (klipyGif(message.content) ? "gif" : null),
   });
   if (!sender || !action) return null;
   return { action, sender, place: `${server.name} #${message.channels.name}` };

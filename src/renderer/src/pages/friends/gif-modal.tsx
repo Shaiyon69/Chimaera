@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Modal, TextField } from "@renderer/components";
 import { logger } from "@renderer/logger";
-import { safeHttpUrl } from "./messapp/markdown-core";
+import { klipyGif } from "./messapp/klipy-core";
 
 const API_KEY = import.meta.env.RENDERER_VITE_KLIPY_API_KEY;
 const CUSTOMER_KEY = "messapp:klipy-customer";
@@ -42,11 +42,12 @@ const searchGifs = async (query: string, signal: AbortSignal) => {
 
 interface GifModalProps {
   visible: boolean;
-  onPick: (gif: File) => void;
+  /** Gets the GIF's address, which is the whole message. */
+  onPick: (address: string) => void;
   onClose: () => void;
 }
 
-/** Finds a GIF and hands it over as a file, so it is sent encrypted like any other picture. */
+/** Finds a GIF. KLIPY wants its GIFs shown from its own address, so that is what gets sent. */
 export function GifModal({
   visible,
   onPick,
@@ -56,7 +57,6 @@ export function GifModal({
   const [query, setQuery] = useState("");
   const [gifs, setGifs] = useState<Gif[] | null>(null);
   const [error, setError] = useState(false);
-  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -78,23 +78,6 @@ export function GifModal({
     };
   }, [visible, query]);
 
-  const pick = async (url: string, title: string) => {
-    setPicking(true);
-    setError(false);
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`GIF: HTTP ${response.status}`);
-      onPick(
-        new File([await response.blob()], `${title}.gif`, { type: "image/gif" })
-      );
-    } catch (err) {
-      logger.error("Failed to load a GIF", err);
-      setError(true);
-    } finally {
-      setPicking(false);
-    }
-  };
-
   return (
     <Modal visible={visible} title={t("attach_gif")} onClose={onClose}>
       <div className="friends__gifs">
@@ -110,21 +93,16 @@ export function GifModal({
             {t("gifs_failed")}
           </p>
         )}
-        <div className="friends__gif-list" aria-busy={!gifs || picking}>
+        <div className="friends__gif-list" aria-busy={!gifs}>
           {gifs?.length === 0 && (
             <p className="friends__empty">{t("no_gifs")}</p>
           )}
           {gifs?.map(({ id, title, file }) => {
-            const shown = safeHttpUrl(file?.sm?.gif?.url ?? file?.md?.gif?.url);
-            const sent = safeHttpUrl(file?.md?.gif?.url ?? file?.hd?.gif?.url);
+            const shown = klipyGif(file?.sm?.gif?.url ?? file?.md?.gif?.url);
+            const sent = klipyGif(file?.md?.gif?.url ?? file?.hd?.gif?.url);
             if (!shown || !sent) return null;
             return (
-              <button
-                key={id}
-                type="button"
-                disabled={picking}
-                onClick={() => void pick(sent, title || "GIF")}
-              >
+              <button key={id} type="button" onClick={() => onPick(sent)}>
                 <img src={shown} alt={title || "GIF"} loading="lazy" />
               </button>
             );
