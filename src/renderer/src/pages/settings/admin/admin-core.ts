@@ -7,6 +7,16 @@ export interface Account {
   isYou: boolean;
 }
 
+/** One invite link as the server lists it. The link itself is never sent again. */
+export interface Invite {
+  id: string;
+  note: string | null;
+  status: "unused" | "used" | "expired" | "cancelled";
+  createdAt: string;
+  expiresAt: string;
+  accountId: string | null;
+}
+
 export interface AccountRow extends Account {
   name: string;
   avatarUrl: string | null;

@@ -5,22 +5,25 @@ import { Avatar, Badge, Button } from "@renderer/components";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { logger } from "@renderer/logger";
 
-import { fetchAccounts } from "./admin-api";
-import type { AccountRow } from "./admin-core";
+import { fetchAccountsAndInvites } from "./admin-api";
+import { InviteLinks } from "./invite-links";
 import "./settings-admin.scss";
 
-/** Settings > Admin: who has an account. Shown only to the admin, on the PC app. */
+/** Settings > Admin: invite links and who has an account. Shown only to the admin, on the PC app. */
 export function SettingsAdmin() {
   const { t, i18n } = useTranslation("settings");
-  const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
+  const [data, setData] = useState<Awaited<
+    ReturnType<typeof fetchAccountsAndInvites>
+  > | null>(null);
+  const accounts = data?.accounts;
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      setAccounts(await fetchAccounts());
+      setData(await fetchAccountsAndInvites());
     } catch (err) {
-      logger.error("Failed to load the accounts", err);
+      logger.error("Failed to load the accounts and invites", err);
       setFailed(true);
     }
   }, []);
@@ -40,6 +43,12 @@ export function SettingsAdmin() {
 
   return (
     <div className="settings-context-panel settings-context-panel--single">
+      <InviteLinks
+        invites={data?.invites}
+        accounts={accounts}
+        failed={failed}
+        reload={load}
+      />
       <section className="settings-context-panel__group settings-admin">
         <h3>{t("admin_accounts")}</h3>
         {failed && (
