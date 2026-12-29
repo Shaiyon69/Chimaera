@@ -96,22 +96,6 @@ export const signIn = async (email: string, password: string) => {
   if (error) throw new Error(error.message);
 };
 
-// The on_auth_user_created trigger copies `username` into profiles.
-export const signUp = async (
-  email: string,
-  password: string,
-  username: string
-) => {
-  const { data, error } = await messapp.auth.signUp({
-    email,
-    password,
-    options: { data: { username } },
-  });
-  if (error) throw new Error(error.message);
-
-  return { needsConfirmation: !data.session };
-};
-
 /** Same as the project's own limit. */
 export const MIN_PASSWORD_LENGTH = 6;
 

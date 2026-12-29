@@ -5,7 +5,6 @@ export const isNetworkError = (err: unknown) =>
 
 export type AuthErrorKind =
   | "invalid_credentials"
-  | "already_registered"
   | "rate_limited"
   | "same_password"
   | "weak_password"
@@ -15,7 +14,6 @@ export type AuthErrorKind =
 /** The `messapp` string for each kind. */
 export const AUTH_ERROR_KEYS = {
   invalid_credentials: "sign_in_failed",
-  already_registered: "already_registered",
   rate_limited: "rate_limited",
   same_password: "same_password",
   weak_password: "weak_password",
@@ -27,7 +25,6 @@ export const classifyAuthError = (err: unknown): AuthErrorKind => {
   if (isNetworkError(err)) return "network";
   if (!(err instanceof Error)) return "unknown";
   if (err.message === "Invalid login credentials") return "invalid_credentials";
-  if (/already registered/i.test(err.message)) return "already_registered";
   // "For security purposes, you can only request this after 40 seconds."
   if (/rate limit|too many|security purposes/i.test(err.message)) {
     return "rate_limited";

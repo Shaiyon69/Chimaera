@@ -6,31 +6,19 @@ import { Button, TextField } from "@renderer/components";
 import { useLibrary, useUserDetails } from "@renderer/hooks";
 import chimaeraIcon from "@renderer/assets/icons/chimaera.png";
 import { resolveImageSource } from "@renderer/components/game-art/image-source";
-import { sendPasswordReset, signIn, signUp } from "./messapp/api";
+import { sendPasswordReset, signIn } from "./messapp/api";
 import { AUTH_ERROR_KEYS, classifyAuthError } from "./messapp/errors";
 import { useMessappUserId } from "./messapp/use-messapp";
 import "./friends.scss";
 import "./sign-in.scss";
 
-type AuthMode = "sign_in" | "sign_up";
-
 function AuthForm() {
   const { t } = useTranslation("messapp");
-  const [mode, setMode] = useState<AuthMode>("sign_in");
   const [email, setEmail] = useState("");
-  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const isSignUp = mode === "sign_up";
-
-  const switchMode = () => {
-    setMode(isSignUp ? "sign_in" : "sign_up");
-    setError(null);
-    setNotice(null);
-  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -39,30 +27,10 @@ function AuthForm() {
     setNotice(null);
 
     try {
-      if (isSignUp) {
-        const { needsConfirmation } = await signUp(
-          email,
-          password,
-          username.trim()
-        );
-        if (needsConfirmation) {
-          setNotice(t("check_email"));
-          setMode("sign_in");
-        }
-      } else {
-        await signIn(email, password);
-      }
+      await signIn(email, password);
     } catch (err) {
       // Never surface the raw SDK message; map what we recognize, fall back to one calm string.
-      const kind = classifyAuthError(err);
-      // "Incorrect email or password" is wrong copy for a failed sign-up.
-      setError(
-        t(
-          isSignUp && kind === "invalid_credentials"
-            ? "action_failed"
-            : AUTH_ERROR_KEYS[kind]
-        )
-      );
+      setError(t(AUTH_ERROR_KEYS[classifyAuthError(err)]));
     } finally {
       setBusy(false);
     }
@@ -86,9 +54,7 @@ function AuthForm() {
   return (
     <form className="sign-in__form" onSubmit={submit}>
       <img className="sign-in__logo" src={chimaeraIcon} alt="" />
-      <h1 className="sign-in__title">
-        {t(isSignUp ? "sign_up_title" : "sign_in_title")}
-      </h1>
+      <h1 className="sign-in__title">{t("sign_in_title")}</h1>
       <p className="sign-in__hint">{t("sign_in_description")}</p>
       {notice && (
         <p className="friends__notice" role="status">
@@ -102,52 +68,29 @@ function AuthForm() {
         value={email}
         onChange={(event) => setEmail(event.target.value)}
       />
-      {isSignUp && (
-        <TextField
-          label={t("username")}
-          autoComplete="nickname"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-      )}
       <TextField
         label={t("password")}
         type="password"
-        autoComplete={isSignUp ? "new-password" : "current-password"}
+        autoComplete="current-password"
         value={password}
         onChange={(event) => setPassword(event.target.value)}
         error={error}
       />
-      {!isSignUp && (
-        <button
-          type="button"
-          className="friends__link sign-in__forgot"
-          disabled={busy}
-          onClick={() => void resetPassword()}
-        >
-          {t("forgot_password")}
-        </button>
-      )}
+      <button
+        type="button"
+        className="friends__link sign-in__forgot"
+        disabled={busy}
+        onClick={() => void resetPassword()}
+      >
+        {t("forgot_password")}
+      </button>
       <Button
         type="submit"
         className="sign-in__submit"
-        disabled={busy || !email || !password || (isSignUp && !username.trim())}
+        disabled={busy || !email || !password}
       >
-        {busy
-          ? t(isSignUp ? "signing_up" : "signing_in")
-          : t(isSignUp ? "sign_up" : "sign_in")}
+        {t(busy ? "signing_in" : "sign_in")}
       </Button>
-      <p className="sign-in__switch">
-        {t(isSignUp ? "have_account" : "no_account")}{" "}
-        <button
-          type="button"
-          className="friends__link"
-          disabled={busy}
-          onClick={switchMode}
-        >
-          {t(isSignUp ? "sign_in" : "sign_up")}
-        </button>
-      </p>
     </form>
   );
 }

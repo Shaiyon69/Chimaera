@@ -10,10 +10,6 @@ describe("classifyAuthError", () => {
       "invalid_credentials"
     );
     assert.equal(
-      classifyAuthError(new Error("User already registered")),
-      "already_registered"
-    );
-    assert.equal(
       classifyAuthError(new Error("email rate limit exceeded")),
       "rate_limited"
     );
