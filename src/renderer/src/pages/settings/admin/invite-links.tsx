@@ -14,6 +14,7 @@ import { logger } from "@renderer/logger";
 
 import { cancelInvite, makeInviteLink } from "./admin-api";
 import type { AccountRow, Invite } from "./admin-core";
+import { useCopyLink } from "./use-copy-link";
 
 const STATUS_ICONS = {
   unused: Link,
@@ -38,6 +39,7 @@ export function InviteLinks({
 }: Readonly<InviteLinksProps>) {
   const { t, i18n } = useTranslation("settings");
   const { showSuccessToast, showWarningToast, showErrorToast } = useToast();
+  const copy = useCopyLink();
   const fieldRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
   const [allowWeb, setAllowWeb] = useState(false);
@@ -57,16 +59,6 @@ export function InviteLinks({
       showErrorToast(t("admin_invite_make_failed"));
     }
     setBusy(false);
-  };
-
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showSuccessToast(t("admin_invite_copied"));
-    } catch (err) {
-      logger.error("Failed to copy an invite link", err);
-      showErrorToast(t("admin_invite_copy_failed"));
-    }
   };
 
   const submit = (event: React.FormEvent) => {
@@ -175,7 +167,7 @@ export function InviteLinks({
           />
         )}
         <Button type="submit" aria-disabled={busy}>
-          {t(link ? "admin_invite_copy" : "admin_invite_make")}
+          {t(link ? "admin_link_copy" : "admin_invite_make")}
         </Button>
       </form>
       <div role="status">

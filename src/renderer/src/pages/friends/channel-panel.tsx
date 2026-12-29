@@ -73,6 +73,7 @@ import { themeVars } from "./messapp/chat-look-core";
 import { isNetworkError } from "./messapp/errors";
 import { chatFiles } from "./messapp/file-cache";
 import { fileKind } from "./messapp/file-kinds-core";
+import { klipyGif } from "./messapp/klipy-core";
 import { dayDiff, groupLines } from "./messapp/message-groups";
 import { useMinuteClock } from "./messapp/presence";
 import { shownName } from "./messapp/profile-merge";
@@ -112,6 +113,7 @@ import {
   type ChatServer,
   type ServerChannel,
 } from "./messapp/servers-core";
+import { KlipyGif } from "./klipy-gif";
 import { PendingFile } from "./pending-file";
 import { PersonAvatar } from "./person-avatar";
 import { PhotoViewer } from "./photo-viewer";
@@ -196,6 +198,7 @@ interface ComposerProps {
   onCancel: () => void;
   /** Null when a picture from the phone's keyboard could not be read. */
   onFile: (file: File | null) => void;
+  onGif: (address: string) => void;
   /** Missing where a poll can't go. */
   onNewPoll?: () => void;
 }
@@ -211,6 +214,7 @@ function Composer({
   onEditLast,
   onCancel,
   onFile,
+  onGif,
   onNewPoll,
 }: Readonly<ComposerProps>) {
   const { t } = useTranslation("messapp");
@@ -384,9 +388,9 @@ function Composer({
       {form}
       <GifModal
         visible={choosingGif}
-        onPick={(gif) => {
+        onPick={(address) => {
           setChoosingGif(false);
-          onFile(gif);
+          onGif(address);
         }}
         onClose={() => setChoosingGif(false)}
       />
@@ -823,7 +827,9 @@ function Conversation({
   const textOf = (line: ChatLine) =>
     line.spoiler
       ? t("spoiler")
-      : bodyOf(line) || line.attachments.map((a) => a.file_name).join(", ");
+      : (klipyGif(line.text) && t("attach_gif")) ||
+        bodyOf(line) ||
+        line.attachments.map((a) => a.file_name).join(", ");
 
   const messageOf = (line: ChatLine) => ({
     id: messageIdOf(line.id),
@@ -871,7 +877,7 @@ function Conversation({
     }
   };
 
-  const send = (text: string) => {
+  const send = (text: string, file = pending) => {
     const line: ChatLine = {
       id: localId(),
       sender: userId,
@@ -884,24 +890,24 @@ function Conversation({
       reactions: [],
       status: "sending",
     };
-    if (pending) {
+    if (file) {
       const id = messageIdOf(line.id);
       const attachment: MessageAttachment = {
         id,
         message_id: id,
         file_url: "",
-        file_type: pending.type,
-        file_name: pending.name,
-        file_size: pending.size,
-        is_spoiler: fileKind(pending.type, pending.name) === "image",
+        file_type: file.type,
+        file_name: file.name,
+        file_size: file.size,
+        is_spoiler: fileKind(file.type, file.name) === "image",
       };
       line.attachments = [attachment];
       // Under the id the stored copy will have, so nothing is downloaded again.
       chatFiles.keep(
         channelFileKey(attachment),
-        new Blob([pending.bytes], { type: pending.type })
+        new Blob([file.bytes], { type: file.type })
       );
-      outgoing.set(line.id, pending);
+      outgoing.set(line.id, file);
       setPending(null);
     }
     setComposing(null);
@@ -1065,7 +1071,11 @@ function Conversation({
   };
 
   const canEdit = (line: ChatLine) =>
-    line.mine && !line.status && Boolean(line.text) && !line.poll;
+    line.mine &&
+    !line.status &&
+    Boolean(line.text) &&
+    !line.poll &&
+    !klipyGif(line.text);
 
   // An admin's message is also out of a moderator's reach; the server refuses that one.
   const canRemove = (line: ChatLine) =>
@@ -1216,7 +1226,10 @@ function Conversation({
       </time>
     );
     const person = people.get(line.sender);
-    const shown = bodyOf(line);
+    // A spoiler stays a covered link, so nothing loads before it is asked for.
+    const gif =
+      line.spoiler || line.attachments.length ? null : klipyGif(line.text);
+    const shown = gif ? null : bodyOf(line);
     return (
       <div
         key={lineKey(line.id)}
@@ -1258,6 +1271,12 @@ function Conversation({
                 <MessageText text={shown} />
               )}
             </div>
+          )}
+          {gif && (
+            <>
+              <span className="friends__sr-only">{`${nameOf(line.sender)}: `}</span>
+              <KlipyGif address={gif} />
+            </>
           )}
           {!shown &&
             line.attachments.map((attachment) => fileOf(line, attachment))}
@@ -1594,6 +1613,8 @@ function Conversation({
           composing={composing !== null}
           hasFile={pending !== null && composing?.mode !== "edit"}
           onFile={(file) => void attachFile(file)}
+          // A picked file keeps waiting beside the draft.
+          onGif={(address) => send(address, null)}
           onSubmit={(text) => {
             if (composing?.mode === "edit") void saveEdit(composing.line, text);
             else send(text);

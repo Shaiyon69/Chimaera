@@ -9,6 +9,7 @@ import type { ChatGroup, FriendRow, MessappProfile } from "./messapp/api";
 import { FILE_ERROR_KEYS, ImageError } from "./messapp/attachments";
 import type { DmKeyring } from "./messapp/dm-crypto";
 import { groupInitials, groupProfile } from "./messapp/groups-core";
+import { klipyGif } from "./messapp/klipy-core";
 import { isOnlyLink } from "./messapp/link-preview-core";
 import { shownName } from "./messapp/profile-merge";
 import { type Forward, sendForward } from "./messapp/send-forward";
@@ -141,6 +142,7 @@ export function ForwardModal({
 
   // A link goes by its card's title, as the chat does not show its address either.
   const snippet =
+    (klipyGif(what.text) && t("attach_gif")) ||
     (what.preview && isOnlyLink(what.text) && what.preview.title) ||
     what.text ||
     what.file?.name;
