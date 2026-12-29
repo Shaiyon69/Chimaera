@@ -1204,7 +1204,7 @@ export function ChatPanel({
       showMessage(jumpToRef.current);
       jumpToRef.current = null;
     }
-  }, [lines]);
+  }, [lines, openCalls]);
 
   // Images finish loading, and bars open above the composer, after the jump to the
   // newest message, so follow every size change until the user scrolls up.
@@ -1250,6 +1250,12 @@ export function ChatPanel({
     };
   };
 
+  /** Shows it after the next render, out of the "earlier calls" when it is folded in there. */
+  const jumpInto = (id: string) => {
+    jumpToRef.current = id;
+    setOpenCalls((all) => [...all, id]);
+  };
+
   /** Loads one older page or, given a message, pages until it is there, and shows it. */
   const loadOlder = async (target?: string, maxPages = MAX_SEARCH_PAGES) => {
     if (!roomId || loadingOlder || lines.length === 0) return;
@@ -1268,7 +1274,7 @@ export function ChatPanel({
         found = next.older.some((l) => l.id === target);
       }
 
-      if (found && target) jumpToRef.current = target;
+      if (found && target) jumpInto(target);
       else if (target) setError(t("original_gone"));
       prependFromRef.current = messagesRef.current?.scrollHeight ?? null;
       setLines((current) => {
@@ -1299,7 +1305,8 @@ export function ChatPanel({
   };
 
   const openMessage = (id: string) => {
-    if (lines.some((l) => l.id === id)) showMessage(id);
+    if (document.getElementById(`message-${id}`)) showMessage(id);
+    else if (lines.some((l) => l.id === id)) jumpInto(id);
     else void loadOlder(id, e2ee ? MAX_JUMP_PAGES : MAX_SEARCH_PAGES);
   };
 
@@ -2856,6 +2863,7 @@ export function ChatPanel({
                     return (
                       <p
                         key={line.id}
+                        id={`message-${line.id}`}
                         className={`friends__system ${missed ? "friends__system--missed" : ""}`}
                       >
                         <Icon size={16} aria-hidden="true" />
@@ -2882,7 +2890,11 @@ export function ChatPanel({
                   }
                   if (line.system) {
                     return (
-                      <p key={line.id} className="friends__system">
+                      <p
+                        key={line.id}
+                        id={`message-${line.id}`}
+                        className="friends__system"
+                      >
                         {systemText(line)}
                       </p>
                     );
