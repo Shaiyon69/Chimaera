@@ -14,11 +14,11 @@ import {
 } from "@renderer/hooks";
 import {
   CLASSICS_PS_PLATFORM_LABELS,
-  isMobile,
   isGameReadyToPlay,
   resolveClassicsBadge,
   shouldShowSteamLibraryBadge,
 } from "@renderer/helpers";
+import { isMobileLayout } from "@renderer/device";
 import {
   AchievementProgress,
   ArtFallback,
@@ -44,8 +44,8 @@ import { FriendsPlayingBadge } from "./friends-playing-badge";
 import { linkedLauncherIds } from "./linked-games";
 
 // Widest a card gets, in CSS pixels. Larger covers cost decode time and memory for nothing.
-const COVER_SIZE = isMobile ? 200 : 300;
-const MINI_COVER_SIZE = isMobile ? 80 : 170;
+const COVER_SIZE = isMobileLayout() ? 200 : 300;
+const MINI_COVER_SIZE = isMobileLayout() ? 80 : 170;
 
 interface LibraryGameCardProps {
   game: LibraryGame;

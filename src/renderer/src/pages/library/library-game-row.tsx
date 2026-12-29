@@ -16,7 +16,7 @@ import {
 import { canPlayGame } from "@renderer/components/game-context-menu/use-game-actions";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp, isMobileLayout, isTouch } from "@renderer/device";
 import { useAppSelector, useGameCard } from "@renderer/hooks";
 import { getDisplayedPlayTimeInMilliseconds, iconImage } from "@shared";
 import { FriendsPlayingBadge } from "./friends-playing-badge";
@@ -24,7 +24,7 @@ import { resolveImageSource } from "@renderer/components/game-art/image-source";
 import { usePcAction, usePcRemote } from "./use-pc-action";
 
 // Short side of the row art in CSS pixels; a phone row shows a strip about 285 by 81.
-const ART_SIZE = isMobile ? 120 : 400;
+const ART_SIZE = isMobileLayout() ? 120 : 400;
 
 // Scalloped badge tints from the Orion boards: [fill, letter].
 export const ROW_TINTS = [
@@ -257,14 +257,14 @@ export const LibraryGameRow = memo(function LibraryGameRow({
         >
           <span style={{ width: `${Math.max(4, progress * 100)}%` }} />
         </span>
-      ) : isMobile ? (
+      ) : isAndroidApp ? (
         <PcRowAction game={game} />
       ) : (
         <LibraryRowAction game={game} />
       )}
 
       {/* Phones open the same menu with a long press on the row. */}
-      {!isMobile && (
+      {!isTouch && (
         <button
           type="button"
           className="library-row__more"

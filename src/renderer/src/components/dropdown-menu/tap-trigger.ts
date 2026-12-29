@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { isMobile } from "@renderer/helpers";
+import { isTouch } from "@renderer/device";
 
 /**
  * Radix opens a menu on pointerdown, so on a phone a swipe that starts on a trigger opens it.
@@ -9,7 +9,7 @@ export function useTapTrigger(open: boolean, setOpen: (open: boolean) => void) {
   const touched = useRef(false);
   // Read at pointerdown: a tap on an open menu's trigger first dismisses it as an outside press.
   const wasOpen = useRef(false);
-  if (!isMobile) return {};
+  if (!isTouch) return {};
   return {
     onPointerDown: (event: React.PointerEvent) => {
       touched.current = event.pointerType === "touch";

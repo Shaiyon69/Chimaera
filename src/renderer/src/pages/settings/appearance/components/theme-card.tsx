@@ -6,7 +6,8 @@ import { useNavigate } from "react-router-dom";
 import "./theme-card.scss";
 import { useState } from "react";
 import { DeleteThemeModal } from "../modals/delete-theme-modal";
-import { injectCustomCss, isMobile, removeCustomCss } from "@renderer/helpers";
+import { injectCustomCss, removeCustomCss } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { THEME_WEB_STORE_URL } from "@renderer/constants";
 import { levelDBService } from "@renderer/services/leveldb.service";
 
@@ -111,7 +112,7 @@ export const ThemeCard = ({ theme, onListUpdated }: ThemeCardProps) => {
 
           <div className="theme-card__actions__right">
             {/* The editor is a second window, which on a phone replaces the app. */}
-            {!isMobile && (
+            {!isAndroidApp && (
               <Button
                 className={
                   theme.code.startsWith(THEME_WEB_STORE_URL)

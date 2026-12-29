@@ -24,7 +24,8 @@ import type { LibraryGame } from "@types";
 import { iconImage } from "@shared";
 import { setFilters } from "@renderer/features";
 import { useAppDispatch, useLibrary, useToast } from "@renderer/hooks";
-import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
+import { buildGameDetailsPath } from "@renderer/helpers";
+import { isAndroidApp, keepsViewInUrl } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import { canPlayGame } from "../game-context-menu/use-game-actions";
 import { Modal } from "../modal/modal";
@@ -125,7 +126,8 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
     const gameCommand = (game: LibraryGame): Command => {
       const openPage = () => navigate(buildGameDetailsPath(game));
       // Classics may ask for a disc, which their page handles.
-      const plays = !isMobile && game.shop !== "launchbox" && canPlayGame(game);
+      const plays =
+        !isAndroidApp && game.shop !== "launchbox" && canPlayGame(game);
       const play = () => {
         window.electron
           .openGame(
@@ -171,7 +173,7 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
         .map(gameCommand),
       places: [
         ...routes
-          .filter(({ path }) => !isMobile || !MOBILE_HIDDEN_PAGES.has(path))
+          .filter(({ path }) => !isAndroidApp || !MOBILE_HIDDEN_PAGES.has(path))
           .map(({ path, nameKey, render }) =>
             page(path, t(nameKey, { ns: "sidebar" }), render())
           ),
@@ -181,7 +183,7 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
           <BookmarkIcon />
         ),
         page("/stats", t("title", { ns: "stats" }), <GraphIcon />),
-        ...(isMobile
+        ...(isAndroidApp
           ? []
           : [
               page(
@@ -196,14 +198,16 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
           <BellIcon />
         ),
         page("/settings", t("settings", { ns: "sidebar" }), <GearIcon />),
-        ...SETTINGS_SECTIONS.filter(({ onPhone }) => !isMobile || onPhone).map(
+        ...SETTINGS_SECTIONS.filter(
+          ({ onPhone }) => !isAndroidApp || onPhone
+        ).map(
           ({ id, label }): Command => ({
             id: `setting-${id}`,
             label: t(label, { ns: "settings" }),
             icon: <GearIcon />,
             hint: t("setting"),
             run: () =>
-              navigate(`/settings?${isMobile ? "section" : "tab"}=${id}`),
+              navigate(`/settings?${keepsViewInUrl ? "section" : "tab"}=${id}`),
           })
         ),
       ],
@@ -317,7 +321,9 @@ function PaletteDialog({ onClose }: Readonly<{ onClose: () => void }>) {
         ))}
       </div>
       {/* Always there: the centred dialog would jump if this came and went. */}
-      {!isMobile && <p className="command-palette__footer">{t("alt_hint")}</p>}
+      {!isAndroidApp && (
+        <p className="command-palette__footer">{t("alt_hint")}</p>
+      )}
     </Modal>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import type { IncomingCall } from "./call-ring";
@@ -40,14 +40,14 @@ interface CallBridge {
 export const useCallBridge = (bridge: CallBridge) => {
   const { call, incoming } = bridge;
   const people = usePeople(
-    call && !isMobile
+    call && !isAndroidApp
       ? [call.me, ...call.peers].map((peer) => peer.profileId)
       : []
   );
   // As text, so a change the overlay does not show is not sent.
   const view = JSON.stringify(toCallView(call, incoming, people));
   useEffect(() => {
-    if (!isMobile) publish(JSON.parse(view));
+    if (!isAndroidApp) publish(JSON.parse(view));
   }, [view]);
 
   const media = call?.media;
@@ -58,7 +58,7 @@ export const useCallBridge = (bridge: CallBridge) => {
     latest.current = bridge;
   });
   useEffect(() => {
-    if (isMobile) return;
+    if (isAndroidApp) return;
     const onCommand = (command: CallCommand) => {
       const { userId, incoming: ringing, onAnswer, onDecline } = latest.current;
       switch (command.type) {

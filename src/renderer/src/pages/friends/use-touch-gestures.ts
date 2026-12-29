@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 
-import { isMobile } from "@renderer/helpers";
+import { isTouch } from "@renderer/device";
 
 import {
   HOLD_MS,
@@ -125,14 +125,14 @@ export function useTouchGestures(callbacks: TouchGestures) {
         if (!id) return;
         // Links and pictures in a chat keep the browser's own menu on a computer.
         if (
-          !isMobile &&
+          !isTouch &&
           target.closest(".friends__messages :is(a, img:not([alt='']))")
         ) {
           return;
         }
         event.preventDefault();
         // A finger's hold opened the menu already.
-        if (isMobile || usedRef.current || gestureRef.current) return;
+        if (isTouch || usedRef.current || gestureRef.current) return;
         callbacksRef.current.onMenu(id, event.clientX, event.clientY);
       },
       // Without this the browser follows up with a mouse press, which closes the opened sheet.

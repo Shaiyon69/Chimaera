@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { GameShop, UserAchievement } from "@types";
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 const NONE: UserAchievement[] = [];
@@ -13,7 +13,7 @@ export function useAchievements(
   const [loaded, setLoaded] = useState({ shop, objectId, list: NONE });
 
   useEffect(() => {
-    if (isMobile || !shop || !objectId) return;
+    if (isAndroidApp || !shop || !objectId) return;
 
     let live = true;
     // An unlock that lands while the first list loads is newer than that list.

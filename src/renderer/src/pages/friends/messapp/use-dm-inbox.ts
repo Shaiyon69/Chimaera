@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import {
@@ -176,7 +176,8 @@ export function useDmInbox() {
       try {
         await showChatToast(toast);
         // Windows and Android play their own sound with a notification.
-        if (window.electron.platform === "linux" && !isMobile) playReceived();
+        if (window.electron.platform === "linux" && !isAndroidApp)
+          playReceived();
       } catch (err) {
         logger.error("Failed to show message notification", err);
       }

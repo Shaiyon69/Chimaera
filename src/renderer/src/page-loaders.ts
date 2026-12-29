@@ -1,4 +1,4 @@
-import { isMobile } from "./helpers";
+import { isAndroidApp } from "./device";
 
 /** Pages outside the dock, split into their own chunks. */
 export const pageLoaders = {
@@ -19,7 +19,7 @@ export const pageLoaders = {
 export const preloadPages = async () => {
   for (const [page, load] of Object.entries(pageLoaders)) {
     // The phone has no way into the mod manager.
-    if (isMobile && page === "modManager") continue;
+    if (isAndroidApp && page === "modManager") continue;
     // Opening the page tries again and reports the error.
     await load().catch(() => undefined);
   }

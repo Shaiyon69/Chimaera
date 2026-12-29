@@ -20,7 +20,7 @@ import { ChatBanner } from "./security/chat-banner";
 import type { FriendRow } from "./messapp/api";
 import type { Forward } from "./messapp/send-forward";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
-import { isMobile } from "@renderer/helpers";
+import { keepsViewInUrl, useMobileLayout } from "@renderer/device";
 import "./friends.scss";
 
 export default function Friends() {
@@ -39,18 +39,20 @@ export default function Friends() {
   const activeId =
     activeGroup?.id ?? active?.profile.id ?? activeChannel?.id ?? null;
   const navigate = useNavigate();
+  const mobileLayout = useMobileLayout();
   const [searchParams, setSearchParams] = useSearchParams();
   // Phone: an open chat fills the screen and is a history entry (?open=), so Android's back
-  // gesture returns to the list like any other screen.
+  // gesture returns to the list like any other screen. The website does it in both views,
+  // because a resize can switch them while the chat is open.
   const openParam = searchParams.get("open");
   const pushOpen = (id: string) => {
     // From one chat straight to another, Back still leads to the list.
-    if (isMobile) {
+    if (keepsViewInUrl) {
       setSearchParams({ open: id }, { replace: Boolean(openParam) });
     }
   };
   useEffect(() => {
-    if (!isMobile || openParam) return;
+    if (!keepsViewInUrl || openParam) return;
     setActive(null);
     setActiveGroupId(null);
     setActiveChannelId(null);
@@ -125,7 +127,7 @@ export default function Friends() {
     setActiveChannelId(linkedChannel?.id ?? null);
     setActiveGroupId(linkedGroup?.id ?? null);
     setActive(linkedGroup ? null : (linkedFriend ?? null));
-    setSearchParams(isMobile && linkedChat ? { open: linkedChat } : {}, {
+    setSearchParams(keepsViewInUrl && linkedChat ? { open: linkedChat } : {}, {
       replace: true,
     });
   }, [linkedGroup, linkedFriend, linkedChannel, linkedChat, setSearchParams]);
@@ -137,7 +139,7 @@ export default function Friends() {
   }, [activeId]);
 
   if (!messappState.ready) {
-    if (isMobile) {
+    if (mobileLayout) {
       return (
         <div className="friends" aria-busy="true">
           <div className="friends__list">
@@ -245,7 +247,7 @@ export default function Friends() {
             onForward={setForward}
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
-            onBack={isMobile ? () => navigate(-1) : undefined}
+            onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
         ) : active ? (
           <ChatPanel
@@ -264,7 +266,7 @@ export default function Friends() {
             keyring={messappState.keyring}
             onUnlock={messappState.unlock}
             onActivity={bumpActivity}
-            onBack={isMobile ? () => navigate(-1) : undefined}
+            onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
         ) : activeChannel ? (
           <ChannelPanel
@@ -275,7 +277,7 @@ export default function Friends() {
               (server) => server.id === activeChannel.serverId
             )}
             onRead={servers.markChannelRead}
-            onBack={isMobile ? () => navigate(-1) : undefined}
+            onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
         ) : (
           <div className="friends__placeholder">

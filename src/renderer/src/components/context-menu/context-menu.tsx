@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import cn from "classnames";
-import { isMobile } from "@renderer/helpers";
+import { isTouch, useMobileLayout } from "@renderer/device";
 import "./context-menu.scss";
 
 export interface ContextMenuItemData {
@@ -46,6 +46,7 @@ export function ContextMenu({
     Record<string, React.CSSProperties>
   >({});
   const [hasModalOpen, setHasModalOpen] = useState(false);
+  const mobileLayout = useMobileLayout();
 
   useEffect(() => {
     if (!visible) return;
@@ -98,7 +99,7 @@ export function ContextMenu({
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEscape);
     // On the phone this is a sheet, not tied to a place on the page that can scroll away.
-    if (!isMobile) {
+    if (!mobileLayout) {
       window.addEventListener("scroll", handleScroll, {
         capture: true,
         passive: true,
@@ -110,7 +111,7 @@ export function ContextMenu({
       document.removeEventListener("keydown", handleEscape);
       window.removeEventListener("scroll", handleScroll, { capture: true });
     };
-  }, [visible, onClose]);
+  }, [visible, onClose, mobileLayout]);
 
   useEffect(() => {
     if (!visible || !menuRef.current) return;
@@ -163,13 +164,13 @@ export function ContextMenu({
     }
 
     // A tap also sends mouseenter; opening here would make its click close the submenu.
-    if (isMobile || forceOpenSubmenuId) return;
+    if (isTouch || mobileLayout || forceOpenSubmenuId) return;
 
     setActiveSubmenu(itemId);
   };
 
   const handleSubmenuMouseLeave = () => {
-    if (isMobile || forceOpenSubmenuId) return;
+    if (isTouch || mobileLayout || forceOpenSubmenuId) return;
 
     if (submenuCloseTimeout.current) {
       window.clearTimeout(submenuCloseTimeout.current);
@@ -325,7 +326,7 @@ export function ContextMenu({
 
   return createPortal(
     <>
-      {isMobile && <div className="context-menu__scrim" />}
+      {mobileLayout && <div className="context-menu__scrim" />}
       {menuContent}
     </>,
     document.body

@@ -35,7 +35,8 @@ import { ScanGamesModal, type ScanResult } from "./scan-games-modal";
 import { setFilters, setLibrarySearchQuery } from "@renderer/features";
 import cn from "classnames";
 import { SearchDropdown } from "@renderer/components";
-import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
+import { buildGameDetailsPath } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import type { GameShop } from "@types";
 import type { SuggestionShop } from "@renderer/hooks/use-search-suggestions";
 import { debounce } from "lodash-es";
@@ -57,6 +58,7 @@ const pathTitle: Record<string, string> = {
 };
 
 export function Header() {
+  const mobileLayout = useMobileLayout();
   const inputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const scanButtonTooltipId = useId();
@@ -398,7 +400,7 @@ export function Header() {
         })}
       >
         {/* Phones go back with the system gesture; the pill keeps the room for search. */}
-        {!isMobile && location.key !== "default" && (
+        {!mobileLayout && location.key !== "default" && (
           <button
             type="button"
             className="header__back-button"

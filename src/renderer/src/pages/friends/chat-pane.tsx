@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftIcon, XIcon } from "@primer/octicons-react";
 
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 
 interface ChatPaneProps {
   title: string;
@@ -19,6 +19,7 @@ export function ChatPane({
   onClose,
   children,
 }: Readonly<ChatPaneProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("messapp");
   const paneRef = useRef<HTMLElement>(null);
 
@@ -38,7 +39,7 @@ export function ChatPane({
     }
   }, [title]);
 
-  const showBack = isMobile || onBack;
+  const showBack = mobileLayout || onBack;
   return (
     // Escape bubbles up from whatever has the focus inside; the screen itself is not a control.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -68,7 +69,7 @@ export function ChatPane({
           </button>
         )}
         <h3>{title}</h3>
-        {!isMobile && (
+        {!mobileLayout && (
           <button
             type="button"
             className="friends__menu"

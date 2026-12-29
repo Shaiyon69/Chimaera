@@ -44,7 +44,7 @@ import {
 } from "./messapp/api";
 import { stripEffects } from "./messapp/effects-core";
 import { logger } from "@renderer/logger";
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
 import { groupInitials, groupProfile, groupTitle } from "./messapp/groups-core";
@@ -254,6 +254,7 @@ export function FriendsList({
   onRetry,
   onRefresh,
 }: Readonly<FriendsListProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("messapp");
   const unread = useUnreadPeers();
   const latest = useLatestMessages();
@@ -288,7 +289,7 @@ export function FriendsList({
       search: document.getElementById("header-search-slot"),
       dock: document.getElementById("nav-dock-slot"),
     });
-  }, []);
+  }, [mobileLayout]);
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -594,7 +595,7 @@ export function FriendsList({
 
   const tabs = (
     <div
-      className={isMobile ? "friends__tab-pill" : "friends__tabs"}
+      className={mobileLayout ? "friends__tab-pill" : "friends__tabs"}
       role="tablist"
     >
       {TABS.map(({ key, Icon }) => (
@@ -612,10 +613,13 @@ export function FriendsList({
           }
           data-tooltip-id={tooltipId}
           data-tooltip-content={t(key)}
-          className={cn(isMobile ? "friends__tab-pill-tab" : "friends__tab", {
-            "friends__tab-pill-tab--active": isMobile && tab === key,
-            "friends__tab--active": !isMobile && tab === key,
-          })}
+          className={cn(
+            mobileLayout ? "friends__tab-pill-tab" : "friends__tab",
+            {
+              "friends__tab-pill-tab--active": mobileLayout && tab === key,
+              "friends__tab--active": !mobileLayout && tab === key,
+            }
+          )}
           onClick={() => {
             // Search results cover every tab, so picking one leaves the search.
             clearSearch();
@@ -626,7 +630,7 @@ export function FriendsList({
           {badges[key] && (
             <span
               className={
-                isMobile ? "friends__tab-pill-dot" : "friends__tab-dot"
+                mobileLayout ? "friends__tab-pill-dot" : "friends__tab-dot"
               }
             />
           )}
@@ -681,8 +685,8 @@ export function FriendsList({
           slots.search
         )}
 
-      {isMobile ? slots.dock && createPortal(tabs, slots.dock) : tabs}
-      {!isMobile && <Tooltip id={tooltipId} place="bottom" />}
+      {mobileLayout ? slots.dock && createPortal(tabs, slots.dock) : tabs}
+      {!mobileLayout && <Tooltip id={tooltipId} place="bottom" />}
 
       {/* Only this part scrolls, so search stays in reach in a long list. */}
       <div className="friends__scroll" {...gestures}>

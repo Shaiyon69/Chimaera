@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { SyncIcon } from "@primer/octicons-react";
 import cn from "classnames";
 
-import { isMobile } from "@renderer/helpers";
+import { isTouch } from "@renderer/device";
 
 import { PULL_REFRESH_PX, isPull, pullOffset } from "./pull-core";
 import "./pull-to-refresh.scss";
@@ -126,5 +126,5 @@ function MobilePullToRefresh({ onRefresh }: Readonly<PullToRefreshProps>) {
 }
 
 export function PullToRefresh(props: Readonly<PullToRefreshProps>) {
-  return isMobile ? <MobilePullToRefresh {...props} /> : null;
+  return isTouch ? <MobilePullToRefresh {...props} /> : null;
 }

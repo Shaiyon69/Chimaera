@@ -1,4 +1,4 @@
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { cleanMic } from "./clean-mic";
@@ -21,11 +21,12 @@ const EXPIRY_MARGIN_S = 300;
 const FALLBACK_S = 60;
 
 /** Linux's webview: it must be the one that offers (see call-core). */
-export const isGtk = () => window.electron.platform === "linux" && !isMobile;
+export const isGtk = () =>
+  window.electron.platform === "linux" && !isAndroidApp;
 
 /** Android's webview has no screen picker, so the app captures the screen there. */
 export const canShareScreen = () =>
-  isMobile
+  isAndroidApp
     ? canSharePhoneScreen()
     : Boolean(navigator.mediaDevices?.getDisplayMedia);
 
@@ -231,7 +232,7 @@ const openLinuxScreen = async () => {
 };
 
 export const openScreen = async (notice: string) => {
-  if (isMobile) return openPhoneScreen(notice, openScreenSound);
+  if (isAndroidApp) return openPhoneScreen(notice, openScreenSound);
   const shared = isGtk() && (await openLinuxScreen());
   if (shared) return shared;
   const stream = await navigator.mediaDevices.getDisplayMedia({

@@ -7,7 +7,7 @@ import {
   type PluginListener,
 } from "@tauri-apps/api/core";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import { messapp } from "./client";
 import { chatToken, useE2eePhase } from "./e2ee-chat";
@@ -51,7 +51,7 @@ export const showChatToast = (toast: ChatToast) => {
   const { room, isChannel, senderId, name, picture, group, action, groupLine } =
     toast;
   // Only the push plugin can put a picture on an Android notification.
-  if (isMobile && registered) {
+  if (isAndroidApp && registered) {
     // In the background the server's push rings (CallNotification.kt).
     if (toast.isCall) return Promise.resolve();
     return call<void>("show_message", {
@@ -105,7 +105,7 @@ const saveToken = async (token: string) => {
 
 /** Run before sign-out, while the session may still change its own row. */
 export const disablePush = async () => {
-  if (!isMobile) return;
+  if (!isAndroidApp) return;
   registered = false;
   await call("forget_chats").catch((err) =>
     logger.error("Failed to clear chat notifications", err)
@@ -130,7 +130,7 @@ export function useChatPush(
 
   // Pushes arrive without the web page, so the phone keeps its own copy.
   useEffect(() => {
-    if (!isMobile || !userId) return;
+    if (!isAndroidApp || !userId) return;
     call("set_muted", {
       chats: quiet ? [EVERY_CHAT] : muted,
       // Left out until known: the phone then keeps the list it has.
@@ -144,7 +144,7 @@ export function useChatPush(
   });
 
   useEffect(() => {
-    if (!isMobile || !userId) return;
+    if (!isAndroidApp || !userId) return;
 
     let cancelled = false;
     const listeners: PluginListener[] = [];
@@ -190,7 +190,8 @@ export function useChatPush(
 
   // Again after a restore, which gives this phone its chat device.
   useEffect(() => {
-    if (!isMobile || !userId || phase === "off" || phase === "loading") return;
+    if (!isAndroidApp || !userId || phase === "off" || phase === "loading")
+      return;
 
     let cancelled = false;
     const start = async () => {
