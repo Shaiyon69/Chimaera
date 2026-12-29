@@ -35,13 +35,22 @@ export const fetchAccountsAndInvites = async () => {
 };
 
 /** Makes an invite and returns its link. The server cannot show it a second time. */
-export const makeInviteLink = async (note: string) => {
+export const makeInviteLink = async (note: string, allowWeb: boolean) => {
   const { data, error } = await messapp.functions.invoke<{ token: string }>(
     "accounts",
-    { body: { action: "invite", note } }
+    { body: { action: "invite", note, allowWeb } }
   );
   if (error || !data?.token) throw error ?? new Error("No invite token");
   return inviteLink(data.token);
+};
+
+/** Saves whether an account may use Chimaera web. Gives back the value the server now holds. */
+export const setWebAccess = async (account: string, webAccess: boolean) => {
+  const { data, error } = await messapp.functions.invoke<{
+    webAccess: boolean;
+  }>("accounts", { body: { action: "set_web_access", account, webAccess } });
+  if (error || !data) throw error ?? new Error("No web access value");
+  return data.webAccess;
 };
 
 /** False when someone used the link first, so an account exists. */

@@ -5,12 +5,14 @@ export interface Account {
   username?: string;
   lastSignIn: string | null;
   isYou: boolean;
+  webAccess: boolean;
 }
 
 /** One invite link as the server lists it. The link itself is never sent again. */
 export interface Invite {
   id: string;
   note: string | null;
+  allowWeb: boolean;
   status: "unused" | "used" | "expired" | "cancelled";
   createdAt: string;
   expiresAt: string;

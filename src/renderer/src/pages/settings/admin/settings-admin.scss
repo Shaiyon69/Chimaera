@@ -22,7 +22,7 @@
 
   &__row {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-columns: 40px minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 2px 14px;
     padding: 12px 0;
@@ -35,6 +35,20 @@
       overflow: hidden;
       border-radius: 50%;
     }
+  }
+
+  // Settings draws the shared checkbox as a full-width switch row.
+  .checkbox-field {
+    width: fit-content;
+    padding: 0;
+
+    &:has([aria-disabled="true"]) {
+      opacity: globals.$disabled-opacity;
+    }
+  }
+
+  &__controls {
+    margin-left: 10px;
   }
 
   &__person {
@@ -63,12 +77,14 @@
   }
 
   &__form {
-    display: flex;
-    align-items: flex-end;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
     gap: 12px;
 
     // Centres the 40px button on the 48px field.
     .button {
+      grid-area: 1 / 2;
       margin-bottom: 4px;
     }
   }
@@ -132,16 +148,24 @@
 
   @container (max-width: 560px) {
     &__form {
-      flex-direction: column;
-      align-items: stretch;
+      grid-template-columns: minmax(0, 1fr);
+
+      .button {
+        grid-area: auto;
+      }
     }
 
     &__row {
       align-items: start;
     }
 
-    &__seen {
+    &__seen,
+    &__controls {
       grid-column: 2;
+    }
+
+    &__controls {
+      margin: 8px 0 0;
     }
   }
 }

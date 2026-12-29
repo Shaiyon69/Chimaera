@@ -7,6 +7,7 @@ import { logger } from "@renderer/logger";
 
 import { fetchAccountsAndInvites } from "./admin-api";
 import { InviteLinks } from "./invite-links";
+import { WebAccessSwitch } from "./web-access-switch";
 import "./settings-admin.scss";
 
 /** Settings > Admin: invite links and who has an account. Shown only to the admin, on the PC app. */
@@ -31,6 +32,17 @@ export function SettingsAdmin() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const saveWebAccess = (id: string, webAccess: boolean) =>
+    setData(
+      (current) =>
+        current && {
+          ...current,
+          accounts: current.accounts.map((account) =>
+            account.id === id ? { ...account, webAccess } : account
+          ),
+        }
+    );
 
   const lastSignIn = (date: string | null) =>
     date
@@ -82,6 +94,13 @@ export function SettingsAdmin() {
                 <span className="settings-admin__seen">
                   {lastSignIn(account.lastSignIn)}
                 </span>
+                <div className="settings-admin__controls">
+                  <WebAccessSwitch
+                    account={account}
+                    onSaved={saveWebAccess}
+                    onFailed={load}
+                  />
+                </div>
               </li>
             ))}
           </ul>

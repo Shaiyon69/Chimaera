@@ -2,7 +2,12 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Clock, Link, X } from "lucide-react";
 
-import { Button, ConfirmationModal, TextField } from "@renderer/components";
+import {
+  Button,
+  CheckboxField,
+  ConfirmationModal,
+  TextField,
+} from "@renderer/components";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
@@ -35,6 +40,7 @@ export function InviteLinks({
   const { showSuccessToast, showWarningToast, showErrorToast } = useToast();
   const fieldRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
+  const [allowWeb, setAllowWeb] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<Invite | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,8 +48,9 @@ export function InviteLinks({
   const make = async () => {
     setBusy(true);
     try {
-      setLink(await makeInviteLink(note));
+      setLink(await makeInviteLink(note, allowWeb));
       setNote("");
+      setAllowWeb(false);
       void reload();
     } catch (err) {
       logger.error("Failed to make an invite link", err);
@@ -118,6 +125,9 @@ export function InviteLinks({
                   {t(`admin_invite_${invite.status}`)}
                 </span>
                 {about && <span>{about}</span>}
+                {invite.allowWeb && (
+                  <span>{t("admin_invite_web_allowed")}</span>
+                )}
               </div>
             </div>
             {invite.status === "unused" && (
@@ -156,6 +166,14 @@ export function InviteLinks({
           onChange={(event) => setNote(event.target.value)}
           onFocus={(event) => link && event.target.select()}
         />
+        {!link && (
+          <CheckboxField
+            label={t("admin_invite_allow_web")}
+            checked={allowWeb}
+            aria-disabled={busy}
+            onChange={(event) => !busy && setAllowWeb(event.target.checked)}
+          />
+        )}
         <Button type="submit" aria-disabled={busy}>
           {t(link ? "admin_invite_copy" : "admin_invite_make")}
         </Button>
