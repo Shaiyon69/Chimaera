@@ -138,4 +138,29 @@ mod tests {
         assert!(assert_renderer_access(true, Some("downloadSources"), None).is_err());
         assert!(assert_renderer_access(false, Some("steamAccount"), None).is_err());
     }
+
+    #[test]
+    fn opens_a_database_made_by_the_released_version() {
+        // Made with this file's code on rusqlite 0.32 (SQLite 3.46) and copied while still open,
+        // so the newest rows are only in the -wal file, as after a crash. All data is invented.
+        let dir = std::env::temp_dir().join(format!("chimaera-store-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("chimaera.db");
+        std::fs::write(&path, include_bytes!("fixtures/rusqlite-0.32/chimaera.db")).unwrap();
+        std::fs::write(dir.join("chimaera.db-wal"), include_bytes!("fixtures/rusqlite-0.32/chimaera.db-wal")).unwrap();
+
+        // The second round reads what the new version itself wrote back.
+        for round in 0..2 {
+            let store = Store::open(&path).unwrap();
+            assert_eq!(store.get("", "userPreferences").unwrap(), json!({ "language": "en", "downloadsPath": "/games/Ünï 日本" }));
+            assert_eq!(store.get("", "searchHistory").unwrap(), json!("plain text"));
+            let games = store.entries("games").unwrap();
+            assert_eq!(games.len(), 200 + round);
+            assert_eq!(games[7], ("steam:007".into(), json!({ "title": "Game 7", "playTimeInMilliseconds": 7000 })));
+            assert_eq!(store.get("games", "steam:199").unwrap()["title"], "In the wal");
+            assert_eq!(store.get("themes", "deleted").unwrap(), Value::Null);
+            store.put("games", "steam:new", &json!({ "title": "New" })).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
