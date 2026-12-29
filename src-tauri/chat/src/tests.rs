@@ -83,8 +83,8 @@ async fn a_setup_cut_short_resumes_with_the_same_keys() {
 
 mod restore {
     use super::*;
-    use crate::chat::restore::{DeviceInfo, WRONG_CODE, devices, remove_device, restore};
-    use crate::chat::setup::load_device;
+    use crate::restore::{DeviceInfo, WRONG_CODE, devices, remove_device, restore};
+    use crate::setup::load_device;
     use shaiyon_keys::{E2eeKeys, KeyVault};
     use shaiyon_ratchet::{Context, Device};
     use std::collections::HashMap;
@@ -131,7 +131,7 @@ mod restore {
         let world = Arc::new(World::default());
         let server = Fake::new("ana", &world);
         let (desktop, old) = first_pc(&world, vec![]).await;
-        let new = crate::chat::setup::new_code(&server, &desktop.store, "ana", vec![]).await.unwrap();
+        let new = crate::setup::new_code(&server, &desktop.store, "ana", vec![]).await.unwrap();
         assert_ne!(new, old);
 
         let laptop = pc("ana");
@@ -141,7 +141,7 @@ mod restore {
         assert_eq!(world.lists.lock().unwrap()["ana"].devices.len(), 2);
 
         let fresh = pc("ana");
-        assert!(crate::chat::setup::new_code(&server, &fresh.store, "ana", vec![]).await.is_err());
+        assert!(crate::setup::new_code(&server, &fresh.store, "ana", vec![]).await.is_err());
     }
 
     #[tokio::test]
@@ -216,11 +216,11 @@ mod restore {
 
 mod send {
     use super::*;
-    use crate::chat::body::{Body, CallRecord, Extras};
-    use crate::chat::history::{self, Message};
-    use crate::chat::restore::restore;
-    use crate::chat::send::{KEY_CHANGED, Sent, send};
-    use crate::chat::setup::{load, load_device, save, save_device};
+    use crate::body::{Body, CallRecord, Extras};
+    use crate::history::{self, Message};
+    use crate::restore::restore;
+    use crate::send::{KEY_CHANGED, Sent, send};
+    use crate::setup::{load, load_device, save, save_device};
     use shaiyon_keys::KeyVault;
     use shaiyon_ratchet::{AccountKey, BackupKey, Content, Context};
 
@@ -315,8 +315,8 @@ mod send {
         let call = CallRecord { video: true, seconds: Some(65), at: 1000 };
         let body = Body { content: text("Video call, 1:05"), extras: Extras { call: Some(call.clone()), ..Default::default() } };
         let id = uuid::Uuid::new_v4().to_string();
-        crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), body).await.unwrap();
-        crate::chat::receive::sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
+        crate::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), body).await.unwrap();
+        crate::receive::sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
 
         assert_eq!(world.messages.lock().unwrap().len(), 0);
         for pc in [&desktop, &bob] {
@@ -337,10 +337,10 @@ mod send {
         let ana = Fake::new("ana", &world);
         let body = Body { content: text("https://a.b"), extras: Extras { forwarded: Some(true), ..Default::default() } };
         let id = uuid::Uuid::new_v4().to_string();
-        crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), body).await.unwrap();
+        crate::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), body).await.unwrap();
         let own = send(&ana, &desktop.store, "ana", "r1", text("look")).await.unwrap().message_id;
         send(&ana, &desktop.store, "ana", "r1", Content::Edit { target: id.clone(), text: "changed".into() }).await.unwrap();
-        crate::chat::receive::sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
+        crate::receive::sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
 
         for pc in [&desktop, &bob] {
             let forwarded = |id: &str| history::get(&pc.store, "r1", id).unwrap().unwrap().forwarded;
@@ -355,20 +355,20 @@ mod send {
         let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
         let first = send(&ana, &desktop.store, "ana", "r1", text("the plan")).await.unwrap().message_id;
         send(&ana, &desktop.store, "ana", "r1", text("chatter")).await.unwrap();
-        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::receive::sync(&bob_server, &bob.store).await.unwrap();
 
         let pin = |remove| Body {
             content: Content::Reaction { target: first.clone(), emoji: "📌".into(), remove },
             extras: Extras { pin: Some(true), ..Default::default() },
         };
         let pinned = |pc: &Pc| history::collection(&pc.store, "r1", |m| m.pinned).unwrap().into_iter().map(|m| (m.id, m.reactions.len())).collect::<Vec<_>>();
-        crate::chat::send::send_as(&bob_server, &bob.store, "bob", "r1", uuid::Uuid::new_v4().to_string(), pin(false)).await.unwrap();
-        crate::chat::receive::sync(&ana, &desktop.store).await.unwrap();
+        crate::send::send_as(&bob_server, &bob.store, "bob", "r1", uuid::Uuid::new_v4().to_string(), pin(false)).await.unwrap();
+        crate::receive::sync(&ana, &desktop.store).await.unwrap();
         // A pin is not a reaction.
         assert_eq!((pinned(&desktop), pinned(&bob)), (vec![(first.clone(), 0)], vec![(first.clone(), 0)]));
 
-        crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", uuid::Uuid::new_v4().to_string(), pin(true)).await.unwrap();
-        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::send::send_as(&ana, &desktop.store, "ana", "r1", uuid::Uuid::new_v4().to_string(), pin(true)).await.unwrap();
+        crate::receive::sync(&bob_server, &bob.store).await.unwrap();
         assert_eq!((pinned(&desktop), pinned(&bob)), (vec![], vec![]));
     }
 
@@ -428,10 +428,10 @@ mod send {
 mod receive {
     use super::send::{people, text};
     use super::*;
-    use crate::chat::history::{self, Message, page};
-    use crate::chat::receive::sync;
-    use crate::chat::send::send;
-    use crate::chat::setup::{load, save};
+    use crate::history::{self, Message, page};
+    use crate::receive::sync;
+    use crate::send::send;
+    use crate::setup::{load, save};
     use shaiyon_ratchet::{AccountKey, Content};
 
     fn texts(pc: &Pc) -> Vec<String> {
@@ -546,7 +546,7 @@ mod receive {
     async fn sync_tops_up_one_time_keys_below_half() {
         let world = Arc::new(World::default());
         let (_desktop, _laptop, bob) = people(&world).await;
-        let id = crate::chat::setup::load_device(&bob.store).unwrap().unwrap().public().id;
+        let id = crate::setup::load_device(&bob.store).unwrap().unwrap().public().id;
         let count = |world: &World| world.keys.lock().unwrap()[&id].iter().filter(|k| !k.fallback).count();
         world.keys.lock().unwrap().get_mut(&id).unwrap().drain(..30);
         sync(&Fake::new("bob", &world), &bob.store).await.unwrap();
@@ -560,10 +560,10 @@ mod receive {
 mod backup {
     use super::send::{people, text};
     use super::*;
-    use crate::chat::history::{backfill, page, prefill, ready_page};
-    use crate::chat::receive::sync;
-    use crate::chat::send::send;
-    use crate::chat::setup::{load, save};
+    use crate::history::{backfill, page, prefill, ready_page};
+    use crate::receive::sync;
+    use crate::send::send;
+    use crate::setup::{load, save};
     use shaiyon_ratchet::{BackupKey, Content};
 
     fn history(pc: &Pc) -> Vec<(String, String, bool, Vec<String>)> {
@@ -657,8 +657,8 @@ mod backup {
 mod peer {
     use super::send::{people, swap_bob_key, text};
     use super::*;
-    use crate::chat::peer::{NUMBER_CHANGED, Peer, accept_key, number, peer, unchanged, verify};
-    use crate::chat::send::{KEY_CHANGED, send};
+    use crate::peer::{NUMBER_CHANGED, Peer, accept_key, number, peer, unchanged, verify};
+    use crate::send::{KEY_CHANGED, send};
 
     #[tokio::test]
     async fn peer_state_follows_the_key_notice_and_verification() {
@@ -720,16 +720,16 @@ mod peer {
 mod files {
     use super::send::people;
     use super::*;
-    use crate::chat::files::{MAX_FILE_BYTES, MAX_IMAGE_BYTES, Upload, for_renderer, open_file, send_file, upload};
+    use crate::files::{MAX_FILE_BYTES, MAX_IMAGE_BYTES, Upload, for_renderer, open_file, send_file, upload};
 
     /// Upload, then send, as the app does.
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn send_image(server: &Fake, store: &ChatStore, uid: &str, room: &str, in_group: bool, message: String, file: Upload, caption: String, reply_to: Option<String>) -> Result<crate::chat::send::Sent, String> {
+    pub(super) async fn send_image(server: &Fake, store: &ChatStore, uid: &str, room: &str, in_group: bool, message: String, file: Upload, caption: String, reply_to: Option<String>) -> Result<crate::send::Sent, String> {
         let pointer = upload(server, store, uid, room, &message, file).await?;
         send_file(server, store, uid, room, in_group, message, pointer, caption, reply_to, Default::default()).await
     }
-    use crate::chat::history::page;
-    use crate::chat::receive::sync;
+    use crate::history::page;
+    use crate::receive::sync;
 
     fn png() -> Upload {
         Upload { bytes: b"\x89PNG fake pixels".to_vec(), mime: "image/png".into(), name: "cat.png".into() }
@@ -868,10 +868,10 @@ mod files {
 
 mod import {
     use super::*;
-    use crate::chat::history;
-    use crate::chat::import::import;
-    use crate::chat::files::open_file;
-    use crate::chat::server::{OldAttachment, OldReaction, OldRow};
+    use crate::history;
+    use crate::import::import;
+    use crate::files::open_file;
+    use crate::server::{OldAttachment, OldReaction, OldRow};
     use shaiyon_crypto::{derive_shared, encrypt_bytes, encrypt_text, generate_keypair};
     use shaiyon_keys::E2eeKeys;
 
@@ -988,8 +988,8 @@ async fn fake_server_keeps_the_group_rules() {
 mod group {
     use super::*;
     use super::send::{people, read, text};
-    use crate::chat::group::{create, send};
-    use crate::chat::server::Server;
+    use crate::group::{create, send};
+    use crate::server::Server;
     use shaiyon_ratchet::{Content, Context, GroupMessage, InboundGroup, RoomKey};
 
     /// Ana (desktop and laptop) and Bob in a new group; Ana's desktop sends `first`.
@@ -1038,10 +1038,10 @@ mod group {
         let envelope = shaiyon_ratchet::Envelope { to_user: "ana".into(), to_device: ana_desktop.id().into(), kind: 0, session: "x".into(), body: String::new() };
         let context = Context { room: &room, message: &share };
         for (uid, asker) in [("carol", &carol), ("bob", &bob)] {
-            let device = crate::chat::setup::load_device(&asker.store).unwrap().unwrap();
-            crate::chat::receive::ask_again(&Fake::new(uid, &world), &device, &ana_desktop, context, &envelope).await.unwrap();
+            let device = crate::setup::load_device(&asker.store).unwrap().unwrap();
+            crate::receive::ask_again(&Fake::new(uid, &world), &device, &ana_desktop, context, &envelope).await.unwrap();
         }
-        crate::chat::receive::sync(&ana, &desktop.store).await.unwrap();
+        crate::receive::sync(&ana, &desktop.store).await.unwrap();
 
         // Carol joined after this key went out: asking for it gets her nothing. Bob had it.
         assert!(read(&world, &carol).is_empty());
@@ -1065,7 +1065,7 @@ mod group {
             assert_eq!(open(&world, &mut sessions[0], &room, 1), text("again"));
         }
         assert_eq!(*world.messages.lock().unwrap(), [sent.message_id, again.message_id]);
-        let page = crate::chat::history::page(&desktop.store, &room, None, 50).unwrap();
+        let page = crate::history::page(&desktop.store, &room, None, 50).unwrap();
         assert_eq!(page.len(), 2);
         // The sender's own session is backed up for a restored PC.
         assert_eq!(ana.group_sessions(&room, 0).await.unwrap().len(), 1);
@@ -1092,7 +1092,7 @@ mod group {
     }
 
     fn shown(pc: &Pc, room: &str) -> Vec<(String, bool, bool)> {
-        crate::chat::history::page(&pc.store, room, None, 50).unwrap().into_iter().filter(|m| m.system.is_none()).map(|m| (m.text, m.failed, !m.reactions.is_empty())).collect()
+        crate::history::page(&pc.store, room, None, 50).unwrap().into_iter().filter(|m| m.system.is_none()).map(|m| (m.text, m.failed, !m.reactions.is_empty())).collect()
     }
 
     #[tokio::test]
@@ -1102,17 +1102,17 @@ mod group {
         let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
         let first = send(&ana, &desktop.store, "ana", &room, text("hi")).await.unwrap().message_id;
 
-        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(crate::group::sync(&bob_server, &bob.store, &room).await.unwrap());
         assert_eq!(shown(&bob, &room), [(String::new(), true, false)]);
-        assert_eq!(crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap(), std::slice::from_ref(&room));
+        assert_eq!(crate::receive::sync(&bob_server, &bob.store).await.unwrap(), std::slice::from_ref(&room));
         assert_eq!(shown(&bob, &room), [("hi".into(), false, false)]);
 
         send(&ana, &desktop.store, "ana", &room, Content::Edit { target: first.clone(), text: "hello".into() }).await.unwrap();
         send(&ana, &desktop.store, "ana", &room, Content::Reaction { target: first, emoji: "👍".into(), remove: false }).await.unwrap();
-        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(crate::group::sync(&bob_server, &bob.store, &room).await.unwrap());
         assert_eq!(shown(&bob, &room), [("hello".into(), false, true)]);
         // The cursor moved on: nothing new, nothing changed.
-        assert!(!crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(!crate::group::sync(&bob_server, &bob.store, &room).await.unwrap());
         // Bob's PC backed up the session it got.
         assert_eq!(bob_server.group_sessions(&room, 0).await.unwrap().len(), 1);
     }
@@ -1123,12 +1123,12 @@ mod group {
         let (desktop, laptop, bob, room) = group_with_bob(&world).await;
         let (ana, bob_server, laptop_server) = (Fake::new("ana", &world), Fake::new("bob", &world), Fake::new("ana", &world));
         send(&ana, &desktop.store, "ana", &room, text("secret")).await.unwrap();
-        let bob_device = crate::chat::setup::load_device(&bob.store).unwrap().unwrap().public().id;
+        let bob_device = crate::setup::load_device(&bob.store).unwrap().unwrap().public().id;
         world.mail.lock().unwrap().retain(|m| m.envelope.to_device != bob_device);
 
         // Ana's laptop hands the real key on to Bob as its own.
         let out = shaiyon_ratchet::OutboundGroup::load(std::str::from_utf8(&desktop.store.get("group_out", &room).unwrap().unwrap()).unwrap()).unwrap();
-        let mut mail = crate::chat::server::Outgoing {
+        let mut mail = crate::server::Outgoing {
             room: room.clone(),
             message: "forward".into(),
             from_device: String::new(),
@@ -1138,12 +1138,12 @@ mod group {
             visible: false, expires: None,
         };
         let members = ["ana".to_string(), "bob".to_string()];
-        crate::chat::send::encrypt_and_deliver(&laptop_server, &laptop.store, &members, &mut mail, &Content::RoomKey(out.room_key()).to_bytes(), Some(&[bob_device])).await.unwrap();
+        crate::send::encrypt_and_deliver(&laptop_server, &laptop.store, &members, &mut mail, &Content::RoomKey(out.room_key()).to_bytes(), Some(&[bob_device])).await.unwrap();
 
-        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
-        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        crate::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::group::sync(&bob_server, &bob.store, &room).await.unwrap();
         // Bob did take the key, filed under the laptop, which wrote nothing.
-        assert_eq!(bob_server.group_sessions(&room, 0).await.unwrap()[0].owner_device, crate::chat::setup::load_device(&laptop.store).unwrap().unwrap().public().id);
+        assert_eq!(bob_server.group_sessions(&room, 0).await.unwrap()[0].owner_device, crate::setup::load_device(&laptop.store).unwrap().unwrap().public().id);
         assert_eq!(shown(&bob, &room), [(String::new(), true, false)]);
     }
 
@@ -1158,12 +1158,12 @@ mod group {
         setup(&cara_server, &cara.store, "cara", "PC", vec![]).await.unwrap();
         world.befriend("ana", "cara");
 
-        crate::chat::group::add(&ana, &room, &["cara".into()]).await.unwrap();
+        crate::group::add(&ana, &room, &["cara".into()]).await.unwrap();
         send(&ana, &desktop.store, "ana", &room, text("after")).await.unwrap();
-        crate::chat::receive::sync(&cara_server, &cara.store).await.unwrap();
-        crate::chat::group::sync(&cara_server, &cara.store, &room).await.unwrap();
+        crate::receive::sync(&cara_server, &cara.store).await.unwrap();
+        crate::group::sync(&cara_server, &cara.store, &room).await.unwrap();
 
-        let lines = crate::chat::history::page(&cara.store, &room, None, 50).unwrap();
+        let lines = crate::history::page(&cara.store, &room, None, 50).unwrap();
         let kinds: Vec<_> = lines.iter().filter_map(|m| m.system.as_ref().map(|s| s.kind.as_str())).collect();
         assert_eq!(kinds, ["created", "added"]);
         let texts: Vec<_> = lines.iter().filter(|m| m.system.is_none()).map(|m| (m.text.as_str(), m.failed)).collect();
@@ -1183,29 +1183,29 @@ mod group {
         world.befriend("ana", "bob");
         let room = create(&ana, &desktop.store, "Squad", &["bob".into()]).await.unwrap();
         send(&ana, &desktop.store, "ana", &room, text("hi")).await.unwrap();
-        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
-        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        crate::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::group::sync(&bob_server, &bob.store, &room).await.unwrap();
         send(&bob_server, &bob.store, "bob", &room, text("yo")).await.unwrap();
-        crate::chat::receive::sync(&ana, &desktop.store).await.unwrap();
-        crate::chat::group::sync(&ana, &desktop.store, &room).await.unwrap();
+        crate::receive::sync(&ana, &desktop.store).await.unwrap();
+        crate::group::sync(&ana, &desktop.store, &room).await.unwrap();
 
         // No Olm mail reaches the wiped PC: both keys come from Ana's session backup.
         let wiped = pc("ana");
-        crate::chat::restore::restore(&ana, &wiped.store, &shaiyon_keys::KeyVault::new(MemoryStore::default()), "ana", &code, "Wiped").await.unwrap();
-        assert!(crate::chat::group::sync(&ana, &wiped.store, &room).await.unwrap());
+        crate::restore::restore(&ana, &wiped.store, &shaiyon_keys::KeyVault::new(MemoryStore::default()), "ana", &code, "Wiped").await.unwrap();
+        assert!(crate::group::sync(&ana, &wiped.store, &room).await.unwrap());
         assert_eq!(shown(&wiped, &room), [("hi".into(), false, false), ("yo".into(), false, false)]);
         // Times are the server's, so the order is the same on every PC, membership lines included.
-        let order = |pc: &Pc| crate::chat::history::page(&pc.store, &room, None, 50).unwrap().into_iter().map(|m| (m.id, m.at)).collect::<Vec<_>>();
+        let order = |pc: &Pc| crate::history::page(&pc.store, &room, None, 50).unwrap().into_iter().map(|m| (m.id, m.at)).collect::<Vec<_>>();
         assert_eq!(order(&wiped).len(), 3);
         assert_eq!(order(&wiped), order(&desktop));
         // Read once: the next sync fetches no sessions and changes nothing.
-        assert!(!crate::chat::group::sync(&ana, &wiped.store, &room).await.unwrap());
+        assert!(!crate::group::sync(&ana, &wiped.store, &room).await.unwrap());
     }
 
     #[tokio::test]
     async fn a_group_image_goes_out_as_a_group_message_and_opens() {
         use super::files::send_image;
-        use crate::chat::files::{Upload, open_file};
+        use crate::files::{Upload, open_file};
         let world = Arc::new(World::default());
         let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
         let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
@@ -1213,8 +1213,8 @@ mod group {
         let sent = send_image(&ana, &desktop.store, "ana", &room, true, uuid::Uuid::new_v4().to_string(), image, "look".into(), None).await.unwrap();
         assert_eq!(world.group_rows.lock().unwrap().len(), 1);
 
-        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
-        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        crate::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::group::sync(&bob_server, &bob.store, &room).await.unwrap();
         assert_eq!(open_file((), &bob_server, &bob.store, &room, &sent.message_id, 0).await.unwrap().1, b"pixels");
     }
 
@@ -1224,16 +1224,16 @@ mod group {
         let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
         let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
         send(&ana, &desktop.store, "ana", &room, text("one")).await.unwrap();
-        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        crate::group::sync(&bob_server, &bob.store, &room).await.unwrap();
         assert!(bob.store.get("group_cursor", &room).unwrap().is_some());
 
-        crate::chat::group::leave(&bob_server, &bob.store, &room).await.unwrap();
+        crate::group::leave(&bob_server, &bob.store, &room).await.unwrap();
         assert!(bob.store.get("group_cursor", &room).unwrap().is_none());
         send(&ana, &desktop.store, "ana", &room, text("two")).await.unwrap();
 
         let sessions: Vec<String> = world.group_rows.lock().unwrap().iter().map(|r| r.1.session.clone()).collect();
         assert_ne!(sessions[0], sessions[1]);
-        assert!(crate::chat::group::send(&bob_server, &bob.store, "bob", &room, text("x")).await.is_err());
+        assert!(crate::group::send(&bob_server, &bob.store, "bob", &room, text("x")).await.is_err());
     }
     #[tokio::test]
     async fn a_group_message_whose_reply_was_lost_is_there_once_with_or_without_a_retry() {
@@ -1244,11 +1244,11 @@ mod group {
         send(&ana, &desktop.store, "ana", &room, text("first")).await.unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         world.lose_next_reply.store(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(crate::chat::group::send_as(&ana, &desktop.store, "ana", &room, id.clone(), text("hi")).await.is_err());
+        assert!(crate::group::send_as(&ana, &desktop.store, "ana", &room, id.clone(), text("hi")).await.is_err());
 
-        assert!(crate::chat::group::sync(&ana, &desktop.store, &room).await.unwrap());
+        assert!(crate::group::sync(&ana, &desktop.store, &room).await.unwrap());
         assert_eq!(shown(&desktop, &room), [("first".into(), false, false), ("hi".into(), false, false)]);
-        crate::chat::group::send_as(&ana, &desktop.store, "ana", &room, id, text("hi")).await.unwrap();
+        crate::group::send_as(&ana, &desktop.store, "ana", &room, id, text("hi")).await.unwrap();
         assert_eq!(world.group_rows.lock().unwrap().len(), 2);
         assert_eq!(shown(&desktop, &room), [("first".into(), false, false), ("hi".into(), false, false)]);
     }
@@ -1282,9 +1282,9 @@ mod group {
     #[test]
     fn mail_that_keeps_being_refused_is_dropped_after_five_tries() {
         let store = pc("ana").store;
-        let tries: Vec<bool> = (0..5).map(|_| crate::chat::receive::gave_up(&store, 7).unwrap()).collect();
+        let tries: Vec<bool> = (0..5).map(|_| crate::receive::gave_up(&store, 7).unwrap()).collect();
         assert_eq!(tries, [false, false, false, false, true]);
-        assert!(!crate::chat::receive::gave_up(&store, 7).unwrap());
+        assert!(!crate::receive::gave_up(&store, 7).unwrap());
     }
 
     #[tokio::test]
@@ -1295,13 +1295,13 @@ mod group {
         for t in ["slow", "fast"] {
             send(&ana, &desktop.store, "ana", &room, text(t)).await.unwrap();
         }
-        crate::chat::receive::sync(&bob_server, &bob.store).await.unwrap();
+        crate::receive::sync(&bob_server, &bob.store).await.unwrap();
         let slow = world.group_rows.lock().unwrap().remove(0);
-        crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap();
+        crate::group::sync(&bob_server, &bob.store, &room).await.unwrap();
         assert_eq!(shown(&bob, &room).len(), 1);
 
         world.group_rows.lock().unwrap().insert(0, slow);
-        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(crate::group::sync(&bob_server, &bob.store, &room).await.unwrap());
         assert_eq!(shown(&bob, &room), [("slow".into(), false, false), ("fast".into(), false, false)]);
     }
 
@@ -1311,8 +1311,8 @@ mod group {
         let (desktop, _laptop, bob, room) = group_with_bob(&world).await;
         let bob_server = Fake::new("bob", &world);
         send(&Fake::new("ana", &world), &desktop.store, "ana", &room, text("hi")).await.unwrap();
-        assert!(crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
-        assert!(!crate::chat::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(crate::group::sync(&bob_server, &bob.store, &room).await.unwrap());
+        assert!(!crate::group::sync(&bob_server, &bob.store, &room).await.unwrap());
     }
 }
 
@@ -1324,10 +1324,10 @@ async fn a_dm_whose_reply_was_lost_is_sent_once_by_the_retry() {
     let ana = Fake::new("ana", &world);
     let id = uuid::Uuid::new_v4().to_string();
     world.lose_next_reply.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), text("hi")).await.is_err());
-    crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), text("hi")).await.unwrap();
+    assert!(crate::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), text("hi")).await.is_err());
+    crate::send::send_as(&ana, &desktop.store, "ana", "r1", id.clone(), text("hi")).await.unwrap();
     assert_eq!(read(&world, &bob), [(id, text("hi"))]);
-    assert_eq!(crate::chat::history::page(&desktop.store, "r1", None, 50).unwrap().len(), 1);
+    assert_eq!(crate::history::page(&desktop.store, "r1", None, 50).unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -1338,26 +1338,26 @@ async fn a_restore_that_stopped_half_way_asks_for_the_code_again() {
     setup(&ana, &pc.store, "ana", "PC", vec![]).await.unwrap();
     pc.store.delete("self", "done").unwrap();
     pc.store.put("self", "restoring", b"1").unwrap();
-    assert!(crate::chat::setup::status(&ana, &pc.store, "ana").await.unwrap().needs_recovery);
+    assert!(crate::setup::status(&ana, &pc.store, "ana").await.unwrap().needs_recovery);
 }
 
 #[test]
 fn paging_keeps_messages_that_share_a_time() {
     let pc = pc("ana");
     for id in ["a", "b", "c"] {
-        crate::chat::history::apply(&pc.store, "r1", id, "ana", 5, &send::text(id).into()).unwrap();
+        crate::history::apply(&pc.store, "r1", id, "ana", 5, &send::text(id).into()).unwrap();
     }
-    let ids: Vec<_> = crate::chat::history::page(&pc.store, "r1", Some((5, "c")), 50).unwrap().into_iter().map(|m| m.id).collect();
+    let ids: Vec<_> = crate::history::page(&pc.store, "r1", Some((5, "c")), 50).unwrap().into_iter().map(|m| m.id).collect();
     assert_eq!(ids, ["a", "b"]);
 }
 
 mod peek {
     use super::send::{people, swap_bob_key, text};
     use super::*;
-    use crate::chat::history::page;
-    use crate::chat::peek::{Peek, Push, peek};
-    use crate::chat::receive::sync;
-    use crate::chat::setup::load_device;
+    use crate::history::page;
+    use crate::peek::{Peek, Push, peek};
+    use crate::receive::sync;
+    use crate::setup::load_device;
 
     /// What send-message-push puts in a push from `sender` for this PC.
     fn push(world: &World, pc: &Pc, to: &str, sender: &str, room: &str, message: &str) -> Push {
@@ -1383,7 +1383,7 @@ mod peek {
 
     #[test]
     fn a_message_is_named_by_its_files() {
-        use crate::chat::files::kind;
+        use crate::files::kind;
         let (key, _) = shaiyon_ratchet::encrypt_file(b"x").unwrap();
         let file = |mime: &str| shaiyon_ratchet::FilePointer { path: "p".into(), key: key.clone(), name: "n".into(), mime: mime.into(), size: 1, spoiler: false };
         assert_eq!(kind(&[]), "message");
@@ -1398,12 +1398,12 @@ mod peek {
         let world = Arc::new(World::default());
         let (desktop, _laptop, bob) = people(&world).await;
         let ana = Fake::new("ana", &world);
-        let first = crate::chat::send::send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap().message_id;
-        let second = crate::chat::send::send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap().message_id;
+        let first = crate::send::send(&ana, &desktop.store, "ana", "r1", text("one")).await.unwrap().message_id;
+        let second = crate::send::send(&ana, &desktop.store, "ana", "r1", text("two")).await.unwrap().message_id;
         let (first, second) = (push(&world, &bob, "bob", "ana", "r1", &first), push(&world, &bob, "bob", "ana", "r1", &second));
 
-        let timed = crate::chat::body::Body { content: text("brief"), extras: crate::chat::body::Extras { expires_at: Some(9_000_000_000_000), ..Default::default() } };
-        let brief = crate::chat::send::send_as(&ana, &desktop.store, "ana", "r1", uuid::Uuid::new_v4().to_string(), timed).await.unwrap().message_id;
+        let timed = crate::body::Body { content: text("brief"), extras: crate::body::Extras { expires_at: Some(9_000_000_000_000), ..Default::default() } };
+        let brief = crate::send::send_as(&ana, &desktop.store, "ana", "r1", uuid::Uuid::new_v4().to_string(), timed).await.unwrap().message_id;
         assert_eq!(peek(&bob.store, &push(&world, &bob, "bob", "ana", "r1", &brief)).unwrap().unwrap().expires_at, Some(9_000_000_000_000));
 
         // Newest first, and twice: no state moves.
@@ -1424,8 +1424,8 @@ mod peek {
         let (desktop, _laptop, bob) = people(&world).await;
         world.befriend("ana", "bob");
         let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
-        let room = crate::chat::group::create(&ana, &desktop.store, "Squad", &["bob".into()]).await.unwrap();
-        let first = crate::chat::group::send(&ana, &desktop.store, "ana", &room, text("one")).await.unwrap().message_id;
+        let room = crate::group::create(&ana, &desktop.store, "Squad", &["bob".into()]).await.unwrap();
+        let first = crate::group::send(&ana, &desktop.store, "ana", &room, text("one")).await.unwrap().message_id;
         let mut pushed = push(&world, &bob, "bob", "ana", &room, &first);
         assert_eq!(peek(&bob.store, &pushed).unwrap(), says("one"));
 
@@ -1444,8 +1444,8 @@ mod peek {
         let (desktop, _laptop, bob) = people(&world).await;
         let (ana, bob_server) = (Fake::new("ana", &world), Fake::new("bob", &world));
         // Sending makes Bob's key known here.
-        crate::chat::send::send(&ana, &desktop.store, "ana", "r1", text("hi")).await.unwrap();
-        let sent = crate::chat::send::send(&bob_server, &bob.store, "bob", "r1", text("yo")).await.unwrap().message_id;
+        crate::send::send(&ana, &desktop.store, "ana", "r1", text("hi")).await.unwrap();
+        let sent = crate::send::send(&bob_server, &bob.store, "bob", "r1", text("yo")).await.unwrap().message_id;
         assert_eq!(peek(&desktop.store, &push(&world, &desktop, "ana", "bob", "r1", &sent)).unwrap(), says("yo"));
 
         swap_bob_key(&world);
@@ -1456,11 +1456,11 @@ mod peek {
 mod disappearing {
     use super::send::{people, text};
     use super::*;
-    use crate::chat::body::{Body, Extras};
-    use crate::chat::files::{self, Upload};
-    use crate::chat::history::{Message, apply, get, insert, now_ms, page, placeholder, remove_dead, sweep};
-    use crate::chat::receive::sync;
-    use crate::chat::send::{send, send_as};
+    use crate::body::{Body, Extras};
+    use crate::files::{self, Upload};
+    use crate::history::{Message, apply, get, insert, now_ms, page, placeholder, remove_dead, sweep};
+    use crate::receive::sync;
+    use crate::send::{send, send_as};
     use shaiyon_ratchet::Content;
     use std::time::Duration;
 
@@ -1574,7 +1574,7 @@ mod disappearing {
 
     #[tokio::test]
     async fn an_unsent_group_message_goes_for_every_member() {
-        use crate::chat::group;
+        use crate::group;
         let world = Arc::new(World::default());
         let (desktop, _laptop, bob) = people(&world).await;
         world.befriend("ana", "bob");
@@ -1608,7 +1608,7 @@ mod disappearing {
 
 #[test]
 fn search_finds_text_in_every_room_newest_first_and_skips_what_is_gone() {
-    use crate::chat::history;
+    use crate::history;
     let pc = pc("ana");
     let add = |room: &str, id: &str, at: i64, text: &str| history::apply(&pc.store, room, id, "ana", at, &send::text(text).into()).unwrap();
     add("r1", "m1", 1, "Pizza tonight?");
@@ -1624,4 +1624,11 @@ fn search_finds_text_in_every_room_newest_first_and_skips_what_is_gone() {
     assert_eq!(ids(None, "pizza", 1), [hit("r2", "m3")]);
     assert_eq!(ids(Some("r1"), "pizza", 9), [hit("r1", "m1")]);
     assert!(ids(None, "  ", 9).is_empty());
+}
+
+#[test]
+fn only_a_real_recovery_code_goes_into_the_saved_file() {
+    let code = RecoveryCode::new().unwrap().to_string();
+    assert_eq!(super::recovery_file(&code).unwrap(), format!("Chimaera chat recovery code\n\n{code}\n"));
+    assert!(super::recovery_file("rm -rf /").is_err());
 }

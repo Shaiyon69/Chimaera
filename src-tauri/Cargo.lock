@@ -838,6 +838,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chd",
+ "chimaera-chat",
  "chrono",
  "crc32fast",
  "discord-rich-presence",
@@ -899,6 +900,25 @@ dependencies = [
  "xxhash-rust",
  "zip 2.6.1",
  "zstd",
+]
+
+[[package]]
+name = "chimaera-chat"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "percent-encoding",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "shaiyon-crypto",
+ "shaiyon-keys",
+ "shaiyon-ratchet",
+ "tokio",
+ "url",
+ "uuid 1.29.0",
 ]
 
 [[package]]

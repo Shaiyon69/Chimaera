@@ -187,6 +187,7 @@ pub fn run() {
     // Tauri's reqwest needs a process-wide rustls provider on Android; Err means one is already set.
     #[cfg(target_os = "android")]
     let _ = rustls::crypto::ring::default_provider().install_default();
+    chat::install();
     let builder = tauri::Builder::default();
     // First plugin, so a second launch exits before anything else starts; its
     // arguments (a chimaera:// link from a shortcut) go to the running app.

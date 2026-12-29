@@ -1,0 +1,30 @@
+[package]
+name = "chimaera-chat"
+version = "0.1.0"
+description = "Chimaera Chat: encryption, history and server calls, without a UI or an app shell"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[features]
+# The in-memory server, for test pages. The crate's own tests always have it.
+fake = []
+
+[dependencies]
+base64 = "0.22"
+chrono = "0.4"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shaiyon-crypto = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
+shaiyon-keys = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
+shaiyon-ratchet = { git = "https://github.com/Shaiyon69/shaiyon-core", tag = "v0.5.0" }
+# Only what also runs in a browser: timers and spawning come from the app (outside.rs).
+tokio = { version = "1", features = ["macros", "sync"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "time"] }

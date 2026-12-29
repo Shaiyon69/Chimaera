@@ -1,7 +1,8 @@
 //! The MessApp Supabase tables from `20261216120000_chat_e2ee.sql` and `20261219120000_chat_groups.sql`. The server checks who may
 //! write; it is never trusted for keys, signatures or lists (the crate checks those).
 
-use crate::messapp_keys::{MESSAPP_PUBLISHABLE_KEY, MESSAPP_URL};
+use crate::outside::timeout;
+use crate::session::{self, MESSAPP_PUBLISHABLE_KEY, MESSAPP_URL};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shaiyon_ratchet::{DeviceList, Envelope, PublicDevice, SignedKey};
@@ -250,16 +251,16 @@ struct PgError {
 
 impl Rest {
     pub async fn new(token: &str) -> Result<Self, String> {
-        Ok(Self::of(crate::messapp_keys::verify_session(token).await?, token))
+        Ok(Self::of(session::verify_session(token).await?, token))
     }
 
     /// `new`, without waiting for a check that is due again. For reading what this device holds.
     pub async fn recent(token: &str) -> Result<Self, String> {
-        Ok(Self::of(crate::messapp_keys::recent_session(token).await?, token))
+        Ok(Self::of(session::recent_session(token).await?, token))
     }
 
     fn of(user: String, token: &str) -> Self {
-        Self { token: token.into(), user, http: crate::messapp_keys::supabase_http().clone() }
+        Self { token: token.into(), user, http: session::supabase_http().clone() }
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
@@ -481,16 +482,16 @@ impl Server for Rest {
     async fn download_file(&self, path: &str) -> Result<Vec<u8>, String> {
         // A big file may take minutes, but a silent line is given up on.
         const SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
-        let silent = |_| "network: timed out".to_string();
+        let silent = || "network: timed out".to_string();
         let network = |e: reqwest::Error| format!("network: {e}");
         let req = self.storage(reqwest::Method::GET, &format!("authenticated/{FILE_BUCKET}/{path}")).timeout(std::time::Duration::from_secs(20 * 60));
-        let mut res = tokio::time::timeout(SILENCE, req.send()).await.map_err(silent)?.map_err(network)?;
+        let mut res = timeout(SILENCE, req.send()).await.ok_or_else(silent)?.map_err(network)?;
         if !res.status().is_success() {
             let status = res.status().as_u16();
             return Err(format!("{}: file download failed", storage_code(status, &res.text().await.unwrap_or_default())));
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = tokio::time::timeout(SILENCE, res.chunk()).await.map_err(silent)?.map_err(network)? {
+        while let Some(chunk) = timeout(SILENCE, res.chunk()).await.ok_or_else(silent)?.map_err(network)? {
             bytes.extend_from_slice(&chunk);
         }
         Ok(bytes)

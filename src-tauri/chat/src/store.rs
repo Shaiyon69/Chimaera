@@ -40,13 +40,16 @@ pub fn wipe(path: &Path, uid: &str, secrets: &dyn SecretStore) -> Result<(), Str
 
 impl ChatStore {
     pub fn open(path: &Path, uid: &str, secrets: &dyn SecretStore) -> Result<Self, String> {
-        Self::init(Connection::open(path).map_err(|e| e.to_string())?, uid, secrets)
+        let conn = Connection::open(path).map_err(|e| e.to_string())?;
+        conn.execute_batch("PRAGMA journal_mode = WAL;").map_err(|e| e.to_string())?;
+        Self::with_connection(conn, uid, secrets)
     }
 
-    fn init(conn: Connection, uid: &str, secrets: &dyn SecretStore) -> Result<Self, String> {
+    /// For an app that has no plain files. The caller picks the journal mode; a commit must be on
+    /// disk when it returns, as ratchet state is saved before a message goes out.
+    pub fn with_connection(conn: Connection, uid: &str, secrets: &dyn SecretStore) -> Result<Self, String> {
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS sealed (
+            "CREATE TABLE IF NOT EXISTS sealed (
                kind TEXT NOT NULL,
                key TEXT NOT NULL,
                value BLOB NOT NULL,
@@ -140,7 +143,7 @@ impl ChatStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::fake::Dir;
+    use crate::fake::Dir;
     use shaiyon_keys::MemoryStore;
 
     fn file() -> (Dir, std::path::PathBuf) {
@@ -223,6 +226,20 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_from_outside_keeps_its_own_journal_mode() {
+        let (_dir, path) = file();
+        let secrets = MemoryStore::default();
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode = TRUNCATE;").unwrap();
+        let store = ChatStore::with_connection(conn, "u1", &secrets).unwrap();
+        store.put("device", "state", b"x").unwrap();
+        let mode: String = store.conn.lock().unwrap().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "truncate");
+        drop(store);
+        assert_eq!(ChatStore::open(&path, "u1", &secrets).unwrap().get("device", "state").unwrap().unwrap(), b"x");
+    }
+
+    #[test]
     fn a_lost_keyring_key_never_makes_a_new_one_over_old_rows() {
         let (_dir, path) = file();
         ChatStore::open(&path, "u1", &MemoryStore::default()).unwrap().put("device", "state", b"x").unwrap();
@@ -236,10 +253,10 @@ mod tests {
         // Made with this file's code on rusqlite 0.32 (SQLite 3.46) and copied while still open,
         // so the newest rows are only in the -wal file, as after a crash. The key is a throwaway.
         let (dir, path) = file();
-        std::fs::write(&path, include_bytes!("../fixtures/rusqlite-0.32/chat.db")).unwrap();
-        std::fs::write(dir.0.join("chat.db-wal"), include_bytes!("../fixtures/rusqlite-0.32/chat.db-wal")).unwrap();
+        std::fs::write(&path, include_bytes!("fixtures/rusqlite-0.32/chat.db")).unwrap();
+        std::fs::write(dir.0.join("chat.db-wal"), include_bytes!("fixtures/rusqlite-0.32/chat.db-wal")).unwrap();
         let secrets = MemoryStore::default();
-        secrets.set(&key_name("u1"), include_bytes!("../fixtures/rusqlite-0.32/chat-key.json")).unwrap();
+        secrets.set(&key_name("u1"), include_bytes!("fixtures/rusqlite-0.32/chat-key.json")).unwrap();
 
         // The second round reads what the new version itself wrote back.
         for round in 0..2 {
