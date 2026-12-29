@@ -61,7 +61,6 @@ import {
 } from "@renderer/components";
 import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
-import { DropdownMenu } from "@renderer/components/dropdown-menu/dropdown-menu";
 import { logger } from "@renderer/logger";
 import { isMobile } from "@renderer/helpers";
 import {
@@ -192,6 +191,8 @@ import { useTouchGestures } from "./use-touch-gestures";
 import { SpoilerImage } from "./spoiler-image";
 import { CameraCapture } from "./camera-capture";
 import { ChatFile } from "./chat-file";
+import { ChatInfo } from "./chat-info";
+import { ChatPane } from "./chat-pane";
 import { onRoomsSynced } from "./messapp/synced-rooms";
 import { DisappearModal } from "./disappear-modal";
 import { EffectBubble } from "./effect-bubble";
@@ -296,7 +297,7 @@ interface ChatPanelProps {
   /** The friend; for a group, its id (also the room id) and its title. */
   peer: MessappProfile;
   group?: ChatGroup;
-  /** Shown beside the messages when picked in the header's menu. */
+  /** The info screen's members view. */
   membersPanel?: React.ReactNode;
   /** Group members who are online now, you included. */
   activeMembers?: number;
@@ -401,12 +402,21 @@ export function ChatPanel({
   const [roomId, setRoomId] = useState<string | null>(null);
   const { reads, onRead } = useReads(userId, roomId);
   const { look, changeLook } = useChatLook(cacheKey, roomId);
-  const [choosingLook, setChoosingLook] = useState(false);
   const [disappearMs, setDisappearMs] = useState(() => readDisappear(cacheKey));
-  const [choosingTimer, setChoosingTimer] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const [collection, setCollection] = useState<"pinned" | "files" | null>(null);
+  // The view the info screen shows; the "..." button opens it on "info".
+  const [pane, setPane] = useState<
+    | "info"
+    | "members"
+    | "verify"
+    | "search"
+    | "pinned"
+    | "files"
+    | "look"
+    | "timer"
+    | null
+  >(null);
+  const closePane = () => setPane(null);
+  const [pinsSaved, setPinsSaved] = useState(0);
   const [choosingEffect, setChoosingEffect] = useState(false);
   const [screenEffect, setScreenEffect] = useState<{
     effect: ScreenEffectName;
@@ -445,7 +455,6 @@ export function ChatPanel({
   const outgoingRef = useRef(new Map<string, PreparedImage>());
   const voice = useVoiceRecorder();
   const [typist, setTypist] = useState<string | null>(null);
-  const [showMembers, setShowMembers] = useState(false);
   const [dragging, setDragging] = useState(false);
   // The message menu: a sheet on a phone (hold), at the cursor elsewhere (right-click).
   const [menu, setMenu] = useState<{
@@ -528,7 +537,7 @@ export function ChatPanel({
   useEffect(() => {
     contactsRef.current = contacts;
   });
-  const [verifying, setVerifying] = useState(false);
+  const verifying = pane === "verify";
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [composing, setComposing] = useState<Composing | null>(null);
   const linkPreview = useLinkPreview(
@@ -1709,6 +1718,8 @@ export function ChatPanel({
         remove: !pinned,
         pin: true,
       });
+      // The line changed before the pin was stored, so an open list reads again now.
+      setPinsSaved((n) => n + 1);
       return true;
     } catch (err) {
       patchLine(line.id, { pinned: !pinned });
@@ -2288,6 +2299,20 @@ export function ChatPanel({
       <PresenceDot status={presence.status} />
     </>
   );
+  let statusText: string | null = null;
+  if (group) {
+    statusText =
+      activeMembers > 0
+        ? t("members_active", { count: activeMembers })
+        : t("member_count", { count: group.members.length });
+  } else if (presence.playing) {
+    const game = presence.playing.title;
+    statusText = playtime
+      ? t("playing_time", { game, time: playtime })
+      : t("playing", { game });
+  } else if (peer.status_text || presence.online) {
+    statusText = peer.status_text || t(presence.status);
+  }
   const header = (
     <header className="friends__header">
       {onBack && (
@@ -2315,13 +2340,7 @@ export function ChatPanel({
       )}
       <div className="friends__header-main">
         <h3 className="friends__title">{shownName(peer)}</h3>
-        {group ? (
-          <span className="friends__status">
-            {activeMembers > 0
-              ? t("members_active", { count: activeMembers })
-              : t("member_count", { count: group.members.length })}
-          </span>
-        ) : presence.playing ? (
+        {!group && presence.playing ? (
           <button
             type="button"
             className="friends__playing"
@@ -2338,21 +2357,10 @@ export function ChatPanel({
                 width={16}
               />
             )}
-            <span>
-              {playtime
-                ? t("playing_time", {
-                    game: presence.playing.title,
-                    time: playtime,
-                  })
-                : t("playing", { game: presence.playing.title })}
-            </span>
+            <span>{statusText}</span>
           </button>
         ) : (
-          (peer.status_text || presence.online) && (
-            <span className="friends__status">
-              {peer.status_text || t(presence.status)}
-            </span>
-          )
+          statusText && <span className="friends__status">{statusText}</span>
         )}
       </div>
 
@@ -2376,102 +2384,218 @@ export function ChatPanel({
         </span>
       )}
 
-      <DropdownMenu
-        // The menu holds the focus until it has closed, so the search box gets it here.
-        onCloseAutoFocus={(event) => {
-          if (!searchRef.current) return;
-          event.preventDefault();
-          searchRef.current.focus();
-        }}
-        align="end"
-        items={[
-          {
-            label: t("user_profile:see_profile"),
-            icon: <PersonIcon size={16} />,
-            show: !isGroup,
-            onClick: openProfile,
-          },
-          {
-            label: t("verify_encryption"),
-            icon: <ShieldCheckIcon size={16} />,
-            // In a group, each member is verified from their own chat.
-            show: e2eeReady && !isGroup,
-            onClick: () => setVerifying(true),
-          },
-          {
-            label: t(showMembers ? "hide_members" : "show_members"),
-            icon: <PeopleIcon size={16} />,
-            show: isGroup,
-            onClick: () => setShowMembers((shown) => !shown),
-          },
-          {
-            label: t("search_chat"),
-            icon: <SearchIcon size={16} />,
-            show: e2eeReady && roomId !== null,
-            onClick: () => setSearching(true),
-          },
-          {
-            label: t("pinned_messages"),
-            icon: <PinIcon size={16} />,
-            show: e2eeReady && roomId !== null,
-            onClick: () => setCollection("pinned"),
-          },
-          {
-            label: t("media_files"),
-            icon: <ImageIcon size={16} />,
-            show: e2eeReady && roomId !== null,
-            onClick: () => setCollection("files"),
-          },
-          {
-            label: t("chat_look"),
-            icon: <PaintbrushIcon size={16} />,
-            show: roomId !== null,
-            onClick: () => setChoosingLook(true),
-          },
-          {
-            label: t("disappearing"),
-            icon: <ClockIcon size={16} />,
-            show: roomId !== null,
-            onClick: () => setChoosingTimer(true),
-          },
-          {
-            label: t(muted ? "unmute_chat" : "mute_chat"),
-            icon: muted ? <BellIcon size={16} /> : <BellSlashIcon size={16} />,
-            onClick: () => toggleMuted(userId, peer.id),
-          },
-          {
-            label: t(isGroup ? "leave_group" : "remove_friend_title"),
-            icon: <XIcon size={16} />,
-            onClick: () => setConfirmingRemove(true),
-          },
-          {
-            label: t("report"),
-            icon: <ReportIcon size={16} />,
-            // In a group, a message is reported instead.
-            show: !isGroup,
-            onClick: () =>
-              setReporting({
-                target: { type: "user", id: peer.id },
-                name: shownName(peer),
-              }),
-          },
-          {
-            label: t("block"),
-            icon: <BlockedIcon size={16} />,
-            show: !isGroup,
-            onClick: () => setConfirmingBlock(true),
-          },
-        ]}
+      <button
+        type="button"
+        className="friends__menu"
+        aria-label={t("chat_info")}
+        title={t("chat_info")}
+        aria-expanded={pane !== null}
+        onClick={() => setPane(pane ? null : "info")}
       >
-        <button
-          type="button"
-          className="friends__menu"
-          aria-label={t("more_actions")}
-        >
-          <KebabHorizontalIcon size={16} />
-        </button>
-      </DropdownMenu>
+        <KebabHorizontalIcon size={16} />
+      </button>
     </header>
+  );
+  // The open list sits beside a live chat: pins, new files, edits and deletes must reach it.
+  const paneVersion =
+    pane === "pinned" || pane === "files"
+      ? JSON.stringify([
+          pinsSaved,
+          // Not visibleLines: an unsent message leaves that before it is deleted.
+          lines
+            .filter(
+              (l) =>
+                !l.status &&
+                !hidden.includes(l.id) &&
+                (pane === "pinned" ? l.pinned : l.attachments.length > 0)
+            )
+            .map((l) => [l.id, l.text]),
+        ])
+      : "";
+  // Beside the chat the list stays, to go on to the next message; one that covers the chat closes.
+  const openFromPane = (id: string) => {
+    const width = thread?.querySelector<HTMLElement>(
+      ":scope > .friends__pane"
+    )?.offsetWidth;
+    if (width === thread?.offsetWidth) closePane();
+    openMessage(id);
+  };
+  const timerKey = DISAPPEAR_CHOICES.find((c) => c.ms === disappearMs)?.key;
+  const paneTitles = {
+    info: t("chat_info"),
+    members: t("members"),
+    verify: t("verify_encryption"),
+    search: t("search_chat"),
+    pinned: t("pinned_messages"),
+    files: t("media_files"),
+    look: t("chat_look"),
+    timer: t("disappearing"),
+  };
+  const opensPane = (view: Exclude<typeof pane, null>) => ({
+    label: paneTitles[view],
+    opens: true,
+    onClick: () => setPane(view),
+  });
+  const infoScreen = pane && (
+    <ChatPane
+      title={paneTitles[pane]}
+      onBack={pane === "info" ? undefined : () => setPane("info")}
+      onClose={closePane}
+    >
+      {pane === "info" && (
+        <ChatInfo
+          avatar={headerAvatar}
+          name={shownName(peer)}
+          status={statusText}
+          shortcuts={[
+            {
+              label: t("profile"),
+              icon: <PersonIcon size={20} />,
+              show: !isGroup,
+              onClick: openProfile,
+            },
+            {
+              label: t(muted ? "call_unmute" : "call_mute"),
+              icon: muted ? (
+                <BellSlashIcon size={20} />
+              ) : (
+                <BellIcon size={20} />
+              ),
+              onClick: () => toggleMuted(userId, peer.id),
+            },
+            {
+              label: t("search_people"),
+              icon: <SearchIcon size={20} />,
+              show: e2eeReady && roomId !== null,
+              onClick: () => setPane("search"),
+            },
+          ]}
+          groups={[
+            [
+              {
+                ...opensPane("members"),
+                icon: <PeopleIcon size={16} />,
+                show: isGroup,
+                value: group && String(group.members.length),
+              },
+              {
+                ...opensPane("pinned"),
+                icon: <PinIcon size={16} />,
+                show: e2eeReady && roomId !== null,
+              },
+              {
+                ...opensPane("files"),
+                icon: <ImageIcon size={16} />,
+                show: e2eeReady && roomId !== null,
+              },
+            ],
+            [
+              {
+                ...opensPane("look"),
+                icon: <PaintbrushIcon size={16} />,
+                show: roomId !== null,
+              },
+              {
+                ...opensPane("timer"),
+                icon: <ClockIcon size={16} />,
+                show: roomId !== null,
+                value: timerKey && t(timerKey),
+              },
+              {
+                ...opensPane("verify"),
+                icon: <ShieldCheckIcon size={16} />,
+                // In a group, each member is verified from their own chat.
+                show: e2eeReady && !isGroup,
+              },
+            ],
+            [
+              {
+                label: t("report"),
+                icon: <ReportIcon size={16} />,
+                // In a group, a message is reported instead.
+                show: !isGroup,
+                onClick: () =>
+                  setReporting({
+                    target: { type: "user", id: peer.id },
+                    name: shownName(peer),
+                  }),
+              },
+              {
+                label: t("block"),
+                icon: <BlockedIcon size={16} />,
+                show: !isGroup,
+                onClick: () => setConfirmingBlock(true),
+              },
+              {
+                label: t(isGroup ? "leave_group" : "remove_friend_title"),
+                icon: <XIcon size={16} />,
+                onClick: () => setConfirmingRemove(true),
+              },
+            ],
+          ]}
+        />
+      )}
+      {pane === "members" && membersPanel}
+      {roomId && pane === "search" && (
+        <ChatSearchModal
+          userId={userId}
+          roomId={roomId}
+          labelOf={({ from }) => nameOf(from)}
+          onOpen={({ id }) => openFromPane(id)}
+        />
+      )}
+      {roomId && pane === "pinned" && (
+        <PinnedModal
+          userId={userId}
+          roomId={roomId}
+          version={paneVersion}
+          nameOf={nameOf}
+          snippet={snippet}
+          onOpen={openFromPane}
+          onUnpin={togglePin}
+        />
+      )}
+      {roomId && pane === "files" && (
+        <MediaModal
+          userId={userId}
+          roomId={roomId}
+          version={paneVersion}
+          nameOf={nameOf}
+          load={loadFile}
+          onOpenPhoto={setViewingPhoto}
+          onOpenFile={(attachment, mine) => setViewing({ attachment, mine })}
+        />
+      )}
+      {pane === "look" && <ChatLookModal look={look} onChange={changeLook} />}
+      {pane === "timer" && (
+        <DisappearModal
+          value={disappearMs}
+          onChange={(ms) => {
+            saveDisappear(cacheKey, ms);
+            setDisappearMs(ms);
+          }}
+        />
+      )}
+      {verifying && (
+        <>
+          {peerState && !peerState.ready ? (
+            <p className="friends__empty">
+              {ts("peer_not_ready", { name: shownName(keyPeer) })}
+            </p>
+          ) : (
+            safetyNumber &&
+            peerState && (
+              <SafetyNumber
+                name={shownName(keyPeer)}
+                number={safetyNumber}
+                verified={peerState.verified && !peerState.keyChanged}
+                onVerifiedChange={(verified) => void setVerified(verified)}
+              />
+            )
+          )}
+        </>
+      )}
+    </ChatPane>
   );
   const confirmModals = (
     <>
@@ -2546,8 +2670,8 @@ export function ChatPanel({
               </p>
             )}
           </div>
-          {showMembers && membersPanel}
         </div>
+        {infoScreen}
         {confirmModals}
       </div>
     );
@@ -3045,7 +3169,7 @@ export function ChatPanel({
                 <button
                   type="button"
                   className="friends__link"
-                  onClick={() => setVerifying(true)}
+                  onClick={() => setPane("verify")}
                 >
                   {ts("compare")}
                 </button>
@@ -3071,7 +3195,6 @@ export function ChatPanel({
             <ArrowDownIcon size={16} />
           </button>
         )}
-        {showMembers && membersPanel}
       </div>
 
       <div
@@ -3132,7 +3255,7 @@ export function ChatPanel({
         {e2ee && peerState?.blocked && (
           <KeyNotice
             name={shownName(keyPeer)}
-            onCompare={() => setVerifying(true)}
+            onCompare={() => setPane("verify")}
             onAccept={() => void acceptKey()}
           />
         )}
@@ -3213,7 +3336,7 @@ export function ChatPanel({
             <button
               type="button"
               className="friends__link"
-              onClick={() => setChoosingTimer(true)}
+              onClick={() => setPane("timer")}
             >
               {t("change")}
             </button>
@@ -3557,6 +3680,7 @@ export function ChatPanel({
           confirming?.action === "unsend" ? "danger" : "primary"
         }
       />
+      {infoScreen}
       {confirmModals}
       {viewing && (
         <FileViewer
@@ -3587,7 +3711,7 @@ export function ChatPanel({
               ? undefined
               : (file) => {
                   setViewingPhoto(null);
-                  setCollection(null);
+                  closePane();
                   setEditingFile(file);
                 }
           }
@@ -3629,16 +3753,6 @@ export function ChatPanel({
         }}
         onClose={() => setChoosingGif(false)}
       />
-      <DisappearModal
-        visible={choosingTimer}
-        value={disappearMs}
-        onChange={(ms) => {
-          saveDisappear(cacheKey, ms);
-          setDisappearMs(ms);
-          setChoosingTimer(false);
-        }}
-        onClose={() => setChoosingTimer(false)}
-      />
       {screenEffect && (
         <ScreenEffect
           key={screenEffect.key}
@@ -3672,72 +3786,6 @@ export function ChatPanel({
           onClose={() => setChoosingEffect(false)}
         />
       )}
-      {roomId && searching && (
-        <ChatSearchModal
-          inputRef={searchRef}
-          userId={userId}
-          roomId={roomId}
-          labelOf={({ from }) => nameOf(from)}
-          onOpen={({ id }) => {
-            setSearching(false);
-            openMessage(id);
-          }}
-          onClose={() => setSearching(false)}
-        />
-      )}
-      {roomId && collection === "pinned" && (
-        <PinnedModal
-          userId={userId}
-          roomId={roomId}
-          nameOf={nameOf}
-          snippet={snippet}
-          onOpen={(id) => {
-            setCollection(null);
-            openMessage(id);
-          }}
-          onUnpin={togglePin}
-          onClose={() => setCollection(null)}
-        />
-      )}
-      {roomId && collection === "files" && (
-        <MediaModal
-          userId={userId}
-          roomId={roomId}
-          nameOf={nameOf}
-          load={loadFile}
-          covered={viewing !== null || viewingPhoto !== null}
-          onOpenPhoto={setViewingPhoto}
-          onOpenFile={(attachment, mine) => setViewing({ attachment, mine })}
-          onClose={() => setCollection(null)}
-        />
-      )}
-      <ChatLookModal
-        visible={choosingLook}
-        look={look}
-        onChange={changeLook}
-        onClose={() => setChoosingLook(false)}
-      />
-      <Modal
-        visible={verifying}
-        title={t("verify_encryption")}
-        onClose={() => setVerifying(false)}
-      >
-        {peerState && !peerState.ready ? (
-          <p className="friends__empty">
-            {ts("peer_not_ready", { name: shownName(keyPeer) })}
-          </p>
-        ) : (
-          safetyNumber &&
-          peerState && (
-            <SafetyNumber
-              name={shownName(keyPeer)}
-              number={safetyNumber}
-              verified={peerState.verified && !peerState.keyChanged}
-              onVerifiedChange={(verified) => void setVerified(verified)}
-            />
-          )
-        )}
-      </Modal>
     </div>
   );
 }

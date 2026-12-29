@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon } from "@primer/octicons-react";
 
-import { Modal } from "@renderer/components";
 import { logger } from "@renderer/logger";
 import {
   CHAT_THEMES,
@@ -13,18 +12,14 @@ import {
 } from "./messapp/chat-look-core";
 
 interface ChatLookModalProps {
-  visible: boolean;
   look: ChatLook;
   onChange: (change: Partial<ChatLook>) => Promise<void>;
-  onClose: () => void;
 }
 
 /** Colors and wallpaper of one chat, for everyone in it. */
 export function ChatLookModal({
-  visible,
   look,
   onChange,
-  onClose,
 }: Readonly<ChatLookModalProps>) {
   const { t } = useTranslation("messapp");
   const [failed, setFailed] = useState(false);
@@ -40,12 +35,8 @@ export function ChatLookModal({
   };
 
   return (
-    <Modal
-      visible={visible}
-      title={t("chat_look")}
-      description={t("chat_look_hint")}
-      onClose={onClose}
-    >
+    <>
+      <p className="friends__pane-hint">{t("chat_look_hint")}</p>
       <div
         className="friends__look"
         style={themeVars(look.themeId) as React.CSSProperties}
@@ -94,6 +85,6 @@ export function ChatLookModal({
           </p>
         )}
       </div>
-    </Modal>
+    </>
   );
 }

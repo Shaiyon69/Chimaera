@@ -5,6 +5,7 @@ import { backAction } from "./android-back-core.js";
 const press = (over: Partial<Parameters<typeof backAction>[0]>) =>
   backAction({
     overlayOpen: false,
+    chatInfoOpen: false,
     innerOpen: false,
     pathname: "/",
     search: "",
@@ -35,6 +36,12 @@ it("leaves an opened server or tab before asking, but an open chat first", () =>
   assert.equal(press(inner), "leave-inner");
   assert.equal(press({ ...inner, search: "?open=1" }), "step-back");
   assert.equal(press({ ...inner, overlayOpen: true }), "close-overlay");
+});
+
+it("leaves the chat's info screen before the chat, after its dialogs", () => {
+  const info = { pathname: "/friends", search: "?open=1", chatInfoOpen: true };
+  assert.equal(press(info), "leave-inner");
+  assert.equal(press({ ...info, overlayOpen: true }), "close-overlay");
 });
 
 it("closes an open overlay before anything else", () => {

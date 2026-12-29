@@ -856,30 +856,213 @@
     flex: 1;
     gap: calc(globals.$spacing-unit * 2);
     min-height: 0;
-
-    // No room for two columns: the members sit above the messages.
-    @container #{globals.$app-container} (max-width: 900px) {
-      flex-direction: column-reverse;
-    }
   }
 
   &__members {
     display: flex;
-    flex: 0 0 240px;
     flex-direction: column;
     gap: calc(globals.$spacing-unit * 1.5);
-    min-height: 0;
-    overflow-y: auto;
-
-    @container #{globals.$app-container} (max-width: 900px) {
-      flex: 0 1 auto;
-      max-height: 45%;
-    }
 
     .friends__row {
       min-height: 52px;
       gap: 12px;
     }
+  }
+
+  // The "..." button's screen: beside the whole chat, or over it when there is no room for both.
+  &__thread:has(> .friends__pane) {
+    padding-right: 336px;
+    // It slides in from outside.
+    overflow-x: clip;
+
+    @container #{globals.$app-container} (max-width: 1100px) {
+      padding-right: 0;
+    }
+  }
+
+  // The screen says it too; the name needs the room.
+  &__thread:has(> .friends__pane) &__e2ee--text:not(.friends__e2ee--none) {
+    display: none;
+  }
+
+  &__pane {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    border-radius: 18px;
+    background: var(--bar, #1e1e1e);
+    animation: friends-pane-in 0.24s var(--ease);
+
+    @container #{globals.$app-container} (max-width: 1100px) {
+      width: 100%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  &__pane-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: globals.$spacing-unit;
+    min-height: 56px;
+    padding: 6px 12px;
+
+    h3 {
+      flex: 1;
+      padding-left: 4px;
+      font-size: 17px;
+    }
+  }
+
+  &__pane-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+    padding: 4px 16px 16px;
+    overflow-y: auto;
+  }
+
+  &__pane-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  &__info-top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+
+    .friends__letter,
+    .profile-avatar {
+      // The photo's box has its size inline.
+      width: 80px !important;
+      height: 80px !important;
+      font-size: 32px;
+    }
+
+    .friends__title {
+      margin-top: 8px;
+      font-size: 20px;
+      overflow-wrap: anywhere;
+    }
+
+    .friends__status {
+      max-width: 100%;
+      white-space: normal;
+    }
+  }
+
+  &__info-lock {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  &__info-shortcuts {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+
+    button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 72px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+
+      span {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--fill);
+        transition: background-color 0.18s var(--ease);
+      }
+
+      &:hover span {
+        background: var(--fill-hover);
+      }
+
+      &:focus-visible {
+        outline: none;
+
+        span {
+          outline: 2px solid var(--accent);
+          outline-offset: 2px;
+        }
+      }
+    }
+  }
+
+  &__info-group {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 4px;
+    border-radius: 16px;
+    background: var(--fill);
+    list-style: none;
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font: inherit;
+      font-size: 14px;
+      text-align: left;
+      transition: background-color 0.18s var(--ease);
+
+      &:hover {
+        background: var(--fill-hover);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+    }
+
+    svg {
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+  }
+
+  &__info-label {
+    flex: 1;
+    min-width: 0;
   }
 
   &__members-actions {
@@ -2890,19 +3073,20 @@ html.is-mobile .friends {
       var(--safe-bottom);
   }
 
-  // The members list is not a scroller under the header, so it clears it itself.
-  .friends__body:has(.friends__members) {
-    padding-top: calc(var(--chat-top, 64px) + 16px + var(--safe-top));
-
-    .friends__messages,
-    > .chat-security {
-      padding-top: 0;
-    }
+  .friends__pane {
+    width: 100%;
+    padding: var(--safe-top) 0 var(--safe-bottom);
+    border-radius: 0;
+    background: var(--bg);
   }
 
-  // Groups: the members list overlays the chat instead of squeezing it.
-  .friends__members {
-    max-height: 45%;
+  .friends__thread:has(> .friends__pane) {
+    padding-right: 0;
+  }
+
+  .friends__info-group button {
+    min-height: 52px;
+    font-size: 16px;
   }
 }
 
@@ -3616,5 +3800,11 @@ html.is-mobile .friends__react-bar .friends__tool {
       position: absolute;
       inset: -8px 0;
     }
+  }
+}
+
+@keyframes friends-pane-in {
+  from {
+    transform: translateX(100%);
   }
 }

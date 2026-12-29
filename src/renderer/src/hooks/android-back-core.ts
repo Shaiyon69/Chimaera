@@ -12,12 +12,15 @@ export type BackAction =
 
 export function backAction({
   overlayOpen,
+  chatInfoOpen,
   innerOpen,
   pathname,
   search,
   sinceAskedMs,
 }: {
   overlayOpen: boolean;
+  /** The open chat's info screen covers it. */
+  chatInfoOpen: boolean;
   /** The page itself shows something one level in, such as an opened server. */
   innerOpen: boolean;
   pathname: string;
@@ -25,6 +28,7 @@ export function backAction({
   sinceAskedMs: number;
 }): BackAction {
   if (overlayOpen) return "close-overlay";
+  if (chatInfoOpen) return "leave-inner";
   // An open chat is /friends?open=<id>, one step above the friends list.
   const chatOpen =
     pathname === "/friends" && new URLSearchParams(search).has("open");

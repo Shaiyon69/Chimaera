@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Modal, TextField } from "@renderer/components";
+import { TextField } from "@renderer/components";
 import { logger } from "@renderer/logger";
 import { chatTime } from "./messapp/chat-feel-core";
 import { chatToken } from "./messapp/e2ee-chat";
@@ -133,32 +133,26 @@ export function MessageHits({
   );
 }
 
-interface ChatSearchModalProps extends Omit<MessageHitsProps, "query"> {
-  inputRef: React.Ref<HTMLInputElement>;
-  onClose: () => void;
-}
-
 /** Search inside the open chat. */
-export function ChatSearchModal({
-  inputRef,
-  onClose,
-  ...hits
-}: Readonly<ChatSearchModalProps>) {
+export function ChatSearchModal(
+  props: Readonly<Omit<MessageHitsProps, "query">>
+) {
   const { t } = useTranslation("messapp");
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => inputRef.current?.focus(), []);
 
   return (
-    <Modal visible title={t("search_chat")} onClose={onClose}>
-      <div className="friends__chat-search">
-        <TextField
-          ref={inputRef}
-          aria-label={t("search_chat")}
-          placeholder={t("search_chat_placeholder")}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <MessageHits {...hits} query={query} />
-      </div>
-    </Modal>
+    <div className="friends__chat-search">
+      <TextField
+        ref={inputRef}
+        aria-label={t("search_chat")}
+        placeholder={t("search_chat_placeholder")}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <MessageHits {...props} query={query} />
+    </div>
   );
 }

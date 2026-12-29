@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button, Modal } from "@renderer/components";
+import { Button } from "@renderer/components";
 import { logger } from "@renderer/logger";
 import type { MessageAttachment } from "./messapp/attachments";
 import { chatTime } from "./messapp/chat-feel-core";
 import { chatToken } from "./messapp/e2ee-chat";
+import { isExpired } from "./messapp/disappearing-core";
 import { type ChatLine, toChatLine } from "./messapp/e2ee-lines";
 import { fileKind } from "./messapp/file-kinds-core";
 import { readHidden } from "./messapp/hidden-messages";
@@ -16,7 +17,8 @@ import type { LoadChatFile } from "./use-chat-file";
 function useCollection(
   userId: string,
   roomId: string,
-  which: "pinned" | "files"
+  which: "pinned" | "files",
+  version: string
 ) {
   const [lines, setLines] = useState<ChatLine[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -38,6 +40,7 @@ function useCollection(
           found
             .filter((message) => !hidden.has(message.id))
             .map((message) => toChatLine(message, userId))
+            .filter((line) => !isExpired(line, Date.now()))
         );
       } catch (err) {
         logger.error("Failed to list chat messages", err);
@@ -47,7 +50,7 @@ function useCollection(
     return () => {
       cancelled = true;
     };
-  }, [userId, roomId, which, attempt]);
+  }, [userId, roomId, which, version, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const drop = (id: string) =>
@@ -92,29 +95,31 @@ function When({ at }: Readonly<{ at: string }>) {
 interface PinnedModalProps {
   userId: string;
   roomId: string;
+  /** Changes when the open chat does, to read the list again. */
+  version: string;
   nameOf: (id: string) => string;
   snippet: (line: ChatLine) => string;
   onOpen: (id: string) => void;
   /** False when it failed. */
   onUnpin: (line: ChatLine) => Promise<boolean>;
-  onClose: () => void;
 }
 
 /** The chat's pinned messages. Anyone in the chat pins and unpins, for everyone. */
 export function PinnedModal({
   userId,
   roomId,
+  version,
   nameOf,
   snippet,
   onOpen,
   onUnpin,
-  onClose,
 }: Readonly<PinnedModalProps>) {
   const { t } = useTranslation("messapp");
   const { lines, failed, retry, drop } = useCollection(
     userId,
     roomId,
-    "pinned"
+    "pinned",
+    version
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [unpinFailed, setUnpinFailed] = useState(false);
@@ -128,7 +133,7 @@ export function PinnedModal({
   };
 
   return (
-    <Modal visible title={t("pinned_messages")} onClose={onClose}>
+    <>
       {unpinFailed && (
         <p className="friends__error" role="alert">
           {t("pin_failed")}
@@ -162,7 +167,7 @@ export function PinnedModal({
           </li>
         ))}
       </ul>
-    </Modal>
+    </>
   );
 }
 
@@ -176,13 +181,12 @@ interface OpenedPhoto {
 interface MediaModalProps {
   userId: string;
   roomId: string;
+  /** Changes when the open chat does, to read the list again. */
+  version: string;
   nameOf: (id: string) => string;
   load: LoadChatFile;
-  /** A photo or a file is open over the list, so a click there must not close the list. */
-  covered: boolean;
   onOpenPhoto: (photo: OpenedPhoto) => void;
   onOpenFile: (attachment: MessageAttachment, mine: boolean) => void;
-  onClose: () => void;
 }
 
 const MEDIA_TABS = ["media", "files"] as const;
@@ -191,15 +195,19 @@ const MEDIA_TABS = ["media", "files"] as const;
 export function MediaModal({
   userId,
   roomId,
+  version,
   nameOf,
   load,
-  covered,
   onOpenPhoto,
   onOpenFile,
-  onClose,
 }: Readonly<MediaModalProps>) {
   const { t } = useTranslation("messapp");
-  const { lines, failed, retry } = useCollection(userId, roomId, "files");
+  const { lines, failed, retry } = useCollection(
+    userId,
+    roomId,
+    "files",
+    version
+  );
   const [tab, setTab] = useState<(typeof MEDIA_TABS)[number]>("media");
   const shown = lines
     ?.flatMap((line) =>
@@ -214,70 +222,62 @@ export function MediaModal({
     );
 
   return (
-    <Modal
-      visible
-      large
-      title={t("media_files")}
-      clickOutsideToClose={!covered}
-      onClose={onClose}
-    >
-      <div className="friends__collection">
-        <div className="friends__tabs" role="tablist">
-          {MEDIA_TABS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              className={`friends__tab${tab === key ? " friends__tab--active" : ""}`}
-              onClick={() => setTab(key)}
-            >
-              {t(`tab_${key}`)}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" aria-label={t(`tab_${tab}`)}>
-          {!shown && <CollectionStatus failed={failed} onRetry={retry} />}
-          {shown?.length === 0 && (
-            <p className="friends__empty">{t(`no_${tab}`)}</p>
-          )}
-          <ul className={`friends__collection-${tab}`}>
-            {shown?.map(({ line, attachment, kind }) => (
-              <li key={attachment.id}>
-                {kind === "image" ? (
-                  <SpoilerImage
-                    attachment={attachment}
-                    mine={line.mine}
-                    sender={nameOf(line.sender)}
-                    load={load}
-                    onOpen={(hide) =>
-                      onOpenPhoto({
-                        attachment,
-                        mine: line.mine,
-                        sender: nameOf(line.sender),
-                        hide,
-                      })
-                    }
-                  />
-                ) : (
-                  <ChatFile
-                    attachment={attachment}
-                    mine={line.mine}
-                    load={load}
-                    onOpen={onOpenFile}
-                  />
-                )}
-                {tab === "files" && (
-                  <span className="friends__collection-from">
-                    <span className="friends__name">{nameOf(line.sender)}</span>
-                    <When at={line.createdAt} />
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
+    <div className="friends__collection">
+      <div className="friends__tabs" role="tablist">
+        {MEDIA_TABS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={`friends__tab${tab === key ? " friends__tab--active" : ""}`}
+            onClick={() => setTab(key)}
+          >
+            {t(`tab_${key}`)}
+          </button>
+        ))}
       </div>
-    </Modal>
+      <div role="tabpanel" aria-label={t(`tab_${tab}`)}>
+        {!shown && <CollectionStatus failed={failed} onRetry={retry} />}
+        {shown?.length === 0 && (
+          <p className="friends__empty">{t(`no_${tab}`)}</p>
+        )}
+        <ul className={`friends__collection-${tab}`}>
+          {shown?.map(({ line, attachment, kind }) => (
+            <li key={attachment.id}>
+              {kind === "image" ? (
+                <SpoilerImage
+                  attachment={attachment}
+                  mine={line.mine}
+                  sender={nameOf(line.sender)}
+                  load={load}
+                  onOpen={(hide) =>
+                    onOpenPhoto({
+                      attachment,
+                      mine: line.mine,
+                      sender: nameOf(line.sender),
+                      hide,
+                    })
+                  }
+                />
+              ) : (
+                <ChatFile
+                  attachment={attachment}
+                  mine={line.mine}
+                  load={load}
+                  onOpen={onOpenFile}
+                />
+              )}
+              {tab === "files" && (
+                <span className="friends__collection-from">
+                  <span className="friends__name">{nameOf(line.sender)}</span>
+                  <When at={line.createdAt} />
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }

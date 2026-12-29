@@ -14,7 +14,11 @@ const OVERLAYS =
   "dialog[open], [role=dialog], [role=menu], .context-menu, .filter-dropdown__menu, .friends__attach";
 
 // Levels inside a page that are not in the history: Back presses the first one's own button.
-const INNER_BACK = ["[data-server-back]", "[data-first-tab]"];
+const INNER_BACK = [
+  "[data-chat-back]",
+  "[data-server-back]",
+  "[data-first-tab]",
+];
 
 const innerBack = () =>
   INNER_BACK.map((selector) =>
@@ -50,6 +54,7 @@ export function useAndroidBack() {
     const inner = innerBack();
     const action = backAction({
       overlayOpen: document.querySelector(OVERLAYS) !== null,
+      chatInfoOpen: inner?.matches("[data-chat-back]") ?? false,
       innerOpen: inner !== undefined,
       pathname,
       search,

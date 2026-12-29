@@ -1,29 +1,20 @@
 import { useTranslation } from "react-i18next";
 
-import { Modal } from "@renderer/components";
 import { DISAPPEAR_CHOICES } from "./messapp/disappearing-core";
 
 interface DisappearModalProps {
-  visible: boolean;
   value: number;
   onChange: (ms: number) => void;
-  onClose: () => void;
 }
 
 export function DisappearModal({
-  visible,
   value,
   onChange,
-  onClose,
 }: Readonly<DisappearModalProps>) {
   const { t } = useTranslation("messapp");
   return (
-    <Modal
-      visible={visible}
-      title={t("disappearing")}
-      description={t("disappearing_hint")}
-      onClose={onClose}
-    >
+    <>
+      <p className="friends__pane-hint">{t("disappearing_hint")}</p>
       <div
         className="friends__timers"
         role="radiogroup"
@@ -41,6 +32,6 @@ export function DisappearModal({
           </label>
         ))}
       </div>
-    </Modal>
+    </>
   );
 }

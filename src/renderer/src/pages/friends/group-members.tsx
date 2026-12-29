@@ -78,7 +78,7 @@ export function GroupMembers({
     );
 
   return (
-    <aside className="friends__members" aria-label={t("members")}>
+    <div className="friends__members">
       <ul className="friends__group">
         {group.members.map(({ profile, role }) => (
           <li key={profile.id} className="friends__row">
@@ -170,6 +170,6 @@ export function GroupMembers({
         confirmButtonLabel={t("remove")}
         confirmButtonTheme="danger"
       />
-    </aside>
+    </div>
   );
 }
