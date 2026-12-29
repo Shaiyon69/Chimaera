@@ -126,7 +126,10 @@ export const finishProfileSwitch = async () => {
   const userId = (await messapp.auth.getSession()).data.session?.user.id;
   if (!userId) return false;
   const owner = readOwner(userId);
-  return !!owner && owner !== userId && restoreProfileFromFriends(userId);
+  if (!owner || owner === userId) return false;
+  await restoreProfileFromFriends(userId);
+  // Not its result: a restore that was already on its way can have made the switch.
+  return localStorage.getItem(OWNER_KEY) === userId;
 };
 
 /**
