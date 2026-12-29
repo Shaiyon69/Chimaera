@@ -154,6 +154,7 @@ import {
 } from "./messapp/disappearing-core";
 import { chatFiles } from "./messapp/file-cache";
 import { loadSealedFile } from "./messapp/sealed-file";
+import { klipyGif } from "./messapp/klipy-core";
 import { firstLink, isOnlyLink } from "./messapp/link-preview-core";
 import { hideMessage, readHidden } from "./messapp/hidden-messages";
 import {
@@ -208,6 +209,7 @@ import { PendingFile } from "./pending-file";
 import { ScreenEffect } from "./screen-effect";
 import { FileViewer } from "./file-viewer";
 import { PhotoViewer } from "./photo-viewer";
+import { KlipyGif } from "./klipy-gif";
 import { LinkCard } from "./link-card";
 import { MediaEditor } from "./media-editor";
 import { previewOf, previewWanted, useLinkPreview } from "./use-link-preview";
@@ -1849,6 +1851,7 @@ export function ChatPanel({
   };
 
   const snippet = (line: ChatLine) =>
+    (klipyGif(line.text) && t("attach_gif")) ||
     (line.text && stripEffects(line.text)) ||
     t(
       line.attachments.length
@@ -1880,7 +1883,10 @@ export function ChatPanel({
         ]
       : []),
     // Edited, it would pass off new words as someone else's.
-    ...(line.mine && line.text !== null && !line.forwarded
+    ...(line.mine &&
+    line.text !== null &&
+    !line.forwarded &&
+    !klipyGif(line.text)
       ? [
           {
             id: "edit",
@@ -2080,7 +2086,8 @@ export function ChatPanel({
   const postLine = (room: string, text: string, file?: PreparedImage) => {
     const tempId = localId();
     const messageId = messageIdOf(tempId);
-    const link = file ? null : linkPreview.link;
+    // A GIF goes out beside the draft, whose link is not its own.
+    const link = file || klipyGif(text) ? null : linkPreview.link;
     if (link) previewWanted.add(messageId);
     const line: ChatLine = {
       id: tempId,
@@ -2899,8 +2906,13 @@ export function ChatPanel({
                       </p>
                     );
                   }
+                  const gif = line.attachments.length
+                    ? null
+                    : klipyGif(line.text);
                   const card =
-                    typeof line.text === "string" ? firstLink(line.text) : null;
+                    typeof line.text === "string" && !gif
+                      ? firstLink(line.text)
+                      : null;
                   const preview =
                     line.preview?.url === card ? line.preview : undefined;
                   // A link sent by itself shows as its card only, preview or not.
@@ -3024,7 +3036,14 @@ export function ChatPanel({
                             {sender && <PersonAvatar profile={sender} small />}
                           </span>
                         )}
-                        {onlyCard ? (
+                        {gif ? (
+                          <>
+                            <span className="friends__sr-only">
+                              {nameOf(line.sender)}:{" "}
+                            </span>
+                            <KlipyGif address={gif} />
+                          </>
+                        ) : onlyCard ? (
                           <>
                             <span className="friends__sr-only">
                               {nameOf(line.sender)}:{" "}
@@ -3612,7 +3631,11 @@ export function ChatPanel({
                 const last = visibleLines.findLast(
                   (l) => l.mine && !l.status && !l.system && !l.forwarded
                 );
-                if (last?.text && !last.attachments.length) {
+                if (
+                  last?.text &&
+                  !last.attachments.length &&
+                  !klipyGif(last.text)
+                ) {
                   event.preventDefault();
                   startEdit(last);
                 }
@@ -3792,9 +3815,9 @@ export function ChatPanel({
       )}
       <GifModal
         visible={choosingGif}
-        onPick={(gif) => {
+        onPick={(address) => {
           setChoosingGif(false);
-          void attachFile(gif);
+          if (roomId) postLine(roomId, address);
         }}
         onClose={() => setChoosingGif(false)}
       />

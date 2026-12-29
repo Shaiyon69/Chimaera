@@ -16,6 +16,7 @@ import cn from "classnames";
 import { logger } from "@renderer/logger";
 
 import { ChatFile } from "../friends/chat-file";
+import { KlipyGif } from "../friends/klipy-gif";
 import { LinkCard } from "../friends/link-card";
 import { MessageText } from "../friends/message-text";
 import { openDm, type MessappProfile } from "../friends/messapp/api";
@@ -29,6 +30,7 @@ import { toChatLine, type ChatLine } from "../friends/messapp/e2ee-lines";
 import { parseMessageEffect } from "../friends/messapp/effects-core";
 import { fileKind } from "../friends/messapp/file-kinds-core";
 import { readHidden } from "../friends/messapp/hidden-messages";
+import { klipyGif } from "../friends/messapp/klipy-core";
 import { firstLink, isOnlyLink } from "../friends/messapp/link-preview-core";
 import { shownName } from "../friends/messapp/profile-merge";
 import { loadSealedFile } from "../friends/messapp/sealed-file";
@@ -313,7 +315,8 @@ export function OverlayConversation({
       );
     }
     const text = line.text && parseMessageEffect(line.text).text;
-    const link = text ? firstLink(text) : null;
+    const gif = line.attachments.length ? null : klipyGif(line.text);
+    const link = text && !gif ? firstLink(text) : null;
     // A link sent by itself shows as its card only, as in the Friends page.
     const onlyCard =
       link !== null && isOnlyLink(text ?? "") && !line.attachments.length;
@@ -330,7 +333,8 @@ export function OverlayConversation({
           <span className="overlay__sender">{tc("forwarded")}</span>
         )}
         {line.attachments.map((file) => renderFile(line, file))}
-        {!onlyCard && (text !== "" || !line.attachments.length) && (
+        {gif && <KlipyGif address={gif} />}
+        {!gif && !onlyCard && (text !== "" || !line.attachments.length) && (
           <div
             className={cn("overlay__bubble", {
               "overlay__bubble--jumbo": isJumboEmoji(text),

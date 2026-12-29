@@ -48,6 +48,7 @@ import { isMobile } from "@renderer/helpers";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
 import { groupInitials, groupProfile, groupTitle } from "./messapp/groups-core";
+import { klipyGif } from "./messapp/klipy-core";
 import { shownName } from "./messapp/profile-merge";
 import {
   dmPeerRooms,
@@ -319,6 +320,7 @@ export function FriendsList({
     let body = last.text && stripEffects(last.text);
     if (last.text === null) body = t("preview_encrypted");
     else if (last.text === "") body = t("preview_attachment");
+    else if (klipyGif(last.text)) body = t("attach_gif");
 
     return last.mine ? t("preview_you", { text: body }) : (body ?? undefined);
   };

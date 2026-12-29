@@ -7,6 +7,7 @@ import { encryptDm, type DmKeyring } from "./dm-crypto";
 import { E2EE_FLAG, chatToken } from "./e2ee-chat";
 import { toBase64, type LinkPreview } from "./e2ee-lines";
 import { quoteOf } from "./forward-core";
+import { klipyGif } from "./klipy-core";
 
 /** A message on its way to other chats. */
 export interface Forward {
@@ -40,7 +41,7 @@ const usesNewFormat = async (friendId: string) => {
   return ready;
 };
 
-/** The old format cannot mark a forward, so it goes as a quote. */
+/** The old format cannot mark a forward, so it goes as a quote. A quoted GIF would be a link only. */
 const sendOldForward = async (
   { userId, keyring, to, what, messageId }: SendForwardArgs,
   roomId: string,
@@ -48,7 +49,7 @@ const sendOldForward = async (
 ) => {
   if (!keyring || !to.public_key) throw new Error("Chat is locked");
   const peerKey: JsonWebKey = JSON.parse(to.public_key);
-  const text = quoteOf(what.text).trim();
+  const text = klipyGif(what.text) ?? quoteOf(what.text).trim();
   if (!what.file) {
     const sealed = await encryptDm(keyring, peerKey, text);
     await sendMessage(
