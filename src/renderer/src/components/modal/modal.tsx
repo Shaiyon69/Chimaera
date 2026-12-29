@@ -120,6 +120,17 @@ export function Modal({
     return () => {};
   }, [clickOutsideToClose, handleCloseClick]);
 
+  // Closing removes the focused button, which would leave the keyboard at the top of the page.
+  useEffect(() => {
+    if (!visible) return () => {};
+    const opener = document.activeElement;
+    return () => {
+      // Whatever took the focus meanwhile, such as a next modal, keeps it.
+      if (document.activeElement !== document.body) return;
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, [visible]);
+
   if (!visible) return null;
 
   return createPortal(
