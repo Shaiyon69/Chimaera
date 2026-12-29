@@ -6,6 +6,10 @@
   "outputDirectory": ".",
   "rewrites": [
     {
+      "source": "/invite/(.*)",
+      "destination": "/index.html"
+    },
+    {
       "source": "/(join/?|reset/?|download/?)",
       "destination": "/link.html"
     },

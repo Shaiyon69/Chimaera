@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@renderer/components/button/button";
@@ -6,6 +6,8 @@ import { AuthForm } from "@renderer/pages/friends/auth-form";
 import { restartAccess, signOutHere, useScreen } from "./access";
 import { GetChimaera } from "./downloads";
 import { Page } from "./page";
+import { readServerInvite } from "./server-invite-core";
+import { DeadInvite, InviteInApp, InviteQuestion } from "./server-invite-page";
 import { Shell } from "./shell";
 
 function SignOutButton() {
@@ -22,6 +24,22 @@ function SignOutButton() {
 export function Screens(): ReactNode {
   const { t } = useTranslation("web");
   const screen = useScreen();
+  // Kept until the person answers, so it is still there after a sign-in.
+  const [invite, setInvite] = useState(() =>
+    readServerInvite(location.pathname)
+  );
+  const leaveInvite = (channelId?: string) => {
+    history.replaceState(
+      null,
+      "",
+      channelId ? `/#/friends?open=${encodeURIComponent(channelId)}` : "/"
+    );
+    setInvite(null);
+  };
+
+  if (invite && !invite.code)
+    return <DeadInvite text={invite.text} onLeave={() => leaveInvite()} />;
+  const code = invite?.code;
 
   switch (screen) {
     case "starting":
@@ -40,6 +58,8 @@ export function Screens(): ReactNode {
       );
     case "sign_in":
     case "suspended":
+      if (code && screen === "sign_in")
+        return <InviteInApp key={screen} code={code} signedIn={false} />;
       return (
         <main className="sign-in">
           <AuthForm key={screen} suspended={screen === "suspended"} />
@@ -49,6 +69,7 @@ export function Screens(): ReactNode {
         </main>
       );
     case "no_access":
+      if (code) return <InviteInApp key={screen} code={code} signedIn />;
       return (
         <Page key={screen} title={t("no_access_title")} focusTitle>
           <p>{t("no_access_body")}</p>
@@ -57,6 +78,10 @@ export function Screens(): ReactNode {
         </Page>
       );
     case "open":
+      if (code)
+        return (
+          <InviteQuestion key={screen} code={code} onLeave={leaveInvite} />
+        );
       return <Shell key={screen} />;
   }
 }

@@ -32,6 +32,7 @@ import {
   type AccessRow,
   type ChannelMessage,
   type ChatServer,
+  type InvitePreview,
   type InviteRow,
   type ServerCategory,
   type ServerChannel,
@@ -269,6 +270,12 @@ export const createServer = async (name: string, idempotencyKey: string) =>
       idempotency_key: idempotencyKey,
     })
   ).id;
+
+/** What an invite leads to, before joining. It changes nothing. */
+export const previewInvite = async (code: string) =>
+  orThrow<InvitePreview[]>(
+    await messapp.rpc("preview_invite", { invite: code })
+  )[0];
 
 export const joinServer = async (code: string) =>
   orThrow<{ id: string }>(

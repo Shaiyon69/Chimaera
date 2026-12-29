@@ -19,6 +19,16 @@ test("every other path opens the app", () => {
     assert.equal(at(path).file, "/index.html");
 });
 
+test("an old server invite opens the app, whatever its code holds", () => {
+  for (const code of [
+    "AB12CD34EF56",
+    "AB12CD34EF56/",
+    "a.b",
+    "%3Cimg%20src=x.y%3E",
+  ])
+    assert.equal(at(`/invite/${code}`).file, "/index.html");
+});
+
 test("a missing file is not found, and a present one is itself", () => {
   assert.equal(at("/assets/app-1.js").file, "/assets/app-1.js");
   for (const path of ["/assets/app-0.js", "/assets/old", "/sw.js", "/.env"])

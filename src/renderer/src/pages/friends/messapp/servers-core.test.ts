@@ -11,6 +11,7 @@ import {
   channelFilePath,
   channelSections,
   cleanPollOptions,
+  firstTextChannel,
   isChannelUnread,
   isPrivate,
   isThreadGone,
@@ -72,6 +73,13 @@ test("channels group by category, in server order, unplaced ones last", () => {
       ["Games", ["zelda"]],
     ]
   );
+});
+
+test("a joined server opens on the first text channel in its own order", () => {
+  const voice = { ...channel("voice", 0), type: "voice" as const };
+  const channels = [channel("second", 2), voice, channel("first", 1)];
+  assert.equal(firstTextChannel(channels, "s1")?.name, "first");
+  assert.equal(firstTextChannel(channels, "s2"), undefined);
 });
 
 test("empty categories show only when asked for, and new items go last", () => {
