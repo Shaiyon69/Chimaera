@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { themeRow, type ChatLook } from "./chat-look-core";
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
@@ -117,7 +118,10 @@ export const changePassword = async (current: string, next: string) => {
 // supabase-js returns its error instead of throwing, and offline the session stays.
 export const signOut = async () => {
   await disablePush();
-  const { error } = await messapp.auth.signOut();
+  // Leaving a browser must not sign out the person's PC and phone.
+  const { error } = await messapp.auth.signOut({
+    scope: isWebsite ? "local" : "global",
+  });
   if (error) throw error;
   chatFiles.clear();
 };

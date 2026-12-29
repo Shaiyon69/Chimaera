@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
@@ -41,7 +42,8 @@ export type FriendsStatus = "loading" | "ready" | "error";
  * key vault stays, as on a Messapp sign-out: Messapp desktop and Purrch on this PC use it. */
 export const logoutMessapp = async (userId: string | null) => {
   try {
-    const token = await currentAccessToken();
+    // The website never had the old key entry.
+    const token = isWebsite ? null : await currentAccessToken();
     if (token) await window.electron.clearMessappKey(token);
   } catch (err) {
     logger.error("Failed to clear saved key", err);

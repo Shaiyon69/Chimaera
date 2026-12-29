@@ -1,74 +1,12 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
 
-import { Button, TextField } from "@renderer/components";
 import { useLibrary, useUserDetails } from "@renderer/hooks";
-import chimaeraIcon from "@renderer/assets/icons/chimaera.png";
 import { resolveImageSource } from "@renderer/components/game-art/image-source";
-import { signIn } from "./messapp/api";
-import { AUTH_ERROR_KEYS, classifyAuthError } from "./messapp/errors";
+import { AuthForm } from "./auth-form";
 import { useMessappUserId } from "./messapp/use-messapp";
 import "./friends.scss";
 import "./sign-in.scss";
-
-function AuthForm() {
-  const { t } = useTranslation("messapp");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  // Set by the suspension check, which signed this person out.
-  const { state } = useLocation();
-  const [error, setError] = useState<string | null>(
-    state?.suspended ? t("account_suspended") : null
-  );
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-
-    try {
-      await signIn(email, password);
-    } catch (err) {
-      // Never surface the raw SDK message; map what we recognize, fall back to one calm string.
-      setError(t(AUTH_ERROR_KEYS[classifyAuthError(err)]));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form className="sign-in__form" onSubmit={submit}>
-      <img className="sign-in__logo" src={chimaeraIcon} alt="" />
-      <h1 className="sign-in__title">{t("sign_in_title")}</h1>
-      <p className="sign-in__hint">{t("sign_in_description")}</p>
-      <TextField
-        label={t("email")}
-        type="email"
-        autoComplete="username"
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-      />
-      <TextField
-        label={t("password")}
-        type="password"
-        autoComplete="current-password"
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-        error={error}
-      />
-      <Button
-        type="submit"
-        className="sign-in__submit"
-        disabled={busy || !email || !password}
-      >
-        {t(busy ? "signing_in" : "sign_in")}
-      </Button>
-      <p className="sign-in__help">{t("forgot_password")}</p>
-    </form>
-  );
-}
 
 const MAX_ART = 3;
 const ART_MS = 9000;
@@ -126,6 +64,8 @@ function SignInBackdrop() {
 /** The MESSAPP sign-in, opened from the profile button; leaves for the profile once signed in. */
 export default function SignIn() {
   const navigate = useNavigate();
+  // Set by the suspension check, which signed this person out.
+  const { state } = useLocation();
   const userId = useMessappUserId();
   const { userDetails } = useUserDetails();
 
@@ -139,7 +79,7 @@ export default function SignIn() {
   return (
     <div className="sign-in">
       <SignInBackdrop />
-      <AuthForm />
+      <AuthForm suspended={Boolean(state?.suspended)} />
     </div>
   );
 }
