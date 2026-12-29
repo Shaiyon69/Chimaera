@@ -8,6 +8,8 @@ interface LibraryChipProps {
   icon: ReactNode;
   count?: number;
   on: boolean;
+  /** Fills its column, so there is room for the name on phones too. */
+  wide?: boolean;
   onClick: () => void;
 }
 
@@ -16,9 +18,10 @@ export function LibraryChip({
   icon,
   count,
   on,
+  wide,
   onClick,
 }: Readonly<LibraryChipProps>) {
-  const iconOnly = isMobile && !on;
+  const iconOnly = isMobile && !on && !wide;
 
   return (
     <button
@@ -26,6 +29,7 @@ export function LibraryChip({
       className={cn("library__chip", {
         "library__chip--on": on,
         "library__chip--icon": iconOnly,
+        "library__chip--wide": wide,
       })}
       aria-pressed={on}
       aria-label={iconOnly ? label : undefined}
