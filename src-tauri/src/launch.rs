@@ -427,36 +427,56 @@ fn umu_hooks(app: &AppHandle, key: &str) -> crate::umu_launch::Hooks {
     }
 }
 
-fn path_key(path: &str) -> String {
-    path.replace('/', "\\").to_lowercase()
+/// `closeGame`: ends every process the watcher counts as this game's session.
+pub fn close_game(app: &AppHandle, shop: &str, object_id: &str) -> Result<Value, String> {
+    let key = game_key(shop, object_id);
+    let all = app.state::<Store>().entries("games")?;
+    if let Some(emulator) = app.state::<crate::classics_launch::EmulatorPids>().pid(&key) {
+        ask_to_quit(emulator);
+    }
+    close_games(&crate::watcher::session_programs(app, &all, &key));
+    crate::watcher::follow_close(app, key);
+    Ok(Value::Null)
 }
 
-/// `closeGame`: kills the processes running the game's exe or tracking exes.
-// shortcut: no emulator sessions yet.
-pub fn close_game(store: &Store, shop: &str, object_id: &str) -> Result<Value, String> {
-    let game = store.get("games", &game_key(shop, object_id))?;
-    if game.is_null() {
-        return Ok(Value::Null);
+pub(crate) fn close_games(games: &[Value]) {
+    let games: Vec<Value> = games.iter().filter(|game| can_close(game)).cloned().collect();
+    each_process(&crate::watcher::game_pids(&games, None), |process| process.kill());
+}
+
+/// A batch file with no exe to track counts everything in its folder as the game. That is only
+/// safe to kill where the folder is known not to be a shared one.
+fn can_close(game: &Value) -> bool {
+    let tracks = game["trackingExecutablePaths"].as_array().is_some_and(|paths| paths.iter().any(|p| p.as_str().is_some_and(|p| !p.is_empty())));
+    let exe = game["executablePath"].as_str().unwrap_or_default();
+    tracks || !is_batch_file(exe) || crate::watcher::linux_game_folder(exe).is_some()
+}
+
+/// Emulators write their saves on the way out, so they are asked to quit, never killed.
+#[cfg(unix)]
+fn ask_to_quit(emulator: u32) {
+    each_process(&crate::watcher::game_pids(&[], Some(emulator)), |process| process.kill_with(sysinfo::Signal::Term).unwrap_or(false));
+}
+
+#[cfg(windows)]
+fn ask_to_quit(emulator: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Without /F, taskkill closes the windows as their X button does.
+    if let Err(error) = std::process::Command::new("taskkill").args(["/PID", &emulator.to_string(), "/T"]).creation_flags(CREATE_NO_WINDOW).status() {
+        eprintln!("[launch] could not close the emulator: {error}");
     }
-    let mut targets: Vec<String> = game["trackingExecutablePaths"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p| !p.is_empty()).map(path_key).collect();
-    if let Some(exe) = game["executablePath"].as_str().filter(|e| !is_batch_file(e)) {
-        targets.push(path_key(exe));
-    }
+}
+
+fn each_process(pids: &std::collections::HashSet<u32>, end: impl Fn(&sysinfo::Process) -> bool) {
+    let pids: Vec<sysinfo::Pid> = pids.iter().map(|pid| sysinfo::Pid::from_u32(*pid)).collect();
     let mut system = sysinfo::System::new();
-    system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always));
-    let folder = game["executablePath"].as_str().and_then(crate::watcher::linux_game_folder);
-    if folder.is_some() {
-        system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always).with_cwd(sysinfo::UpdateKind::Always));
-    }
-    let in_game_folder = |p: Option<&Path>| p.zip(folder.as_deref()).is_some_and(|(p, f)| crate::watcher::in_folder(&path_key(&p.to_string_lossy()), f));
-    // sysinfo lists every thread too; killing the process ends them, so only processes are sent the signal.
-    for process in system.processes().values().filter(|p| p.thread_kind().is_none()) {
-        let matched = process.exe().is_some_and(|exe| targets.contains(&path_key(&exe.to_string_lossy()))) || in_game_folder(process.exe()) || in_game_folder(process.cwd());
-        if matched && !process.kill() {
-            eprintln!("[launch] could not kill pid {}", process.pid());
+    system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&pids), true, sysinfo::ProcessRefreshKind::nothing());
+    for process in pids.iter().filter_map(|pid| system.process(*pid)) {
+        if !end(process) {
+            eprintln!("[launch] could not end pid {}", process.pid());
         }
     }
-    Ok(Value::Null)
 }
 
 /// The "launching game" splash: hidden until its page calls showGameLauncherWindow.
@@ -525,6 +545,65 @@ pub async fn image_data_url(url: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in for a game: `sleep`, run from `program` under the name and folder a game would have.
+    #[cfg(target_os = "linux")]
+    fn stand_in(program: &Path, arg0: &str, cwd: &Path) -> std::process::Child {
+        use std::os::unix::process::CommandExt;
+        for dir in [program.parent().unwrap(), cwd] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::copy("/usr/bin/sleep", program).unwrap();
+        std::process::Command::new(program).arg0(arg0).arg("30").current_dir(cwd).spawn().unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn ended(child: &mut std::process::Child) -> bool {
+        let ended = (0..20).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            child.try_wait().unwrap().is_some()
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        ended
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn closing_ends_what_the_watcher_counts_as_the_game() {
+        let root = std::env::temp_dir().join(format!("chimaera-close-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("game");
+        // A wine game that works from a folder outside its own, so only argv[0] names it.
+        let mut wine = stand_in(&root.join("wine/sleep"), &format!("Z:{}", game_dir.join("v1/game.exe").to_string_lossy().replace('/', "\\")), &root.join("data"));
+        // The user's own terminal, open in the game's folder.
+        let mut terminal = stand_in(&root.join("bin/term"), "term", &game_dir);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let game = json!({ "executablePath": game_dir.join("play.sh") });
+        close_games(&[game]);
+        let (wine, terminal) = (ended(&mut wine), ended(&mut terminal));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!((wine, terminal), (true, false), "(game closed, terminal closed)");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_emulator_is_asked_to_quit_and_can_still_save() {
+        let saved = std::env::temp_dir().join(format!("chimaera-save-{}", uuid::Uuid::new_v4()));
+        let script = format!("trap 'echo saved > {}; exit' TERM; sleep 30 & wait", saved.display());
+        let mut emulator = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        ask_to_quit(emulator.id());
+        assert!(ended(&mut emulator));
+        std::fs::remove_file(&saved).expect("the emulator had no chance to save");
+    }
+
+    #[test]
+    fn closing_never_claims_a_shared_folder() {
+        let home = std::env::home_dir().unwrap();
+        assert!(!can_close(&json!({ "executablePath": home.join("play.bat") })));
+        assert!(can_close(&json!({ "executablePath": home.join("play.bat"), "trackingExecutablePaths": ["/g/a.exe"] })));
+        assert!(can_close(&json!({ "executablePath": "/g/a.exe" })));
+    }
 
     #[test]
     fn linux_launch_routes() {

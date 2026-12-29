@@ -374,8 +374,7 @@ pub fn running_programs(app: &AppHandle) -> Result<Vec<Program>, String> {
     let all = app.state::<Store>().entries("games")?;
     let keys = running.as_array().into_iter().flatten().filter_map(|session| session["id"].as_str());
     let program = |key: &str| {
-        let mut games = crate::watcher::session_games(&all, key);
-        games.extend(crate::bundled_games::session_binaries(app, key).into_iter().map(|exe| json!({ "executablePath": exe })));
+        let games = crate::watcher::session_programs(app, &all, key);
         // A classic has no program of its own: its emulator's window is the game.
         let emulator = app.state::<crate::classics_launch::EmulatorPids>().pid(key);
         let pids = crate::watcher::game_pids(&games, emulator);

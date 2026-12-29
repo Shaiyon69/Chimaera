@@ -14,6 +14,9 @@ use crate::store::Store;
 
 const INTERVAL: Duration = Duration::from_secs(2);
 
+/// Runs the next tick now instead of at the end of `INTERVAL`.
+static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 pub struct Session {
     first: Instant,
     last: Instant,
@@ -99,7 +102,8 @@ pub fn close_session(store: &Store, key: &str, session: Session, now: Instant) -
 pub(crate) fn running_exes(system: &mut sysinfo::System) -> HashSet<String> {
     // Always, not OnlyIfNotSet: sysinfo keys processes by PID only, and Windows recycles PIDs
     // within the 2 s tick, so a cached exe makes an unrelated process look like a game.
-    let kind = sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always);
+    // Without tasks: Linux lists every thread as a process, five times the work for the same keys.
+    let kind = sysinfo::ProcessRefreshKind::nothing().without_tasks().with_exe(sysinfo::UpdateKind::Always);
     let kind = if cfg!(windows) { kind } else { kind.with_cwd(sysinfo::UpdateKind::Always).with_cmd(sysinfo::UpdateKind::Always) };
     system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, kind);
     system.processes().values().flat_map(process_keys).collect()
@@ -125,7 +129,7 @@ pub fn game_pids(games: &[Value], launched: Option<u32>) -> HashSet<u32> {
         let keys = process_keys(p).into_iter().collect();
         games.iter().any(|game| game_matches(game, &keys))
     };
-    let mut pids: HashSet<u32> = system.processes().iter().filter(|(_, p)| matches(p)).map(|(pid, _)| pid.as_u32()).collect();
+    let mut pids: HashSet<u32> = system.processes().iter().filter(|(_, p)| p.thread_kind().is_none() && matches(p)).map(|(pid, _)| pid.as_u32()).collect();
     if let Some(root) = launched {
         let parents = system.processes().iter().filter_map(|(pid, p)| Some((pid.as_u32(), p.parent()?.as_u32()))).collect();
         pids.extend(with_descendants(root, &parents));
@@ -150,6 +154,13 @@ pub fn session_games(games: &[(String, Value)], key: &str) -> Vec<Value> {
     let live: Vec<(String, Value)> = games.iter().filter(|(_, g)| !g["isDeleted"].as_bool().unwrap_or(false)).cloned().collect();
     let winners = group_winners(&live);
     live.into_iter().filter(|(k, _)| k == key || winners.get(k).is_some_and(|winner| winner == key)).map(|(_, game)| game).collect()
+}
+
+/// `session_games`, with the engine behind a bundled game's session.
+pub fn session_programs(app: &AppHandle, games: &[(String, Value)], key: &str) -> Vec<Value> {
+    let mut programs = session_games(games, key);
+    programs.extend(crate::bundled_games::session_binaries(app, key).into_iter().map(|exe| json!({ "executablePath": exe })));
+    programs
 }
 
 /// hasLinuxCompatibilityProcessMatch: only a Windows program under wine stands for the game by its
@@ -182,8 +193,8 @@ pub fn linux_game_folder(exe: &str) -> Option<String> {
         return None;
     }
     let dir = steam_install_root(exe).or_else(|| std::path::Path::new(exe).parent().filter(|d| d.components().count() > 2).map(|d| d.to_path_buf()))?;
-    // A script kept in the home folder would claim every program under it.
-    if is_shell_script(exe) && std::env::home_dir().is_some_and(|home| home == dir) {
+    // A game kept right in the home folder would claim every program under it.
+    if std::env::home_dir().is_some_and(|home| home.starts_with(&dir)) {
         return None;
     }
     let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
@@ -308,12 +319,26 @@ fn tick(app: &AppHandle, running: &HashSet<String>, pids: &HashSet<u32>, was_idl
     Ok(())
 }
 
+/// After Close: checks every quarter second, for up to 5 s, so the game shows as ended once it is gone.
+pub fn follow_close(app: &AppHandle, key: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if !app.state::<Sessions>().contains(&key) {
+                return;
+            }
+            WAKE.notify_one();
+        }
+    });
+}
+
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut system = sysinfo::System::new();
         let mut was_idle = false;
         loop {
-            tokio::time::sleep(INTERVAL).await;
+            let _ = tokio::time::timeout(INTERVAL, WAKE.notified()).await;
             let running = running_exes(&mut system);
             let pids: HashSet<u32> = system.processes().keys().map(|p| p.as_u32()).collect();
             if let Err(error) = tick(&app, &running, &pids, &mut was_idle) {
@@ -381,6 +406,7 @@ mod tests {
         assert_eq!(wine_exe_key(r"C:\windows\system32\explorer.exe"), None);
         let home = std::env::home_dir().unwrap();
         assert_eq!(linux_game_folder(&home.join("play.sh").to_string_lossy()), None);
+        assert_eq!(linux_game_folder(&home.join("game.exe").to_string_lossy()), None);
     }
 
     #[test]
@@ -488,5 +514,17 @@ mod tests {
         assert_eq!(store.get("games", "steam:1").unwrap()["playTimeInMilliseconds"], 2000.0);
         let record = store.get("playSessions", "1793404800000").unwrap();
         assert_eq!((record["durationMs"].as_u64(), record["endedAt"].as_u64()), (Some(5000), Some(1_793_404_805_000)));
+    }
+
+    #[test]
+    fn threads_are_not_listed_as_processes() {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || wait.recv());
+        let mut system = sysinfo::System::new();
+        running_exes(&mut system);
+        assert!(system.process(sysinfo::Pid::from_u32(std::process::id())).is_some());
+        assert!(system.processes().values().all(|p| p.thread_kind() != Some(sysinfo::ThreadKind::Userland)));
+        drop(stop);
+        let _ = thread.join().unwrap();
     }
 }

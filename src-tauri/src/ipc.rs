@@ -575,7 +575,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         }
         "addScannedGames" => scan::add_scanned(app, args.first().unwrap_or(&Value::Null)).await,
         "importLauncherGames" => launcher_import::import_games(app, args.first().unwrap_or(&Value::Null)).await,
-        "closeGame" => launch::close_game(&app.state::<Store>(), shop(args), object_id(args)),
+        "closeGame" => launch::close_game(app, shop(args), object_id(args)),
         "getGameLauncherStatuses" => Ok(app.state::<LauncherStatuses>().get(&games::game_key(shop(args), object_id(args)))),
         "showGameLauncherWindow" => {
             if let Some(launcher) = app.get_webview_window(launch::LAUNCHER_LABEL) {

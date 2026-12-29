@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::launch::{resolve_launch_command, LaunchCommand};
-use crate::store::Store;
 use crate::umu_launch::{Hooks, UmuStatus};
 
 fn library_game(key: &str) -> Option<Value> {
@@ -33,13 +32,6 @@ fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> Option<Duration>
         std::thread::sleep(Duration::from_secs(1));
     }
     None
-}
-
-fn close(key: &str, game: &Value) {
-    let store = Store::memory().unwrap();
-    store.put("games", key, game).unwrap();
-    let (shop, id) = key.split_once(':').unwrap();
-    crate::launch::close_game(&store, shop, id).unwrap();
 }
 
 fn scratch() -> PathBuf {
@@ -96,7 +88,7 @@ fn umu_game(key: &str) {
     eprintln!("{key}: watcher saw the game after {:?} (launch at {:?})", seen_after, started.elapsed());
     std::thread::sleep(Duration::from_secs(10));
     let still_running = detected(&game);
-    close(key, &game);
+    crate::launch::close_games(std::slice::from_ref(&game));
     let exited = exit_rx.recv_timeout(Duration::from_secs(60));
     let gone = wait_for(Duration::from_secs(30), || !detected(&game));
     let log_text = std::fs::read_to_string(&log).unwrap_or_default();
@@ -104,7 +96,7 @@ fn umu_game(key: &str) {
     eprintln!("{key}: log tail:\n{}", log_text.lines().rev().take(15).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
     assert!(seen_after.is_some(), "{key}: the watcher never saw the game");
     assert!(still_running, "{key}: the game quit on its own within 10 s");
-    assert!(gone.is_some(), "{key}: close_game left the game running");
+    assert!(gone.is_some(), "{key}: close_games left the game running");
     assert!(exited.is_ok(), "{key}: umu-run was not reaped after close");
     assert!(!statuses.lock().unwrap().iter().any(|s| matches!(s, UmuStatus::Failed(_))), "{key}: a failure was reported");
 }
@@ -125,7 +117,7 @@ fn steam_game(key: &str) {
     let in_game_dir: Vec<&String> = running.iter().filter(|r| r.contains(&crate::watcher::path_key(&root.to_string_lossy()))).collect();
     eprintln!("{key}: watcher saw it after {seen_after:?}; processes in the game folder: {in_game_dir:?}");
     if seen_after.is_some() {
-        close(key, &game);
+        crate::launch::close_games(std::slice::from_ref(&game));
         eprintln!("{key}: gone after close {:?}", wait_for(Duration::from_secs(30), || !detected(&game)));
     }
     assert!(seen_after.is_some(), "{key}: the watcher never saw the game (playtime would stay 0)");

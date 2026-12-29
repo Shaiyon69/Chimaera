@@ -36,6 +36,14 @@ impl EmulatorPids {
         self.lock().get(key).copied()
     }
 
+    /// Its emulator ended. Not when the game has been started again since.
+    fn forget(&self, key: &str, pid: u32) {
+        let mut all = self.lock();
+        if all.get(key) == Some(&pid) {
+            all.remove(key);
+        }
+    }
+
     /// Keys whose emulator still runs; dead entries are dropped.
     pub fn alive(&self, running: &std::collections::HashSet<u32>) -> Vec<String> {
         let mut all = self.lock();
@@ -223,7 +231,7 @@ fn installed_ps3_eboot(executable: Option<&str>, title_id: &str) -> Option<PathB
     rpcs3_config_roots(executable).into_iter().map(|r| r.join("dev_hdd0").join("game").join(&id).join("USRDIR").join("EBOOT.BIN")).find(|p| p.exists())
 }
 
-fn spawn_detached(exe: &Path, args: &[String]) -> std::io::Result<u32> {
+fn spawn_detached(exe: &Path, args: &[String], on_exit: impl FnOnce(u32) + Send + 'static) -> std::io::Result<u32> {
     let mut command = std::process::Command::new(exe);
     command.args(args).current_dir(exe.parent().unwrap_or(Path::new("."))).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
@@ -233,7 +241,22 @@ fn spawn_detached(exe: &Path, args: &[String]) -> std::io::Result<u32> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
-    command.spawn().map(|child| child.id())
+    let mut child = command.spawn()?;
+    let pid = child.id();
+    // Reaped on its own thread: an unreaped emulator keeps its PID, so its game would run forever.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        on_exit(pid);
+    });
+    Ok(pid)
+}
+
+fn start_emulator(app: &AppHandle, key: &str, exe: &Path, args: &[String]) -> std::io::Result<()> {
+    let (handle, ended) = (app.clone(), key.to_string());
+    // Forgotten at once: the system may give its PID to another program, which Close would then end.
+    let pid = spawn_detached(exe, args, move |pid| handle.state::<EmulatorPids>().forget(&ended, pid))?;
+    app.state::<EmulatorPids>().track(key, pid);
+    Ok(())
 }
 
 fn rpcs3_pids(system: &mut sysinfo::System) -> Vec<sysinfo::Pid> {
@@ -300,7 +323,7 @@ async fn launch_disc(app: &AppHandle, key: &str, system: &str, disc: &str) -> Re
         match installed_ps3_eboot(Some(&exe), &title) {
             Some(eboot) => eboot.to_string_lossy().into_owned(),
             None => {
-                spawn_detached(Path::new(&exe), &["--installpkg".into(), disc.to_string()]).map_err(|_| not_configured())?;
+                spawn_detached(Path::new(&exe), &["--installpkg".into(), disc.to_string()], |_| ()).map_err(|_| not_configured())?;
                 return Err(format!("PKG_INSTALLING: Installing PKG for {system}"));
             }
         }
@@ -312,9 +335,7 @@ async fn launch_disc(app: &AppHandle, key: &str, system: &str, disc: &str) -> Re
 
     mark_played(&store, key, disc)?;
     let binary = config["binary"].as_str().unwrap_or_default();
-    let pid = spawn_detached(Path::new(&exe), &emulator_args(binary, &target)).map_err(|_| not_configured())?;
-    app.state::<EmulatorPids>().track(key, pid);
-    Ok(())
+    start_emulator(app, key, Path::new(&exe), &emulator_args(binary, &target)).map_err(|_| not_configured())
 }
 
 fn retroarch_core(platform: &str) -> &'static str {
@@ -338,9 +359,7 @@ async fn launch_retroarch(app: &AppHandle, key: &str, platform: &str, rom: &str)
     };
     mark_played(&store, key, rom)?;
     let args = vec!["-L".to_string(), core_path.to_string(), rom.to_string(), "-f".to_string()];
-    let pid = spawn_detached(Path::new(&exe), &args).map_err(|_| not_configured())?;
-    app.state::<EmulatorPids>().track(key, pid);
-    Ok(())
+    start_emulator(app, key, Path::new(&exe), &args).map_err(|_| not_configured())
 }
 
 /// openClassicsGame.
@@ -383,6 +402,27 @@ pub async fn open(app: &AppHandle, shop: &str, object_id: &str, disc_path: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ended_emulator_never_drops_a_newer_one() {
+        let emulators = EmulatorPids::default();
+        emulators.track("launchbox:1", 2);
+        emulators.forget("launchbox:1", 1);
+        assert_eq!(emulators.pid("launchbox:1"), Some(2));
+        emulators.forget("launchbox:1", 2);
+        assert_eq!(emulators.pid("launchbox:1"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_emulator_stops_counting_as_running() {
+        let emulators = EmulatorPids::default();
+        emulators.track("launchbox:1", spawn_detached(Path::new("/bin/true"), &[], |_| ()).unwrap());
+        std::thread::sleep(Duration::from_millis(300));
+        let mut system = sysinfo::System::new();
+        crate::watcher::running_exes(&mut system);
+        assert!(emulators.alive(&system.processes().keys().map(|p| p.as_u32()).collect()).is_empty());
+    }
 
     #[test]
     fn maps_retroarch_platforms() {

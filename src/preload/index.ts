@@ -95,6 +95,18 @@ const invokeCloudSaveOperation = async <TResult = SyncGameCloudSaveResult>(
   }
 };
 
+type GamesRunning = Pick<GameRunning, "id" | "sessionDurationInMillis">[];
+
+let gamesRunningRequest: Promise<GamesRunning> | null = null;
+
+// Library rows subscribe together, so they share one request.
+const getGamesRunningOnce = () => {
+  gamesRunningRequest ??= ipcRenderer
+    .invoke("getGamesRunning")
+    .finally(() => (gamesRunningRequest = null)) as Promise<GamesRunning>;
+  return gamesRunningRequest;
+};
+
 contextBridge.exposeInMainWorld("electron", {
   syncGameCloudSave: (
     objectId: string,
@@ -1262,10 +1274,23 @@ contextBridge.exposeInMainWorld("electron", {
       gamesRunning: Pick<GameRunning, "id" | "sessionDurationInMillis">[]
     ) => void
   ) => {
-    const listener = (_event: Electron.IpcRendererEvent, gamesRunning) =>
+    // The running list comes every 2 s, and an empty one only once, so a new
+    // page asks for it. An event that arrives first is newer than the answer.
+    let settled = false;
+    const listener = (_event: Electron.IpcRendererEvent, gamesRunning) => {
+      settled = true;
       cb(gamesRunning);
+    };
     ipcRenderer.on("on-games-running", listener);
-    return () => ipcRenderer.removeListener("on-games-running", listener);
+    getGamesRunningOnce()
+      .then((gamesRunning) => {
+        if (!settled) cb(gamesRunning);
+      })
+      .catch(() => undefined);
+    return () => {
+      settled = true;
+      ipcRenderer.removeListener("on-games-running", listener);
+    };
   },
   onLibraryBatchComplete: (cb: () => void) => {
     const listener = (_event: Electron.IpcRendererEvent) => cb();
