@@ -105,7 +105,8 @@ h2 {
   }
 }
 
-.join {
+// The form on the pages that a link from Shaiyon opens.
+.link-form {
   display: flex;
   flex-direction: column;
   gap: globals.$spacing-unit * 2.5;

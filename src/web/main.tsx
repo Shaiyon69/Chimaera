@@ -8,13 +8,21 @@ import "@fontsource/figtree/600.css";
 import "@fontsource/outfit/500.css";
 import web from "../locales/en/web.json";
 import { inviteToken } from "../shared/invite-link-core";
+import { resetToken } from "../shared/reset-link-core";
 import { ComingPage } from "./coming-page";
 import { JoinPage } from "./join-page";
+import { ResetPage } from "./reset-page";
 import "./web.scss";
 
-const joining = /^\/join\/?$/.test(location.pathname);
-// Kept in memory only, and out of the address bar before anything else runs.
-const token = joining ? inviteToken(location.hash) : null;
+const page = () => {
+  if (/^\/join\/?$/.test(location.pathname))
+    return <JoinPage token={inviteToken(location.hash)} />;
+  if (/^\/reset\/?$/.test(location.pathname))
+    return <ResetPage token={resetToken(location.hash)} />;
+  return <ComingPage />;
+};
+// A token is kept in memory only, and out of the address bar before anything else runs.
+const opened = page();
 if (location.hash) history.replaceState(null, "", location.pathname);
 // A link pasted into this same tab changes only the hash, which does not load the page again.
 window.addEventListener("hashchange", () => location.reload());
@@ -33,7 +41,5 @@ void i18n.use(initReactI18next).init({
 });
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    {joining ? <JoinPage token={token} /> : <ComingPage />}
-  </StrictMode>
+  <StrictMode>{opened}</StrictMode>
 );
