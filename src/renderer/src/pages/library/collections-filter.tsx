@@ -11,7 +11,7 @@ import {
 } from "@primer/octicons-react";
 import cn from "classnames";
 import { useTranslation } from "react-i18next";
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import type { GameCollection } from "@types";
 import { isSmartCollectionId } from "./smart-collections-core";
 import { useCloseOnLibraryScroll } from "./use-close-on-library-scroll";
@@ -70,6 +70,7 @@ export function CollectionsFilter({
   onCreate,
   onCollectionContextMenu,
 }: Readonly<CollectionsFilterProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation(["library", "sidebar"]);
 
   const [open, setOpen, tapTrigger] = useCloseOnLibraryScroll();
@@ -79,7 +80,7 @@ export function CollectionsFilter({
   );
 
   // A phone has no room for the name until a collection is picked.
-  const iconOnly = isMobile && !selectedCollection;
+  const iconOnly = mobileLayout && !selectedCollection;
 
   const TriggerIcon = getTriggerIcon(
     selectedCollection,

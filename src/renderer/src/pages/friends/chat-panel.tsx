@@ -63,7 +63,7 @@ import {
 import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { logger } from "@renderer/logger";
-import { isMobile } from "@renderer/helpers";
+import { isTouch, useMobileLayout } from "@renderer/device";
 import {
   MESSAGE_PAGE_SIZE,
   deleteMessage,
@@ -192,6 +192,7 @@ import { MessageToolbar, type MessageAction } from "./message-toolbar";
 import { useQuickReactions } from "./messapp/quick-reactions";
 import { QuickReactionsModal } from "./quick-reactions-modal";
 import { ReactBar } from "./react-bar";
+import { useKeepPlace } from "./use-keep-place";
 import { useTouchGestures } from "./use-touch-gestures";
 import { SpoilerImage } from "./spoiler-image";
 import { CameraCapture } from "./camera-capture";
@@ -399,6 +400,7 @@ export function ChatPanel({
   onForward,
   onBack,
 }: Readonly<ChatPanelProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("messapp");
   const { t: ts } = useTranslation("chat_security");
   const playtime = playtimeLabel(presence.playing?.startedAt, useMinuteClock());
@@ -489,7 +491,7 @@ export function ChatPanel({
 
   // Phone: the header and composer float over the messages, which pad by their heights.
   useEffect(() => {
-    if (!isMobile || !thread) return;
+    if (!mobileLayout || !thread) return;
     const header = thread.querySelector<HTMLElement>(
       ":scope > .friends__header"
     );
@@ -501,7 +503,7 @@ export function ChatPanel({
     if (header) observer.observe(header);
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
-  }, [thread]);
+  }, [thread, mobileLayout]);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingBlock, setConfirmingBlock] = useState(false);
   const [reporting, setReporting] = useState<{
@@ -1209,6 +1211,7 @@ export function ChatPanel({
   // Images finish loading, and bars open above the composer, after the jump to the
   // newest message, so follow every size change until the user scrolls up.
   const unlocked = e2ee ? e2eeReady : keyring !== null;
+  useKeepPlace(messagesRef, pinnedRef, unlocked);
   useEffect(() => {
     const el = messagesRef.current;
     if (!el || !linesRef.current) return;
@@ -1228,7 +1231,7 @@ export function ChatPanel({
 
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [draft]);
+  }, [draft, mobileLayout]);
 
   const olderThan = async (room: string, line: ChatLine) => {
     if (e2ee) {
@@ -1403,7 +1406,7 @@ export function ChatPanel({
       recordingBarRef.current
         ?.querySelector<HTMLElement>(".friends__send-button")
         ?.focus();
-    } else if (wasRecordingRef.current && !isMobile) {
+    } else if (wasRecordingRef.current && !isTouch) {
       draftRef.current?.focus();
     }
     wasRecordingRef.current = recording;
@@ -1623,7 +1626,7 @@ export function ChatPanel({
         ]
       : []),
     // The phone's bar has no room for this one beside the text.
-    ...(isMobile && draft.trim()
+    ...(mobileLayout && draft.trim()
       ? [
           {
             key: "effects",
@@ -2975,7 +2978,7 @@ export function ChatPanel({
                       data-gesture-id={line.status ? undefined : line.id}
                       data-mine={line.mine}
                       onClick={
-                        isMobile
+                        mobileLayout
                           ? (event) => rowRef.current.tapMessage(event, line)
                           : undefined
                       }
@@ -3166,7 +3169,7 @@ export function ChatPanel({
                       ) : line.status === "sending" ? (
                         <span className="friends__time">{t("sending")}</span>
                       ) : (
-                        isMobile && time
+                        mobileLayout && time
                       )}
                       {seen?.id === line.id && (
                         <span
@@ -3247,7 +3250,7 @@ export function ChatPanel({
         // Holding a button moves the focus to it, which closes the phone's keyboard, so the text takes it back.
         onFocus={(event) => {
           if (
-            isMobile &&
+            isTouch &&
             !recording &&
             event.relatedTarget === draftRef.current &&
             (event.target as HTMLElement).closest("button") &&
@@ -3503,7 +3506,7 @@ export function ChatPanel({
           >
             <PlusIcon size={20} />
           </Button>
-          {isMobile && (
+          {mobileLayout && (
             <Button
               theme="outline"
               aria-label={t("camera")}
@@ -3526,7 +3529,7 @@ export function ChatPanel({
               <Mic size={16} />
             </Button>
           )}
-          {draft.trim() && !isMobile && (
+          {draft.trim() && !mobileLayout && (
             <Button
               theme="outline"
               aria-label={t("effects")}
@@ -3590,7 +3593,7 @@ export function ChatPanel({
                 }
                 if (
                   event.key === "Tab" ||
-                  (event.key === "Enter" && !event.shiftKey && !isMobile)
+                  (event.key === "Enter" && !event.shiftKey && !isTouch)
                 ) {
                   event.preventDefault();
                   pickMention(suggestions[suggested].username);
@@ -3621,7 +3624,7 @@ export function ChatPanel({
               // Enter sends, Shift+Enter breaks the line; skip while an IME is composing.
               // A phone has no Shift+Enter, so there Enter breaks the line, as in Messenger.
               if (
-                !isMobile &&
+                !isTouch &&
                 event.key === "Enter" &&
                 !event.shiftKey &&
                 !event.nativeEvent.isComposing

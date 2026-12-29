@@ -28,7 +28,7 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp, isTouch } from "@renderer/device";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 
@@ -217,7 +217,7 @@ function Controls({ call }: Readonly<{ call: CallState }>) {
       >
         {tracks.camera ? <Video size={20} /> : <VideoOff size={20} />}
       </Control>
-      {isMobile && tracks.camera && (
+      {isTouch && tracks.camera && (
         <Control label={t("call_flip_camera")} onClick={flipCamera}>
           <SwitchCamera size={20} />
         </Control>
@@ -325,7 +325,7 @@ function Tile({
         )}
         <span>{title}</span>
       </span>
-      {volume !== undefined && !isMobile && (
+      {volume !== undefined && !isTouch && (
         <label className="call__volume">
           <Volume2 size={14} aria-hidden="true" />
           <input
@@ -615,7 +615,7 @@ function IncomingCard({
   useEffect(() => {
     const sound = () => {
       // The phone's own notification rings in the background.
-      if (!(isMobile && document.hidden)) playRing();
+      if (!(isAndroidApp && document.hidden)) playRing();
     };
     sound();
     const timer = setInterval(sound, RING_SOUND_MS);

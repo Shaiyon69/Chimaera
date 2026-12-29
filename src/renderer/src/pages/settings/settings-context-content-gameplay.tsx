@@ -1,4 +1,4 @@
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -214,7 +214,7 @@ export function SettingsContextContentGameplay() {
       </div>
 
       {/* Steam files, souvenirs and screenshots come from PC games. */}
-      {!isMobile && (
+      {!isAndroidApp && (
         <div className="settings-context-panel__group">
           <h3>{t("gameplay_metadata")}</h3>
 
@@ -414,7 +414,7 @@ export function SettingsContextContentGameplay() {
       </div>
 
       {/* A phone runs no emulators, so it has no classics. */}
-      {!isMobile && (
+      {!isAndroidApp && (
         <div className="settings-context-panel__group">
           <h3>{t("classics_appearance")}</h3>
 

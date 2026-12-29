@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { useRemotePcs } from "../friends/messapp/device-remote";
@@ -27,7 +27,7 @@ export function PcRemoteProvider({
 }: Readonly<{ userId: string | null; children: ReactNode }>) {
   const { t } = useTranslation("my_pc");
   const { showSuccessToast, showErrorToast, showWarningToast } = useToast();
-  const phoneUserId = isMobile ? userId : null;
+  const phoneUserId = isAndroidApp ? userId : null;
   const { pcs, send } = useRemotePcs(phoneUserId);
   const [rows, setRows] = useState(NO_ROWS);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -89,7 +89,7 @@ export function PcRemoteProvider({
 
   const value = useMemo(
     () =>
-      isMobile
+      isAndroidApp
         ? { pcs, installed, rows, latest, pendingKey, run, explainOffline }
         : null,
     [pcs, installed, rows, latest, pendingKey, run, explainOffline]

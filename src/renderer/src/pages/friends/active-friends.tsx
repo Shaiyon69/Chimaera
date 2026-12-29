@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import cn from "classnames";
 
 import { GameArt } from "@renderer/components/game-art/game-art";
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import type { MessappProfile } from "./messapp/api";
 import { steamArt } from "./messapp/friend-profile-core";
@@ -137,9 +137,11 @@ function CardBody({
 export function ActiveFriends<T extends { profile: MessappProfile }>({
   friends,
   presenceOf,
-  isCompact = isMobile,
+  isCompact: compactAnyway,
   onSelect,
 }: Readonly<ActiveFriendsProps<T>>) {
+  const mobileLayout = useMobileLayout();
+  const isCompact = compactAnyway ?? mobileLayout;
   const { t } = useTranslation("messapp");
   if (!friends.length) return null;
 

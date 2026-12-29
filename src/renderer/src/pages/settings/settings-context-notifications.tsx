@@ -1,4 +1,4 @@
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import {
   useCallback,
   useContext,
@@ -121,7 +121,7 @@ export function SettingsContextNotifications() {
         <h3>{t("library_notifications")}</h3>
 
         {/* A phone downloads no PC games. */}
-        {!isMobile && (
+        {!isAndroidApp && (
           <>
             <CheckboxField
               label={t("enable_download_notifications")}
@@ -197,7 +197,7 @@ export function SettingsContextNotifications() {
       </div>
 
       {/* Achievements come from PC games tracked on this machine. */}
-      {!isMobile && (
+      {!isAndroidApp && (
         <div className="settings-context-panel__group">
           <h3>{t("achievement_notifications")}</h3>
 

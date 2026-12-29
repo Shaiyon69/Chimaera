@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import cn from "classnames";
-import { isMobile } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 
 interface LibraryChipProps {
   label: string;
@@ -21,7 +21,8 @@ export function LibraryChip({
   wide,
   onClick,
 }: Readonly<LibraryChipProps>) {
-  const iconOnly = isMobile && !on && !wide;
+  const mobileLayout = useMobileLayout();
+  const iconOnly = mobileLayout && !on && !wide;
 
   return (
     <button
@@ -35,7 +36,7 @@ export function LibraryChip({
       aria-label={iconOnly ? label : undefined}
       onClick={onClick}
     >
-      {isMobile && icon}
+      {mobileLayout && icon}
       {!iconOnly && label}
       {!iconOnly && count !== undefined && (
         <span className="library__chip-count">{count}</span>

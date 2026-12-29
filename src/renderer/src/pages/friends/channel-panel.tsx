@@ -32,7 +32,7 @@ import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refr
 import { Button, ConfirmationModal } from "@renderer/components";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { formatBytes } from "@shared";
-import { isMobile } from "@renderer/helpers";
+import { isTouch, useMobileLayout } from "@renderer/device";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { ChatFile } from "./chat-file";
@@ -118,6 +118,7 @@ import { PhotoViewer } from "./photo-viewer";
 import { PollCard, PollModal } from "./server-poll";
 import { SpoilerImage } from "./spoiler-image";
 import { useKeyboardImages } from "./use-keyboard-images";
+import { useKeepPlace } from "./use-keep-place";
 import { useTouchGestures } from "./use-touch-gestures";
 
 const STICK_TO_BOTTOM_PX = 80;
@@ -335,7 +336,7 @@ function Composer({
             if (onEditLast()) event.preventDefault();
           } else if (
             // A phone has no Shift+Enter, so there Enter breaks the line.
-            !isMobile &&
+            !isTouch &&
             event.key === "Enter" &&
             !event.shiftKey &&
             !event.nativeEvent.isComposing
@@ -410,7 +411,7 @@ export function ChannelPanel(props: Readonly<ChannelPanelProps>) {
   // shortcut: coming back lands on the newest messages. Restore the place if people ask.
   const show = useCallback((next: string | null) => {
     flushSync(() => setThreadId(next));
-    if (next || !isMobile) {
+    if (next || !isTouch) {
       document
         .querySelector<HTMLElement>(
           next ? "[data-thread-back]" : ".friends__input"
@@ -445,6 +446,7 @@ function Conversation({
   onBack,
   onThread,
 }: Readonly<ConversationProps>) {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation("messapp");
   const { showErrorToast } = useToast();
   const channelId = channel.id;
@@ -526,6 +528,7 @@ function Conversation({
   const composedRef = useRef<Composing | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  useKeepPlace(messagesRef, pinnedRef);
   const prependFromRef = useRef<number | null>(null);
   const votesRef = useRef(Promise.resolve());
   /** The time of the newest message when the open poll dialog first tried to send. */
@@ -932,7 +935,7 @@ function Conversation({
       const prepared = await prepareFile(file);
       if (!aliveRef.current) return;
       setPending(prepared);
-      if (!isMobile) inputRef.current?.focus();
+      if (!isTouch) inputRef.current?.focus();
     } catch (err) {
       if (!aliveRef.current) return;
       setError(
@@ -1135,7 +1138,7 @@ function Conversation({
   // Phone: the header and composer float over the messages, which pad by their heights.
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!isMobile || !root) return;
+    if (!mobileLayout || !root) return;
     const header = root.querySelector<HTMLElement>(":scope > .friends__header");
     const dock = root.querySelector<HTMLElement>(":scope > .friends__dock");
     const observer = new ResizeObserver(() => {
@@ -1145,7 +1148,7 @@ function Conversation({
     if (header) observer.observe(header);
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
-  }, [root]);
+  }, [root, mobileLayout]);
 
   const dayLabel = (iso: string) => {
     const diff = dayDiff(iso);
@@ -1329,7 +1332,7 @@ function Conversation({
             </button>
           </span>
         )}
-        {isMobile && endsGroup && !line.status && time}
+        {mobileLayout && endsGroup && !line.status && time}
       </div>
     );
   };

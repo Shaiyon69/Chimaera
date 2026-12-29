@@ -1,4 +1,4 @@
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { useTranslation } from "react-i18next";
 import { SettingsDebrid } from "./settings-debrid";
 import { SettingsDiscord } from "./settings-discord";
@@ -17,7 +17,7 @@ export function SettingsContextIntegrations() {
       <SettingsEpic />
 
       {/* Discord presence, mods and debrid downloads are PC-only. */}
-      {!isMobile && (
+      {!isAndroidApp && (
         <>
           <div className="settings-context-panel__group">
             <h3>{t("discord_rich_presence")}</h3>

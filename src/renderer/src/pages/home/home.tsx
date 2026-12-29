@@ -22,7 +22,8 @@ import {
   useStoreRows,
   type StoreRowKey,
 } from "@renderer/hooks/use-store-rows";
-import { buildGameDetailsPath, isMobile } from "@renderer/helpers";
+import { buildGameDetailsPath } from "@renderer/helpers";
+import { isMobileLayout, useMobileLayout } from "@renderer/device";
 import { ArtFallback } from "@renderer/components/art-fallback/art-fallback";
 import { tintFromArt } from "@renderer/components/game-art/art-accent";
 import { GameArt } from "@renderer/components/game-art/game-art";
@@ -45,15 +46,15 @@ const ROW_SIZES: Record<StoreRowKey, number> = {
 };
 const PHONE_ROW_SIZE = 10;
 const rowSize = (key: StoreRowKey) =>
-  isMobile ? PHONE_ROW_SIZE : ROW_SIZES[key];
+  isMobileLayout() ? PHONE_ROW_SIZE : ROW_SIZES[key];
 
 /** Rows led by one big card. */
 const LEAD_ROWS = new Set<StoreRowKey>(["topSellers", "newReleases"]);
 const isLead = (key: StoreRowKey, index: number) =>
-  !isMobile && index === 0 && LEAD_ROWS.has(key);
+  !isMobileLayout() && index === 0 && LEAD_ROWS.has(key);
 /** Phones swipe through these rows, so every card in them is big. */
 const isBig = (key: StoreRowKey, index: number) =>
-  isMobile ? LEAD_ROWS.has(key) : isLead(key, index);
+  isMobileLayout() ? LEAD_ROWS.has(key) : isLead(key, index);
 
 /** Same boxes as a store card: art, title, price. Not a button, so it skips the enter animation. */
 const cardSkeletons = (key: StoreRowKey) =>
@@ -76,7 +77,7 @@ const cardSkeletons = (key: StoreRowKey) =>
     </div>
   ));
 // Desktop hides the covers past its one row (home.scss), so this is the widest row.
-const RECENT_GAMES = isMobile ? 8 : 12;
+const RECENT_GAMES = isMobileLayout() ? 8 : 12;
 const LIBRARY_WAIT_MS = 1000;
 // Steam leads its store with the big featured capsules.
 const ROW_ORDER: StoreRowKey[] = [
@@ -93,6 +94,7 @@ const ROW_LABELS: Record<StoreRowKey, string> = {
 };
 
 export default function Home() {
+  const mobileLayout = useMobileLayout();
   const { t } = useTranslation(["home", "store_prices"]);
   const navigate = useNavigate();
   const location = useLocation();
@@ -242,7 +244,7 @@ export default function Home() {
     </div>
   );
   // The PC shows them beside the first heading; phones, or a store with no rows, on their own.
-  const toolsInRow = !isMobile && rows.length > 0;
+  const toolsInRow = !mobileLayout && rows.length > 0;
 
   const homeRef = useRef<HTMLElement>(null);
   useEnterOnScroll(homeRef, ".home__cards > button");

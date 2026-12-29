@@ -65,6 +65,7 @@ function renderCard(
       resolveImageSource: (url?: string | null) => url ?? "",
     },
     "@shared": { getDisplayedPlayTimeInMilliseconds: () => 0 },
+    "@renderer/device": { isMobileLayout: () => false },
     "@renderer/helpers": {
       CLASSICS_PS_PLATFORM_LABELS: {},
       isGameReadyToPlay: (game: Record<string, unknown>) => game.isInstalled,

@@ -47,9 +47,9 @@ import { useCollectionContextMenu } from "@renderer/context";
 import {
   getGameCollectionIds,
   isGameInstalled,
-  isMobile,
   sortLibraryGames,
 } from "@renderer/helpers";
+import { useMobileLayout } from "@renderer/device";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { GraphicsBulkModal } from "./graphics-bulk-modal";
 import { ImportLauncherGamesModal } from "./import-launcher-games-modal";
@@ -160,6 +160,7 @@ const SORT_OPTIONS: SortOption[] = [
 ];
 
 export default function Library() {
+  const mobileLayout = useMobileLayout();
   const { library: ownLibrary, updateLibrary } = useLibrary();
   const remote = usePcRemote();
   const { userDetails } = useUserDetails();
@@ -1056,12 +1057,12 @@ export default function Library() {
               <span className="library__grow" />
               <button
                 type="button"
-                className={isMobile ? "library__round" : "library__link"}
+                className={mobileLayout ? "library__round" : "library__link"}
                 aria-label={t("add_game")}
                 onClick={() => setShowAddGame(true)}
               >
-                <CirclePlus size={isMobile ? 20 : 18} aria-hidden="true" />
-                {!isMobile && t("add_game")}
+                <CirclePlus size={mobileLayout ? 20 : 18} aria-hidden="true" />
+                {!mobileLayout && t("add_game")}
               </button>
             </div>
             <div className="library__types">
@@ -1191,7 +1192,7 @@ export default function Library() {
         className={`library__body${isListView ? " library__body--split" : ""}`}
       >
         {/* A phone has no room beside the rows, which already list every game. */}
-        {!isMobile && isListView && showList && continueGame && (
+        {!mobileLayout && isListView && showList && continueGame && (
           <div className="library__side">
             <LibraryContinueCard
               game={continueGame}
@@ -1200,7 +1201,7 @@ export default function Library() {
             <LibraryRecentGames games={recentGames} />
           </div>
         )}
-        {!isMobile && isListView && isLibraryLoading && !showList && (
+        {!mobileLayout && isListView && isLibraryLoading && !showList && (
           <LibrarySideSkeleton />
         )}
         <div

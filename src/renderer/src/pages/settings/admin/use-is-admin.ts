@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 
@@ -13,7 +13,7 @@ export function useIsAdmin() {
   const [adminId, setAdminId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isMobile || !userId) return;
+    if (isAndroidApp || !userId) return;
     let current = true;
     const check = () =>
       fetchIsAdmin(userId)

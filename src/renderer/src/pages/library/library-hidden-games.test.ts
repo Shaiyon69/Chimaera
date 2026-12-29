@@ -185,6 +185,7 @@ async function renderLibrary(
       isGameInstalled: () => false,
       sortLibraryGames: (games: TestGame[]) => games,
     },
+    "@renderer/device": { useMobileLayout: () => false },
     "react-router-dom": {
       useSearchParams: () => [searchParams, noop],
       useLocation: () => ({ pathname: "/" }),

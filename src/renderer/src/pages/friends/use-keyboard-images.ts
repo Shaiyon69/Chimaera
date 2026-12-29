@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 
-import { isMobile } from "@renderer/helpers";
+import { isAndroidApp } from "@renderer/device";
 import { KEYBOARD_NAME } from "./messapp/file-kinds-core";
 
 /**
@@ -15,7 +15,7 @@ export function useKeyboardImages(
   onImageRef.current = onImage;
 
   useEffect(() => {
-    if (!isMobile) return;
+    if (!isAndroidApp) return;
     const onEvent = (event: Event) => {
       if (document.activeElement !== inputRef.current) return;
       const { type, data } = (event as CustomEvent).detail;
