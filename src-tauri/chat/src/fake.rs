@@ -14,6 +14,12 @@ pub struct World {
     pub lists: Mutex<HashMap<String, DeviceList>>,
     /// (user, device id, approved, name)
     pub devices: Mutex<Vec<(String, String, bool, String)>>,
+    /// Device id to days without use, for the devices that are browsers.
+    pub browsers: Mutex<HashMap<String, i64>>,
+    /// Device ids, one per use reported.
+    pub uses: Mutex<Vec<String>>,
+    /// Reading a device list fails while set.
+    pub offline: AtomicBool,
     pub keys: Mutex<HashMap<String, Vec<SignedKey>>>,
     pub recovery: Mutex<HashMap<String, String>>,
     pub fail_next_upload: AtomicBool,
@@ -152,6 +158,9 @@ impl Fake {
 
 impl Server for Fake {
     async fn device_list(&self, user: &str) -> Result<Option<DeviceList>, String> {
+        if self.world.offline.load(Ordering::SeqCst) {
+            return Err("network: offline".into());
+        }
         Ok(self.world.lists.lock().unwrap().get(user).cloned())
     }
 
@@ -166,7 +175,19 @@ impl Server for Fake {
 
     async fn own_devices(&self) -> Result<Vec<OwnDevice>, String> {
         let devices = self.world.devices.lock().unwrap();
-        Ok(devices.iter().filter(|d| d.0 == self.user).map(|d| OwnDevice { id: d.1.clone(), name: d.3.clone() }).collect())
+        let browsers = self.world.browsers.lock().unwrap();
+        let mut own: Vec<_> = devices
+            .iter()
+            .filter(|d| d.0 == self.user)
+            .map(|d| OwnDevice {
+                id: d.1.clone(),
+                name: d.3.clone(),
+                browser: browsers.contains_key(&d.1),
+                idle_days: browsers.get(&d.1).copied().unwrap_or(0),
+            })
+            .collect();
+        own.sort_by_key(|d| d.idle_days);
+        Ok(own)
     }
 
     async fn register_device(&self, device: &PublicDevice, name: &str) -> Result<(), String> {
@@ -174,7 +195,18 @@ impl Server for Fake {
         if devices.iter().any(|d| d.0 == self.user && d.1 == device.id) {
             return Err("23505: duplicate key".into());
         }
+        if devices.iter().filter(|d| d.0 == self.user).count() >= 20 {
+            return Err("P0001: too many devices".into());
+        }
         devices.push((self.user.clone(), device.id.clone(), false, name.into()));
+        Ok(())
+    }
+
+    async fn device_used(&self, device: &str) -> Result<(), String> {
+        self.world.uses.lock().unwrap().push(device.into());
+        if let Some(days) = self.world.browsers.lock().unwrap().get_mut(device) {
+            *days = 0;
+        }
         Ok(())
     }
 

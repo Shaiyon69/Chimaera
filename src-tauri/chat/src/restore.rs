@@ -1,6 +1,7 @@
 //! A wiped or new PC joins the account with the recovery code, and the user's own device list.
 
-use super::server::Server;
+use super::outside;
+use super::server::{OwnDevice, Server};
 use super::setup::{load, load_device, publish_keys, save, save_device};
 use super::store::ChatStore;
 use base64::Engine;
@@ -12,6 +13,9 @@ use shaiyon_ratchet::{AccountKey, Contact, Device, PublicDevice, RecoveryCode, R
 
 pub const WRONG_CODE: &str = "That recovery code is not right. Check it and try again.";
 pub const NOT_SET_UP: &str = "Chat encryption is not set up on this PC";
+pub const ONLY_DEVICE: &str = "This is the only device on your account, so it cannot be removed";
+
+const HOUR_MS: i64 = 60 * 60 * 1000;
 
 /// Opens the recovery backup, adds this PC to the device list and uploads its keys.
 /// A wrong code fails before anything is written, here or on the server.
@@ -38,11 +42,16 @@ pub async fn restore<S: Server, V: SecretStore>(server: &S, store: &ChatStore, v
         }
     };
     let me = device.public();
-    if !server.own_devices().await?.iter().any(|d| d.id == me.id) {
+    let own = Contact::own(uid, &secrets.account_key);
+    let registered = server.own_devices().await?;
+    if !registered.iter().any(|d| d.id == me.id) {
+        // First, because the server refuses a device more than 20.
+        if registered.iter().any(OwnDevice::stale) {
+            change_list(server, uid, &secrets.account_key, &own, |devices| drop_stale(devices, &registered)).await?;
+        }
         server.register_device(&me, name).await?;
     }
 
-    let own = Contact::own(uid, &secrets.account_key);
     let (_, review) = change_list(server, uid, &secrets.account_key, &own, |devices| {
         if !devices.contains(&me) {
             devices.push(me.clone());
@@ -51,6 +60,7 @@ pub async fn restore<S: Server, V: SecretStore>(server: &S, store: &ChatStore, v
     .await?;
     publish_keys(server, store, &mut device).await?;
     save(store, "contact", uid, &review.contact)?;
+    save(store, "self", "listed", &review.contact.list_version)?;
     store.put("self", "done", b"1")?;
     store.delete("self", "restoring")
 }
@@ -84,6 +94,8 @@ pub struct DeviceInfo {
     pub id: String,
     pub name: String,
     pub current: bool,
+    /// A browser, not an installed app.
+    pub browser: bool,
 }
 
 /// The devices in the signed list, with the names the server keeps for them.
@@ -92,15 +104,19 @@ pub async fn devices<S: Server>(server: &S, store: &ChatStore, uid: &str) -> Res
     let list = server.device_list(uid).await?.ok_or(NOT_SET_UP)?;
     let review = Contact::review(Some(&known), uid, &list).map_err(|e| e.to_string())?;
     save(store, "contact", uid, &review.contact)?;
-    let names = server.own_devices().await?;
+    let known = server.own_devices().await?;
     let current = device.public().id;
     Ok(review
         .devices
         .iter()
-        .map(|d| DeviceInfo {
-            id: d.id().into(),
-            name: names.iter().find(|n| n.id == d.id()).map_or_else(|| "Unknown device".into(), |n| n.name.clone()),
-            current: d.id() == current,
+        .map(|d| {
+            let row = known.iter().find(|n| n.id == d.id());
+            DeviceInfo {
+                id: d.id().into(),
+                name: row.map_or_else(|| "Unknown device".into(), |n| n.name.clone()),
+                current: d.id() == current,
+                browser: row.is_some_and(|n| n.browser),
+            }
         })
         .collect())
 }
@@ -119,6 +135,74 @@ pub async fn remove_device<S: Server>(server: &S, store: &ChatStore, uid: &str, 
     device.forget_removed(&before, &after.devices);
     save_device(store, &device)?;
     save(store, "contact", uid, &after.contact)
+}
+
+/// Publishes the list without this device, for "Forget this browser". `ONLY_DEVICE` when no other
+/// device is left. Already being off the list is a success. The caller then wipes the store.
+pub async fn remove_self<S: Server>(server: &S, store: &ChatStore, uid: &str) -> Result<(), String> {
+    let (known, device) = own_state(store, uid)?;
+    let me = device.public().id;
+    let account: AccountKey = load(store, "self", "account")?.ok_or(NOT_SET_UP)?;
+    change_list(server, uid, &account, &known, |devices| devices.retain(|d| d.id != me)).await.map(drop)
+}
+
+/// Whether the account removed this device. True only on proof: a list signed by the account's own
+/// key, newer than the last one that named this device, without it. No answer or a bad one is an
+/// error, never a yes.
+pub async fn was_removed<S: Server>(server: &S, store: &ChatStore, uid: &str) -> Result<bool, String> {
+    let (known, device) = own_state(store, uid)?;
+    // Not the contact's version: a send may already have moved that on to the list without us.
+    let listed = match load::<u64>(store, "self", "listed")? {
+        Some(version) => version,
+        // Set up by an app from before this row existed.
+        None => {
+            save(store, "self", "listed", &known.list_version)?;
+            known.list_version
+        }
+    };
+    let Some(list) = server.device_list(uid).await? else { return Ok(false) };
+    Contact::review(Some(&known), uid, &list).map_err(|e| e.to_string())?;
+    let me = device.public().id;
+    if list.devices.iter().any(|d| d.id == me) {
+        save(store, "self", "listed", &list.version)?;
+        return Ok(false);
+    }
+    Ok(list.version > listed)
+}
+
+/// Once a day: reports this device's use, then takes browsers unused for too long off the list.
+/// Tries again after an hour when that fails, as it does until the server knows about browsers.
+pub async fn housekeeping<S: Server>(server: &S, store: &ChatStore, uid: &str) -> Result<(), String> {
+    let now = outside::now_ms();
+    let next: i64 = load(store, "self", "housekeeping")?.unwrap_or(0);
+    // A clock that was set back must not put this off for longer than a day.
+    if now < next && next <= now + 24 * HOUR_MS {
+        return Ok(());
+    }
+    save(store, "self", "housekeeping", &(now + HOUR_MS))?;
+    let (known, mut device) = own_state(store, uid)?;
+    let me = device.public().id;
+    server.device_used(&me).await?;
+    let mut own = server.own_devices().await?;
+    own.retain(|d| d.id != me);
+    if own.iter().any(OwnDevice::stale) {
+        let account: AccountKey = load(store, "self", "account")?.ok_or(NOT_SET_UP)?;
+        let (before, after) = change_list(server, uid, &account, &known, |devices| drop_stale(devices, &own)).await?;
+        device.forget_removed(&before, &after.devices);
+        save_device(store, &device)?;
+        save(store, "contact", uid, &after.contact)?;
+    }
+    save(store, "self", "housekeeping", &(now + 24 * HOUR_MS))
+}
+
+/// Takes out browsers unused for too long. If that would leave nothing, the one used last stays:
+/// the server refuses an empty list. `own` has the one used last first.
+fn drop_stale(devices: &mut Vec<PublicDevice>, own: &[OwnDevice]) {
+    let last_used = own.iter().find_map(|o| devices.iter().find(|d| d.id == o.id)).cloned();
+    devices.retain(|d| !own.iter().any(|o| o.id == d.id && o.stale()));
+    if devices.is_empty() {
+        devices.extend(last_used);
+    }
 }
 
 fn own_state(store: &ChatStore, uid: &str) -> Result<(Contact, Device), String> {
@@ -146,6 +230,9 @@ async fn change_list<S: Server>(
         edit(&mut devices);
         if devices == list.devices {
             return Ok((current.devices.clone(), current));
+        }
+        if devices.is_empty() {
+            return Err(ONLY_DEVICE.into());
         }
         let next = account.sign_devices(uid, list.version + 1, devices);
         match server.publish_device_list(&next).await {

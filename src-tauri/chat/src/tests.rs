@@ -83,7 +83,7 @@ async fn a_setup_cut_short_resumes_with_the_same_keys() {
 
 mod restore {
     use super::*;
-    use crate::restore::{DeviceInfo, WRONG_CODE, devices, remove_device, restore};
+    use crate::restore::{DeviceInfo, ONLY_DEVICE, WRONG_CODE, devices, housekeeping, remove_device, remove_self, restore, was_removed};
     use crate::setup::load_device;
     use shaiyon_keys::{E2eeKeys, KeyVault};
     use shaiyon_ratchet::{Context, Device};
@@ -200,8 +200,8 @@ mod restore {
         assert_eq!(
             seen,
             [
-                DeviceInfo { id: desktop_id.clone(), name: "Desktop".into(), current: true },
-                DeviceInfo { id: laptop_id.clone(), name: "Laptop".into(), current: false },
+                DeviceInfo { id: desktop_id.clone(), name: "Desktop".into(), current: true, browser: false },
+                DeviceInfo { id: laptop_id.clone(), name: "Laptop".into(), current: false, browser: false },
             ]
         );
 
@@ -211,6 +211,163 @@ mod restore {
         assert_eq!((list.version, list.devices.len()), (3, 1));
         assert!(!world.devices.lock().unwrap().iter().any(|d| d.1 == laptop_id));
         assert!(remove_device(&server, &desktop.store, "ana", &laptop_id).await.is_err());
+    }
+
+    async fn join(world: &Arc<World>, code: &str, name: &str) -> Result<Pc, String> {
+        let joined = pc("ana");
+        restore(&Fake::new("ana", world), &joined.store, &KeyVault::new(MemoryStore::default()), "ana", code, name).await.map(|()| joined)
+    }
+
+    fn id(pc: &Pc) -> String {
+        load_device(&pc.store).unwrap().unwrap().public().id
+    }
+
+    /// Makes a joined device a browser that was last used this many days ago.
+    fn browser(world: &World, pc: &Pc, idle_days: i64) {
+        world.browsers.lock().unwrap().insert(id(pc), idle_days);
+    }
+
+    /// Ids on the signed list, sorted.
+    fn listed(world: &World) -> Vec<String> {
+        let mut ids: Vec<_> = world.lists.lock().unwrap()["ana"].devices.iter().map(|d| d.id.clone()).collect();
+        ids.sort();
+        ids
+    }
+
+    fn ids(pcs: &[&Pc]) -> Vec<String> {
+        let mut ids: Vec<_> = pcs.iter().map(|p| id(p)).collect();
+        ids.sort();
+        ids
+    }
+
+    #[tokio::test]
+    async fn a_device_removes_itself_but_never_the_only_one() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let (desktop, code) = first_pc(&world, vec![]).await;
+        assert_eq!(remove_self(&server, &desktop.store, "ana").await.unwrap_err(), ONLY_DEVICE);
+        assert_eq!(listed(&world), ids(&[&desktop]));
+
+        let web = join(&world, &code, "Firefox on Windows").await.unwrap();
+        remove_self(&server, &web.store, "ana").await.unwrap();
+        assert_eq!(listed(&world), ids(&[&desktop]));
+        assert_eq!(world.devices.lock().unwrap().len(), 1);
+
+        // A second try, after a lost reply, is fine.
+        remove_self(&server, &web.store, "ana").await.unwrap();
+        assert_eq!(world.lists.lock().unwrap()["ana"].version, 3);
+    }
+
+    #[tokio::test]
+    async fn the_device_list_says_which_are_browsers() {
+        let world = Arc::new(World::default());
+        let (desktop, code) = first_pc(&world, vec![]).await;
+        let web = join(&world, &code, "Firefox on Windows").await.unwrap();
+        browser(&world, &web, 0);
+        for d in devices(&Fake::new("ana", &world), &desktop.store, "ana").await.unwrap() {
+            assert_eq!(d.browser, d.id == id(&web));
+        }
+    }
+
+    #[tokio::test]
+    async fn opening_chat_reports_use_once_a_day_and_drops_only_stale_browsers() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let (desktop, code) = first_pc(&world, vec![]).await;
+        let app = join(&world, &code, "Laptop").await.unwrap();
+        let fresh = join(&world, &code, "Fresh").await.unwrap();
+        let stale = join(&world, &code, "Stale").await.unwrap();
+        browser(&world, &fresh, 59);
+        browser(&world, &stale, 60);
+
+        housekeeping(&server, &desktop.store, "ana").await.unwrap();
+        assert_eq!(listed(&world), ids(&[&desktop, &app, &fresh]));
+        assert!(was_removed(&server, &stale.store, "ana").await.unwrap());
+
+        browser(&world, &fresh, 60);
+        housekeeping(&server, &desktop.store, "ana").await.unwrap();
+        assert_eq!(*world.uses.lock().unwrap(), [id(&desktop)]);
+        assert_eq!(listed(&world).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_browser_opened_after_a_long_time_keeps_itself() {
+        let world = Arc::new(World::default());
+        let (web, code) = first_pc(&world, vec![]).await;
+        let other = join(&world, &code, "Other").await.unwrap();
+        browser(&world, &web, 90);
+        browser(&world, &other, 80);
+        housekeeping(&Fake::new("ana", &world), &web.store, "ana").await.unwrap();
+        assert_eq!(listed(&world), ids(&[&web]));
+    }
+
+    #[tokio::test]
+    async fn a_browser_joins_a_full_account_by_dropping_stale_ones() {
+        let world = Arc::new(World::default());
+        let (desktop, code) = first_pc(&world, vec![]).await;
+        let mut others = Vec::new();
+        for n in 1..20 {
+            others.push(join(&world, &code, &format!("Device {n}")).await.unwrap());
+        }
+        assert_eq!(join(&world, &code, "One too many").await.err().unwrap(), "P0001: too many devices");
+
+        browser(&world, &others[3], 61);
+        browser(&world, &others[4], 200);
+        join(&world, &code, "Safari on iPhone").await.unwrap();
+        let now = listed(&world);
+        assert_eq!(now.len(), 19);
+        assert!(now.contains(&id(&desktop)) && !now.contains(&id(&others[3])) && !now.contains(&id(&others[4])));
+    }
+
+    #[tokio::test]
+    async fn joining_keeps_the_browser_used_last_when_all_are_stale() {
+        let world = Arc::new(World::default());
+        let (oldest, code) = first_pc(&world, vec![]).await;
+        let newer = join(&world, &code, "Newer").await.unwrap();
+        browser(&world, &oldest, 100);
+        browser(&world, &newer, 70);
+        let joined = join(&world, &code, "New").await.unwrap();
+        assert_eq!(listed(&world), ids(&[&newer, &joined]));
+    }
+
+    #[tokio::test]
+    async fn a_device_knows_it_was_removed_only_from_a_newer_signed_list() {
+        let world = Arc::new(World::default());
+        let server = Fake::new("ana", &world);
+        let (desktop, code) = first_pc(&world, vec![]).await;
+        let before = world.lists.lock().unwrap()["ana"].clone();
+        let web = join(&world, &code, "Firefox on Windows").await.unwrap();
+        let with_web = world.lists.lock().unwrap()["ana"].clone();
+        let show = |list: &shaiyon_ratchet::DeviceList| drop(world.lists.lock().unwrap().insert("ana".into(), list.clone()));
+        assert!(!was_removed(&server, &web.store, "ana").await.unwrap());
+
+        // The list from before it joined.
+        show(&before);
+        assert!(was_removed(&server, &web.store, "ana").await.is_err());
+        // Another device signed this version at the moment the browser joined.
+        let account: shaiyon_ratchet::AccountKey = crate::setup::load(&desktop.store, "self", "account").unwrap().unwrap();
+        show(&account.sign_devices("ana", with_web.version, before.devices.clone()));
+        assert!(!was_removed(&server, &web.store, "ana").await.unwrap());
+        // A list signed by another key, and one changed after signing.
+        show(&shaiyon_ratchet::AccountKey::new().sign_devices("ana", 9, before.devices.clone()));
+        assert!(was_removed(&server, &web.store, "ana").await.is_err());
+        let mut forged = with_web.clone();
+        forged.version = 9;
+        forged.devices = before.devices.clone();
+        show(&forged);
+        assert!(was_removed(&server, &web.store, "ana").await.is_err());
+        // No list, and no answer.
+        world.lists.lock().unwrap().remove("ana");
+        assert!(!was_removed(&server, &web.store, "ana").await.unwrap());
+        show(&with_web);
+        world.offline.store(true, Ordering::SeqCst);
+        assert!(was_removed(&server, &web.store, "ana").await.is_err());
+        world.offline.store(false, Ordering::SeqCst);
+
+        remove_device(&server, &desktop.store, "ana", &id(&web)).await.unwrap();
+        // Looking at the device list first must not hide the removal.
+        devices(&server, &web.store, "ana").await.unwrap();
+        assert!(was_removed(&server, &web.store, "ana").await.unwrap());
     }
 }
 

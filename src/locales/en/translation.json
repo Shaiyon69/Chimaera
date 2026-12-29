@@ -3849,6 +3849,7 @@
     "devices_title": "Your devices",
     "devices_description": "These devices can read your messages. Remove any you don't recognise.",
     "this_device": "This device",
+    "device_browser": "Browser",
     "added_on": "Added {{date}}",
     "request_title": "{{name}} wants to join",
     "request_description": "Approve it only if it's yours and shows these same numbers.",

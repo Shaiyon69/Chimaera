@@ -120,6 +120,7 @@ pub async fn setup<S: Server>(server: &S, store: &ChatStore, uid: &str, name: &s
     server.put_recovery(&STANDARD.encode(sealed)).await?;
 
     save(store, "contact", uid, &own)?;
+    save(store, "self", "listed", &own.list_version)?;
     store.put("self", "done", b"1")?;
     Ok(code.to_string())
 }
