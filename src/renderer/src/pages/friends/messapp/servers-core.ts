@@ -114,6 +114,12 @@ export const channelSections = (
   }));
 };
 
+/** The channel a server opens on. */
+export const firstTextChannel = (channels: ServerChannel[], serverId: string) =>
+  channelSections(channels, serverId)
+    .flatMap((section) => section.channels)
+    .find((channel) => channel.type === "text");
+
 export const nextPosition = (items: { position: number | null }[]) =>
   Math.max(-1, ...items.map((item) => item.position ?? -1)) + 1;
 
@@ -262,6 +268,16 @@ export const parseInviteCode = (input: string): string | null => {
     INVITE_LINK.exec(text)?.[1] ?? (BARE_CODE.test(text) ? text : null);
   return code?.toUpperCase() ?? null;
 };
+
+/** What `preview_invite` answers. An unknown code has a status and nothing else. */
+export interface InvitePreview {
+  server_id: string | null;
+  server_name: string | null;
+  icon_url: string | null;
+  member_count: number | null;
+  status: string;
+  is_member: boolean;
+}
 
 export interface InviteRow {
   code: string;

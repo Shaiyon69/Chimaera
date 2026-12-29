@@ -35,6 +35,7 @@ import {
   canManage,
   canModerate,
   channelSections,
+  firstTextChannel,
   isPrivate,
   isChannelUnread,
   type ChatServer,
@@ -154,9 +155,7 @@ export function ServersPanel({
     const next = await refreshServers();
     setOpenId(serverId);
     setView("channels");
-    const first = channelSections(next?.channels ?? [], serverId)
-      .flatMap((section) => section.channels)
-      .find((channel) => channel.type === "text");
+    const first = firstTextChannel(next?.channels ?? [], serverId);
     if (first) onSelectChannel(first.id);
   };
 

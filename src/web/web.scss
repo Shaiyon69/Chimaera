@@ -159,6 +159,55 @@ h2 {
   }
 }
 
+// An old server invite link.
+.invite {
+  &__code {
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  &__copy {
+    @include globals.surface;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 12px 12px 16px;
+  }
+
+  &__steps {
+    margin: 0;
+    padding-left: 24px;
+
+    li + li {
+      margin-top: globals.$spacing-unit;
+    }
+  }
+
+  &__server {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: globals.$spacing-unit;
+  }
+
+  &__copy .button,
+  &__actions .button {
+    min-height: 48px;
+  }
+}
+
 // A link that looks like the button it stands beside.
 a.button {
   min-height: 48px;
@@ -203,6 +252,13 @@ a.button {
 .sign-in__app {
   text-align: center;
 
+  .button {
+    margin: 0 auto;
+  }
+}
+
+.sign-in__app,
+.invite__app {
   a {
     display: inline-block;
     padding: 12px 0;
