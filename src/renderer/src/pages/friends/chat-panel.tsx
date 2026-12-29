@@ -294,8 +294,10 @@ interface ChatPanelProps {
   /** The friend; for a group, its id (also the room id) and its title. */
   peer: MessappProfile;
   group?: ChatGroup;
-  /** Shown beside the messages when the header's member count is pressed. */
+  /** Shown beside the messages when picked in the header's menu. */
   membersPanel?: React.ReactNode;
+  /** Group members who are online now, you included. */
+  activeMembers?: number;
   /** Absent for a group. */
   friendshipId?: string;
   presence: FriendPresence;
@@ -372,6 +374,7 @@ export function ChatPanel({
   peer,
   group,
   membersPanel,
+  activeMembers = 0,
   friendshipId,
   presence,
   keyring,
@@ -2308,7 +2311,13 @@ export function ChatPanel({
       )}
       <div className="friends__header-main">
         <h3 className="friends__title">{shownName(peer)}</h3>
-        {presence.playing ? (
+        {group ? (
+          <span className="friends__status">
+            {activeMembers > 0
+              ? t("members_active", { count: activeMembers })
+              : t("member_count", { count: group.members.length })}
+          </span>
+        ) : presence.playing ? (
           <button
             type="button"
             className="friends__playing"
@@ -2345,26 +2354,13 @@ export function ChatPanel({
 
       {callPlace && <CallButtons userId={userId} place={callPlace} />}
       {group ? (
-        <>
-          <span
-            className="friends__e2ee friends__e2ee--text"
-            title={t("e2ee_badge")}
-          >
-            <LockIcon size={14} />
-            {t("encrypted")}
-          </span>
-          <button
-            type="button"
-            className="friends__menu friends__members-toggle"
-            aria-expanded={showMembers}
-            aria-label={t("show_members")}
-            title={t("show_members")}
-            onClick={() => setShowMembers((shown) => !shown)}
-          >
-            <PeopleIcon size={16} />
-            {group.members.length}
-          </button>
-        </>
+        <span
+          className="friends__e2ee friends__e2ee--text"
+          title={t("e2ee_badge")}
+        >
+          <LockIcon size={14} />
+          {t("encrypted")}
+        </span>
       ) : (
         <span
           className="friends__e2ee"
@@ -2397,6 +2393,12 @@ export function ChatPanel({
             // In a group, each member is verified from their own chat.
             show: e2eeReady && !isGroup,
             onClick: () => setVerifying(true),
+          },
+          {
+            label: t(showMembers ? "hide_members" : "show_members"),
+            icon: <PeopleIcon size={16} />,
+            show: isGroup,
+            onClick: () => setShowMembers((shown) => !shown),
           },
           {
             label: t("search_chat"),
@@ -2531,13 +2533,16 @@ export function ChatPanel({
     return (
       <div className="friends__thread">
         {header}
-        <div className="chat-security">
-          <div className="chat-security__scroll">{step}</div>
-          {error && (
-            <p className="friends__error" role="alert">
-              {error}
-            </p>
-          )}
+        <div className="friends__body">
+          <div className="chat-security">
+            <div className="chat-security__scroll">{step}</div>
+            {error && (
+              <p className="friends__error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+          {showMembers && membersPanel}
         </div>
         {confirmModals}
       </div>

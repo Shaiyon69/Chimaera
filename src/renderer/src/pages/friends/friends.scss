@@ -2076,20 +2076,6 @@
     background: var(--fill);
   }
 
-  &__members-toggle {
-    gap: 6px;
-    width: auto;
-    padding: 0 14px;
-    border-radius: 999px;
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-
-    &[aria-expanded="true"] {
-      background: #2c3f63;
-      color: var(--text);
-    }
-  }
-
   &__bubble {
     padding: 12px 16px;
     border-radius: 22px;
@@ -2856,8 +2842,8 @@ html.is-mobile .friends {
   }
 
   // Shown before the messages: a failed start with its "Try again", or linking this device.
-  .friends__thread > .chat-security {
-    padding: calc(var(--chat-top, 64px) + 16px + var(--safe-top)) 12px
+  .friends__body > .chat-security {
+    padding: calc(var(--chat-top, 64px) + 16px + var(--safe-top)) 0
       var(--safe-bottom);
   }
 
@@ -2865,7 +2851,8 @@ html.is-mobile .friends {
   .friends__body:has(.friends__members) {
     padding-top: calc(var(--chat-top, 64px) + 16px + var(--safe-top));
 
-    .friends__messages {
+    .friends__messages,
+    > .chat-security {
       padding-top: 0;
     }
   }

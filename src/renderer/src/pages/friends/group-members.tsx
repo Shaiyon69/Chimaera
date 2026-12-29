@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { XIcon } from "@primer/octicons-react";
 
 import { Button, ConfirmationModal } from "@renderer/components";
+import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { logger } from "@renderer/logger";
 import { FriendPicker, findNotReady, groupErrorText } from "./friend-picker";
 import type { ChatGroup, MessappProfile } from "./messapp/api";
@@ -30,6 +31,8 @@ export function GroupMembers({
   const [selected, setSelected] = useState<string[]>([]);
   const [removing, setRemoving] = useState<MessappProfile | null>(null);
   const [busy, setBusy] = useState(false);
+  // People being added, until the new list arrives.
+  const [incoming, setIncoming] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const isAdmin = group.members.some(
@@ -50,6 +53,7 @@ export function GroupMembers({
       setError(t(groupErrorText(err)));
     } finally {
       setBusy(false);
+      setIncoming(0);
     }
   };
 
@@ -62,6 +66,7 @@ export function GroupMembers({
         setError(t("group_error_not_ready", { name: shownName(blocker) }));
         return;
       }
+      setIncoming(selected.length);
       await window.electron.chatGroupAdd(await chatToken(), group.id, selected);
       setSelected([]);
       setAdding(false);
@@ -105,6 +110,9 @@ export function GroupMembers({
           </li>
         ))}
       </ul>
+      {(incoming > 0 || group.members.length === 0) && (
+        <SkeletonRows label={t("loading_members")} count={incoming || 3} />
+      )}
 
       {error && (
         <p className="friends__error" role="alert">

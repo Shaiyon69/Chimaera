@@ -106,6 +106,11 @@ export default function Friends() {
       .map((f) => f.profile.id)
   );
 
+  // Apart from the friends, so opening a group does not rejoin every friend's channel.
+  const memberPresence = usePresence(
+    activeGroup?.members.map((m) => m.profile.id) ?? []
+  );
+
   // Signing out (from the profile modal) must not leave the last chat open for the next account.
   useEffect(() => {
     setActive(null);
@@ -230,6 +235,11 @@ export default function Friends() {
               unique_tag: null,
               public_key: null,
             }}
+            activeMembers={
+              activeGroup.members.filter(
+                (m) => memberPresence(m.profile.id).online
+              ).length
+            }
             membersPanel={
               <GroupMembers
                 userId={messappState.userId}
