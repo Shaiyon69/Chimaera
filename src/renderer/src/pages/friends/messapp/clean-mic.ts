@@ -6,6 +6,7 @@ const LOAD_MS = 10_000;
 /** Runs a microphone through the noise model (native/noise). The result stops the microphone with it. */
 export const cleanMic = async (openMic: () => Promise<MediaStreamTrack>) => {
   const context = new AudioContext({ sampleRate: 48_000 });
+  let mic: MediaStreamTrack | undefined;
   try {
     const [wasm] = await Promise.all([
       fetch("/noise.wasm").then((response) => {
@@ -34,24 +35,26 @@ export const cleanMic = async (openMic: () => Promise<MediaStreamTrack>) => {
       node.port.postMessage(wasm, [wasm]);
     });
 
-    const mic = await openMic();
+    mic = await openMic();
+    const raw = mic;
     const out = context.createMediaStreamDestination();
     out.channelCount = 1;
-    context.createMediaStreamSource(new MediaStream([mic])).connect(node);
+    context.createMediaStreamSource(new MediaStream([raw])).connect(node);
     node.connect(out);
     void context.resume();
     const [track] = out.stream.getAudioTracks();
-    mic.addEventListener("ended", () =>
+    raw.addEventListener("ended", () =>
       track.dispatchEvent(new Event("ended"))
     );
     const stop = track.stop.bind(track);
     track.stop = () => {
       stop();
-      mic.stop();
+      raw.stop();
       if (context.state !== "closed") void context.close();
     };
     return track;
   } catch (err) {
+    mic?.stop();
     void context.close();
     throw err;
   }
