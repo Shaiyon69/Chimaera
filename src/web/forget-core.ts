@@ -8,6 +8,8 @@ type Store = Pick<
 const MARK = "chimaera-forget:";
 const SESSION = "chimaera-messapp-auth";
 const ROOMS = "messapp-dm-rooms";
+// These hold an ID that is not the account's: the friend of a chat, and a random one for the GIF search.
+const NOT_ITS_ID = /^(?:chimaera-chat-e2ee:|messapp:klipy-customer$)/;
 const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
 
 const keysOf = (store: Store) =>
@@ -51,7 +53,11 @@ export const forgetSaved = (store: Store, uid: string) => {
   const others = () => keysOf(store).filter((key) => !key.startsWith(MARK));
   for (const key of others()) {
     // Another account's key can name this one second, as the friend of a chat.
-    if (UUID.exec(key)?.[0] === uid || store.getItem(key) === uid)
+    if (
+      NOT_ITS_ID.test(key) ||
+      UUID.exec(key)?.[0] === uid ||
+      store.getItem(key) === uid
+    )
       store.removeItem(key);
   }
   // Settings belong to no account by name. They go too, unless someone else uses this browser.

@@ -35,6 +35,8 @@ test("nothing of the only account stays, settings included", () => {
     [`chimaera:disappear:${ANA}:${BO}`]: "1000",
     "messapp-dm-rooms": JSON.stringify({ [`${ANA}:${BO}`]: "room" }),
     "messapp:profile-owner": ANA,
+    [`chimaera-chat-e2ee:${BO}`]: "1",
+    "messapp:klipy-customer": "11111111-1111-4111-8111-111111111111",
     "messapp:status": "away",
   });
   startForgetting(store, ANA);
