@@ -25,7 +25,8 @@ use outside::Outside;
 use serde_json::{Value, json};
 use server::{Rest, Server};
 use session::verify_session;
-use shaiyon_keys::KeyVault;
+use shaiyon_crypto::Jwk;
+use shaiyon_keys::{KeyVault, SecretStore};
 use std::sync::Arc;
 use store::ChatStore;
 
@@ -98,6 +99,36 @@ fn old_keys(app: &impl Outside, uid: &str) -> Result<Vec<String>, String> {
     old.private.into_iter().chain(old.legacy).map(|k| serde_json::to_string(&k).map_err(|e| e.to_string())).collect()
 }
 
+/// The private key in `jwk`, as the PIN backup holds it.
+pub fn old_private_key(jwk: &str) -> Result<Jwk, String> {
+    serde_json::from_str::<Jwk>(jwk).ok().filter(|key| key.d.is_some()).ok_or_else(|| "Invalid private key".into())
+}
+
+/// Sets the private key (and its public half), keeping the legacy keys Messapp stored.
+pub fn keep_old_key<S: SecretStore>(vault: &KeyVault<S>, uid: &str, private: Jwk) -> Result<(), String> {
+    let mut keys = vault.load(uid).map_err(|e| e.to_string())?;
+    keys.public = Some(private.public());
+    keys.private = Some(private);
+    vault.save(uid, &keys).map_err(|e| e.to_string())
+}
+
+/// Whether the old private key is on this device. The key itself stays here.
+pub async fn has_old_key(app: &impl Outside, token: &str) -> Result<Value, String> {
+    let server = Rest::new(token).await?;
+    let keys = KeyVault::new(app.secrets()).load(&server.user).map_err(|e| e.to_string())?;
+    Ok(json!(keys.private.is_some()))
+}
+
+/// Keeps the old private key the PIN opened. `import_all` then brings the old DMs in.
+pub async fn save_old_key(app: &impl Outside, token: &str, jwk: &str) -> Result<Value, String> {
+    let private = old_private_key(jwk)?;
+    let _busy = BUSY.lock().await;
+    let server = Rest::new(token).await?;
+    keep_old_key(&KeyVault::new(app.secrets()), &server.user, private)?;
+    forget_tried_previews();
+    Ok(Value::Null)
+}
+
 /// A new recovery code; the old one stops working.
 pub async fn new_code(app: &impl Outside, token: &str) -> Result<Value, String> {
     let _busy = BUSY.lock().await;
@@ -110,10 +141,7 @@ pub async fn restore(app: &impl Outside, token: &str, code: &str, device_name: &
     let _busy = BUSY.lock().await;
     let (server, store) = open(app, token).await?;
     restore::restore(&server, &store, &KeyVault::new(app.secrets()), &server.user, code, name).await?;
-    // The restored keys may open what did not open before.
-    if let Ok(mut tried) = PREVIEW_TRIED.lock() {
-        tried.clear();
-    }
+    forget_tried_previews();
     Ok(Value::Null)
 }
 
@@ -299,8 +327,9 @@ async fn remove_dead(server: &Rest, store: &ChatStore) {
 
 /// Copies every old DM room into local history. Needs only the old keys, not a new-format
 /// device, so it runs before the chat tables exist. A device that is set up also fills each room
-/// in from the backup. Returns how many rooms were copied now.
-pub async fn import_all(app: &impl Outside, token: &str) -> Result<Value, String> {
+/// in from the backup. Returns how many rooms were copied now; `rooms_changed` gets each of them,
+/// for a chat that is already open.
+pub async fn import_all(app: &impl Outside, token: &str, rooms_changed: impl Fn(Vec<String>)) -> Result<Value, String> {
     let server = Rest::new(token).await?;
     let keys = KeyVault::new(app.secrets()).load(&server.user).map_err(|e| e.to_string())?;
     let mut copied = 0;
@@ -309,10 +338,14 @@ pub async fn import_all(app: &impl Outside, token: &str) -> Result<Value, String
         // Per room, so sends and syncs can run between rooms.
         let _busy = BUSY.lock().await;
         let store = app.open_store(&server.user).await?;
-        copied += usize::from(import::import(&server, &store, &server.user, &room, &keys).await?);
+        let is_new = import::import(&server, &store, &server.user, &room, &keys).await?;
+        copied += usize::from(is_new);
         // Opening the chat tries again, so one room's failure must not stop the others.
         if let Err(e) = history::prefill(&server, &store, &room).await {
             eprintln!("[Chat] A chat was not filled in ahead of time: {e}");
+        }
+        if is_new {
+            rooms_changed(vec![room]);
         }
     }
     Ok(json!(copied))
@@ -383,6 +416,13 @@ pub async fn collection(app: &impl Outside, token: &str, room: &str, files: bool
 
 /// Messages `preview` already synced for: one that will never decrypt must not sync on every refresh.
 static PREVIEW_TRIED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// New keys may open what did not open before.
+fn forget_tried_previews() {
+    if let Ok(mut tried) = PREVIEW_TRIED.lock() {
+        tried.clear();
+    }
+}
 
 /// A message as `{ text, kind }` for the chats list and toasts, or null when it will not decrypt yet.
 /// `rooms_changed` gets the rooms a sync made on the way brought new history to.

@@ -14,6 +14,7 @@ pub async fn run(channel: &str, args: &[Value], rooms_changed: &Function) -> Res
     let word = |i: usize| text(i).unwrap_or_default();
     let value = |i: usize| args.get(i).cloned().unwrap_or_default();
     let token = word(0);
+    let changed = |rooms: Vec<String>| drop(rooms_changed.call1(&JsValue::NULL, &json!(rooms).to_string().into()));
     match channel {
         "chatDeleteAccount" => chat::delete_account(app, token).await,
         "chatStatus" => chat::status(app, token).await,
@@ -22,9 +23,12 @@ pub async fn run(channel: &str, args: &[Value], rooms_changed: &Function) -> Res
         "chatRestore" => chat::restore(app, token, word(1), word(2)).await,
         "chatDevices" => chat::devices(app, token).await,
         "chatRemoveDevice" => chat::remove_device(app, token, word(1)).await,
-        // These two exist only here: an installed app does not take itself off the list.
+        // These four exist only here: an installed app does not take itself off the list, and has
+        // its own calls for the old key.
         "chatRemoveSelf" => chat::remove_self(app, token).await,
         "chatWasRemoved" => chat::was_removed(app, token).await,
+        "chatHasOldKey" => chat::has_old_key(app, token).await,
+        "chatSaveOldKey" => chat::save_old_key(app, token, word(1)).await,
         "chatSend" => chat::send(app, token, word(1), value(2), text(3)).await,
         "chatSendFile" => chat::send_file(app, token, word(1), false, value(2)).await,
         "chatFile" => chat::file(app, token, word(1), word(2), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
@@ -34,7 +38,7 @@ pub async fn run(channel: &str, args: &[Value], rooms_changed: &Function) -> Res
             let (name, bytes) = chat::file_to_save(app, token, word(1), word(2), index).await?;
             Ok(json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
         }
-        "chatImportAll" => chat::import_all(app, token).await,
+        "chatImportAll" => chat::import_all(app, token, changed).await,
         "chatGroupCreate" => chat::group_create(app, token, word(1), value(2)).await,
         "chatGroupSend" => chat::group_send(app, token, word(1), value(2), text(3)).await,
         "chatGroupSendFile" => chat::send_file(app, token, word(1), true, value(2)).await,
@@ -44,10 +48,7 @@ pub async fn run(channel: &str, args: &[Value], rooms_changed: &Function) -> Res
         "chatGroupLeave" => chat::group_leave(app, token, word(1)).await,
         "chatSync" => chat::sync(app, token).await,
         "chatHistory" => chat::history_page(app, token, word(1), args.get(2).and_then(Value::as_i64), word(3)).await,
-        "chatPreview" => {
-            let changed = |rooms: Vec<String>| drop(rooms_changed.call1(&JsValue::NULL, &json!(rooms).to_string().into()));
-            chat::preview(app, token, word(1), word(2), changed).await
-        }
+        "chatPreview" => chat::preview(app, token, word(1), word(2), changed).await,
         "chatSearch" => chat::search(app, token, word(1), word(2)).await,
         "chatCollection" => chat::collection(app, token, word(1), text(2) == Some("files")).await,
         "chatPeerReady" => chat::peer_ready(app, token, word(1)).await,

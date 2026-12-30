@@ -858,6 +858,15 @@ export const subscribeToInbox = (
   };
 };
 
+const fetchKeyBackup = async () =>
+  orThrow<
+    { encrypted_private_key: string | null; public_key: string | null }[]
+  >(await messapp.rpc("get_my_profile_secrets"))[0];
+
+/** Whether the account has a key backup that its MESSAPP PIN opens. */
+export const hasKeyBackup = async () =>
+  Boolean((await fetchKeyBackup())?.encrypted_private_key);
+
 /**
  * Opens the PIN-wrapped key backup. Read-only on purpose: a wrong or
  * regenerated key written back would lock users out of MESSAPP history.
@@ -865,9 +874,7 @@ export const subscribeToInbox = (
 export const unlockKeyring = async (
   pin: string
 ): Promise<{ keyring: DmKeyring; privateJwk: string }> => {
-  const secrets = orThrow<
-    { encrypted_private_key: string | null; public_key: string | null }[]
-  >(await messapp.rpc("get_my_profile_secrets"))[0];
+  const secrets = await fetchKeyBackup();
 
   if (!secrets?.encrypted_private_key) {
     throw new Error("No key backup. Set a PIN in MESSAPP first.");

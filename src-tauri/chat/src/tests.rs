@@ -1095,6 +1095,25 @@ mod import {
         let ana = pc("ana");
         assert!(!import(&Fake::new("ana", &world), &ana.store, "ana", "r1", &E2eeKeys::default()).await.unwrap());
         assert!(ana.store.get("imported", "r1").unwrap().is_none());
+
+        // The key comes later, from the PIN: the room is copied then.
+        let (key, bob) = (generate_keypair(), generate_keypair());
+        world.old_keys.lock().unwrap().insert("bob".into(), serde_json::to_string(&bob.public()).unwrap());
+        let vault = shaiyon_keys::KeyVault::new(MemoryStore::default());
+        let legacy = generate_keypair();
+        vault.save("ana", &E2eeKeys { legacy: vec![legacy.clone()], ..Default::default() }).unwrap();
+        crate::keep_old_key(&vault, "ana", crate::old_private_key(&serde_json::to_string(&key).unwrap()).unwrap()).unwrap();
+        let keys = vault.load("ana").unwrap();
+        assert_eq!((&keys.public, &keys.legacy), (&Some(key.public()), &vec![legacy]));
+        assert!(import(&Fake::new("ana", &world), &ana.store, "ana", "r1", &keys).await.unwrap());
+        assert_eq!(history::page(&ana.store, "r1", None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_public_key_or_junk_is_not_an_old_private_key() {
+        for bad in [serde_json::to_string(&generate_keypair().public()).unwrap(), "{}".into(), "junk".into()] {
+            assert!(crate::old_private_key(&bad).is_err());
+        }
     }
 }
 

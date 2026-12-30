@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CommentDiscussionIcon } from "@primer/octicons-react";
@@ -26,7 +32,12 @@ import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
 import { isWebsite, keepsViewInUrl, useMobileLayout } from "@renderer/device";
 import "./friends.scss";
 
-export default function Friends() {
+interface FriendsProps {
+  /** Website only: what stands above an open chat. */
+  notice?: ReactNode;
+}
+
+export default function Friends({ notice }: Readonly<FriendsProps>) {
   const { t } = useTranslation("messapp");
   const messappState = useMessapp();
   const [active, setActive] = useState<FriendRow | null>(null);
@@ -251,7 +262,7 @@ export default function Friends() {
       />
 
       <section className="friends__chat">
-        {!isWebsite && <ChatBanner />}
+        {isWebsite ? notice : <ChatBanner />}
         {startPhase && (activeGroup || active) ? (
           <NotReadyChat
             key={activeId}

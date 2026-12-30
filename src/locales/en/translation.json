@@ -3298,7 +3298,7 @@
     "unlocking": "Unlocking...",
     "no_results": "No one found with that name",
     "loading_messages": "Loading messages...",
-    "no_messages": "No Chimaera messages with {{name}} yet. Anything you sent them in Messapp stays in Messapp.",
+    "no_messages": "No messages with {{name}} yet.",
     "conversation_with": "Conversation with {{name}}",
     "username": "Username",
     "rate_limited": "Too many attempts. Wait a few minutes and try again.",
