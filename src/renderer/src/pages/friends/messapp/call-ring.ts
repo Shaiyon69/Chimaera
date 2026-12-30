@@ -13,7 +13,7 @@ import {
   type CallRing,
 } from "./call-core";
 import { openTopic, type OpenTopic } from "./call-realtime";
-import { getCall, RING_MS, type CallPlace } from "./call-session";
+import { getCall, notify, RING_MS, type CallPlace } from "./call-session";
 import { messapp } from "./client";
 import { groupTitle } from "./groups-core";
 import { readMuted } from "./muted-chats";
@@ -139,11 +139,15 @@ export const useIncomingCall = (userId: string | null) => {
     let missedTimer: ReturnType<typeof setTimeout>;
     /** Rings already shown or turned down; a caller rings every few seconds. */
     const seen = new Set<string>();
+    /** The ones of them that no longer ring here. */
+    const over = new Set<string>();
+    /** The ring whose notification was tapped: the person waits to hear what became of it. */
+    let tapped: string | null = null;
     /** The ring whose notification had "Answer" pressed. */
     let answered: string | null = null;
 
     const checkMissed = () => {
-      // The website has no notifications yet, and saying them marks them read everywhere.
+      // The website hears of them by push, and saying them marks them read everywhere.
       if (isWebsite) return;
       announceMissed(userId, tRef.current("missed_call")).catch((err) =>
         logger.warn("Failed to read missed calls", err)
@@ -182,6 +186,7 @@ export const useIncomingCall = (userId: string | null) => {
         clearTimeout(early);
         topic.close();
         openRef.current = null;
+        over.add(ring.id);
         setIncoming(null);
       };
       const stopUnanswered = () => {
@@ -230,6 +235,7 @@ export const useIncomingCall = (userId: string | null) => {
             early ??= setTimeout(() => {
               seen.delete(ring.id);
               stop();
+              if (tapped === ring.id) notify("call_ended");
             }, EARLY_MS);
           }
         });
@@ -253,7 +259,14 @@ export const useIncomingCall = (userId: string | null) => {
           shown?.ring.id === ring.id ? { ...shown, answered: true } : shown
         );
       }
-      takeRing(ring);
+      tapped = ring.id;
+      const ended =
+        seen.has(ring.id) &&
+        over.has(ring.id) &&
+        !openRef.current &&
+        getCall()?.place.id !== ring.roomId;
+      if (ended) notify("call_ended");
+      else takeRing(ring);
     });
 
     const channel = messapp

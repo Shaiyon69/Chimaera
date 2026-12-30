@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { BellIcon } from "@primer/octicons-react";
 
 import { CheckboxField } from "@renderer/components";
@@ -19,7 +19,11 @@ import { keepChecking } from "@renderer/pages/friends/messapp/keep-checking";
 import { useMutedChats } from "@renderer/pages/friends/messapp/muted-chats";
 import { useMyStatus } from "@renderer/pages/friends/messapp/my-status";
 import { onReturn } from "@renderer/pages/friends/messapp/on-return";
-import { pushPath } from "@renderer/pages/friends/messapp/push-core";
+import {
+  pushedRing,
+  pushPath,
+} from "@renderer/pages/friends/messapp/push-core";
+import { offerRing } from "@renderer/pages/friends/messapp/pushed-ring";
 import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { ChatNotice } from "@renderer/pages/friends/security/chat-banner";
 import { notificationState } from "./notifications-core";
@@ -163,9 +167,12 @@ const useRegistration = (userId: string | null) => {
         if (left || !id) return;
         setInstallation(id);
         token = await chatToken();
-        if (!document.hidden) await tellOnScreen(id, token, true);
-        // It was hidden while that was on its way, and may have been told in the wrong order.
-        if (document.hidden) await tellOnScreen(id, token, false);
+        // It can be hidden or shown again while that is on its way, and nothing else says so then.
+        let told: boolean;
+        do {
+          told = !document.hidden;
+          await tellOnScreen(id, token, told);
+        } while (told === document.hidden && !left);
       } catch (err) {
         // Tried again in a minute.
         logger.error("Failed to keep notifications on", err);
@@ -205,6 +212,12 @@ const useRegistration = (userId: string | null) => {
   }, [installation, muted, quiet]);
 };
 
+/** Shows the call of a tapped notification. An address must never answer it by itself. */
+const openRing = (data: Record<string, string>) => {
+  const pushed = pushedRing(data);
+  if (pushed) offerRing({ ...pushed, answer: false });
+};
+
 /** App-wide: registers this browser, clears what the page now shows, and opens tapped chats. */
 export const useNotifications = (userId: string | null) => {
   useRegistration(userId);
@@ -215,6 +228,12 @@ export const useNotifications = (userId: string | null) => {
     latest.current = navigate;
   });
 
+  // A tap that opened this page names the call in the address.
+  const { search } = useLocation();
+  useEffect(() => {
+    openRing(Object.fromEntries(new URLSearchParams(search)));
+  }, [search]);
+
   useEffect(() => {
     if (!supportsPush) return;
     const clear = () => {
@@ -224,7 +243,9 @@ export const useNotifications = (userId: string | null) => {
       );
     };
     const onMessage = ({ data }: MessageEvent) => {
-      if (data?.opened) latest.current(pushPath(data.opened));
+      if (!data?.opened) return;
+      latest.current(pushPath(data.opened));
+      openRing(data.opened);
     };
     clear();
     const stopReturn = onReturn(clear);
