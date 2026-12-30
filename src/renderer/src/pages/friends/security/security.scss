@@ -192,6 +192,23 @@
       flex-shrink: 0;
       color: #e8c77d;
     }
+
+    // A phone has no room for the button beside the text: it gets its own row.
+    html.is-mobile & {
+      flex-wrap: wrap;
+      margin: calc(var(--safe-top) + 8px) 8px 8px;
+
+      > .button {
+        order: 1;
+        width: 100%;
+        min-height: 44px;
+      }
+
+      // The status bar is cleared here, so the chat below does not clear it again.
+      ~ * {
+        --safe-top: 0px;
+      }
+    }
   }
 
   &__banner-text {
@@ -214,6 +231,11 @@
     height: 32px;
     border-radius: 50%;
     color: var(--muted);
+
+    html.is-mobile & {
+      width: 44px;
+      height: 44px;
+    }
 
     &:hover,
     &:focus-visible {

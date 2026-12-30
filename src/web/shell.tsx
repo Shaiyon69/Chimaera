@@ -25,6 +25,7 @@ import { useChatSetup } from "@renderer/pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "@renderer/pages/friends/messapp/presence";
 import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { store } from "@renderer/store";
+import { OldMessagesNotice, useOldMessagesCheck } from "./old-messages";
 import { Settings } from "./settings";
 
 function Frame() {
@@ -35,6 +36,7 @@ function Frame() {
   const userId = useMessappUserId();
   usePresenceBroadcast(userId, null);
   useChatSetup(userId);
+  useOldMessagesCheck(userId);
 
   return (
     <>
@@ -66,7 +68,10 @@ export function Shell() {
         <HashRouter>
           <Routes>
             <Route element={<Frame />}>
-              <Route path="/friends" element={<Friends />} />
+              <Route
+                path="/friends"
+                element={<Friends notice={<OldMessagesNotice />} />}
+              />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/friends" replace />} />
             </Route>

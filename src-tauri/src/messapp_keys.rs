@@ -3,6 +3,7 @@
 //! `skibi`). A key Messapp desktop already saved on this PC unlocks Chimaera with no PIN.
 
 use chimaera_chat::session::verify_session;
+use chimaera_chat::{keep_old_key, old_private_key};
 use serde_json::{Value, json};
 use shaiyon_crypto::Jwk;
 use crate::secrets::Secrets;
@@ -26,22 +27,11 @@ fn migrate<S: SecretStore>(vault: &KeyVault<S>, uid: &str, old: Option<&str>) ->
     Ok(keys)
 }
 
-/// Sets the private key (and its public half), keeping the legacy keys Messapp stored.
-fn store<S: SecretStore>(vault: &KeyVault<S>, uid: &str, private: Jwk) -> Result<(), String> {
-    let mut keys = vault.load(uid).map_err(|e| e.to_string())?;
-    keys.public = Some(private.public());
-    keys.private = Some(private);
-    vault.save(uid, &keys).map_err(|e| e.to_string())
-}
-
 /// False when the OS keyring is unavailable; the renderer then keeps the key in memory only.
 pub async fn save(access_token: &str, private_jwk: &str) -> Result<bool, String> {
     let uid = verify_session(access_token).await?;
-    let private: Jwk = serde_json::from_str(private_jwk).map_err(|_| "Invalid private key".to_string())?;
-    if private.d.is_none() {
-        return Err("Invalid private key".into());
-    }
-    Ok(store(&KeyVault::new(Secrets), &uid, private).is_ok())
+    let private = old_private_key(private_jwk)?;
+    Ok(keep_old_key(&KeyVault::new(Secrets), &uid, private).is_ok())
 }
 
 /// `{ private, legacy }`: the private key plus the keys of earlier rotations, for old DMs.
@@ -99,7 +89,7 @@ mod tests {
     fn migrate_keeps_a_vault_key_and_ignores_junk() {
         let vault = KeyVault::new(MemoryStore::default());
         let current = key();
-        store(&vault, "u1", current.clone()).unwrap();
+        keep_old_key(&vault, "u1", current.clone()).unwrap();
         let keys = migrate(&vault, "u1", Some(&serde_json::to_string(&key()).unwrap())).unwrap();
         assert_eq!(keys.private, Some(current));
         assert_eq!(migrate(&vault, "u2", Some("not a key")).unwrap(), E2eeKeys::default());
@@ -112,7 +102,7 @@ mod tests {
         let legacy = key();
         vault.save("u1", &E2eeKeys { private: Some(key()), public: None, legacy: vec![legacy.clone()] }).unwrap();
         let next = key();
-        store(&vault, "u1", next.clone()).unwrap();
+        keep_old_key(&vault, "u1", next.clone()).unwrap();
         let keys = vault.load("u1").unwrap();
         assert_eq!((keys.private, keys.public, keys.legacy), (Some(next.clone()), Some(next.public()), vec![legacy]));
     }

@@ -16,6 +16,7 @@ import {
   ReadReceiptsSetting,
 } from "@renderer/pages/friends/security/chat-privacy";
 import "@renderer/pages/settings/settings.scss";
+import { OldMessagesSetting } from "./old-messages";
 import { SignOutButton } from "./sign-out-button";
 
 declare const __BUILD_DATE__: string;
@@ -57,6 +58,7 @@ const SECTIONS: Section[] = [
         <ReadReceiptsSetting />
         <MessageSoundsSetting />
         <BlockedPeople />
+        <OldMessagesSetting />
       </>
     ),
   },

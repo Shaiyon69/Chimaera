@@ -107,6 +107,10 @@
   "forget_title": "Forget this browser?",
   "forget_only_device": "No other device has your chats. Once this browser forgets them, only your recovery code brings your messages back.",
   "forget_unknown": "Chimaera could not check your other devices. If no other device has your chats, only your recovery code brings your messages back.",
+  "old_messages": "Old Messapp messages",
+  "old_messages_offer": "Your PIN brings your messages from Messapp into your chats here.",
+  "old_messages_action": "Enter your old Messapp PIN",
+  "old_messages_unlocked": "Your old messages are on their way into your chats",
   "cancel": "Cancel",
   "built": "Chimaera web, made on {{date}}"
 }
