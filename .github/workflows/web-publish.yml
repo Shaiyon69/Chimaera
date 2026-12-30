@@ -75,6 +75,9 @@ jobs:
           cargo +stable fetch --locked --target wasm32-unknown-unknown
 
       - name: Build the website
+        env:
+          # Without it the site has no GIFs. Public anyway: it ends up in the built files.
+          RENDERER_VITE_KLIPY_API_KEY: ${{ vars.RENDERER_VITE_KLIPY_API_KEY }}
         run: yarn web:build
 
       # The only step that sees the test account. A failure stops the upload.
