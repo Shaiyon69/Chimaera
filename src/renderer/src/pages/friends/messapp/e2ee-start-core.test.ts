@@ -29,6 +29,12 @@ test("only the apps set an account up by themselves", () => {
   assert.equal(phaseFor(status(false, false), true), "no_chat");
 });
 
+test("a website whose first code was never confirmed asks again", () => {
+  assert.equal(phaseFor(status(true, false), true, true), "no_chat");
+  assert.equal(phaseFor(status(true, false), false, true), "ready");
+  assert.equal(phaseFor(status(false, true), true, true), "recover");
+});
+
 test("another tab is told apart from a failure", () => {
   assert.equal(phaseAfterError(OPEN_ELSEWHERE), "elsewhere");
   assert.equal(phaseAfterError(new Error(OPEN_ELSEWHERE)), "elsewhere");

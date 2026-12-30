@@ -18,6 +18,9 @@ export const E2EE_FLAG = "chimaera-chat-e2ee";
 /** Set after this PC's first setup; cleared when the user saves a code or dismisses the banner. */
 export const BACKUP_BANNER = "chimaera-chat-backup";
 
+/** Website only: `<flag>:<user id>` is "1" from the first setup until its code is confirmed. */
+const UNSAVED_CODE = "chimaera-chat-unsaved-code";
+
 export const chatToken = async () => {
   const value = await currentAccessToken();
   if (!value) throw new Error("Not signed in");
@@ -29,8 +32,10 @@ export const deviceName = () => deviceNameFor(navigator.userAgent, isWebsite);
 // One value for the whole app, set on sign-in.
 let phase: E2eePhase = "off";
 const listeners = new Set<() => void>();
+let firstCode: string | null = null;
 const setPhase = (next: E2eePhase) => {
   phase = next;
+  if (next !== "save_code") firstCode = null;
   listeners.forEach((listener) => listener());
 };
 
@@ -42,6 +47,9 @@ export const useE2eePhase = () =>
     },
     () => phase
   );
+
+/** The code to show in the phase `save_code`. It is kept nowhere else. */
+export const getFirstCode = () => firstCode;
 
 // Each setup call makes a new code and replaces the last one on the server, so StrictMode's
 // second effect run must share the first call.
@@ -60,15 +68,13 @@ const setUp = async (userId: string) => {
     const token = await chatToken();
     if (owner !== userId) return;
     const status = await window.electron.chatStatus(token);
-    const next = phaseFor(status, isWebsite);
+    const unsaved = localStorage.getItem(`${UNSAVED_CODE}:${userId}`) === "1";
+    const next = phaseFor(status, isWebsite, unsaved);
     if (next !== "set_up") return settle(next);
-    // Never the website: a person must see the code there. The check keeps this out of its build.
-    if (!isWebsite) {
-      // Nobody sees this first code: the banner makes a new one when the user asks.
-      await window.electron.chatSetup(token, deviceName());
-      localStorage.setItem(BACKUP_BANNER, "1");
-      settle("ready");
-    }
+    // Nobody sees this first code: the banner makes a new one when the user asks.
+    await window.electron.chatSetup(token, deviceName());
+    localStorage.setItem(BACKUP_BANNER, "1");
+    settle("ready");
   } catch (err) {
     logger.error("Failed to start encrypted chat", err);
     settle(phaseAfterError(err));
@@ -98,6 +104,8 @@ const fillChats = () =>
 export const restoreE2ee = async (code: string) => {
   const userId = owner;
   await window.electron.chatRestore(await chatToken(), code, deviceName());
+  // The person has a code that works, so nothing is left to confirm.
+  localStorage.removeItem(`${UNSAVED_CODE}:${userId}`);
   if (owner === userId) setPhase("ready");
   void fillChats();
 };
@@ -123,6 +131,41 @@ export const openE2ee = async (userId: string) => {
     await started;
     if (owner !== userId || phase !== "ready") return;
   }
+  void fillChats();
+};
+
+/**
+ * Website only: sets the account up and shows its recovery code. If the page closed before the
+ * code was confirmed, this makes a new one and the old one stops working.
+ */
+export const setUpWithCode = async (userId: string) => {
+  setPhase("loading");
+  // Another tab may take the chats meanwhile, and the person may leave.
+  const settle = (next: E2eePhase) => {
+    if (owner === userId && phase === "loading") setPhase(next);
+  };
+  try {
+    const token = await chatToken();
+    if (owner !== userId) return;
+    const { registered } = await window.electron.chatStatus(token);
+    // First, so a page that closes during the setup still counts as unconfirmed.
+    localStorage.setItem(`${UNSAVED_CODE}:${userId}`, "1");
+    const code = registered
+      ? await window.electron.chatNewRecoveryCode(token)
+      : await window.electron.chatSetup(token, deviceName());
+    if (owner === userId) firstCode = code;
+    settle("save_code");
+  } catch (err) {
+    logger.error("Failed to set up encrypted chat", err);
+    settle(phaseAfterError(err));
+  }
+};
+
+/** Website only: the person saved the code, so chat opens. */
+export const confirmFirstCode = () => {
+  if (!owner) return;
+  localStorage.removeItem(`${UNSAVED_CODE}:${owner}`);
+  setPhase("ready");
   void fillChats();
 };
 

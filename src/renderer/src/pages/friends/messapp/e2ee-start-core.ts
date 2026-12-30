@@ -3,8 +3,10 @@ export type E2eePhase =
   | "off"
   | "loading"
   | "recover"
-  /** Website only: the account never had chat. */
+  /** Website only: the account never had chat, or nobody confirmed its first recovery code. */
   | "no_chat"
+  /** Website only: the first recovery code is on screen, and chat waits until it is saved. */
+  | "save_code"
   /** Website only: another tab of this browser has the chats open. */
   | "elsewhere"
   /** Website only: that tab did not answer when this one asked for the chats. */
@@ -21,9 +23,10 @@ const text = (err: unknown) =>
 /** `set_up` is the apps' silent first setup. A website must first show the recovery code. */
 export const phaseFor = (
   status: { registered: boolean; needsRecovery: boolean },
-  website: boolean
+  website: boolean,
+  codeUnsaved = false
 ): "ready" | "recover" | "no_chat" | "set_up" => {
-  if (status.registered) return "ready";
+  if (status.registered) return website && codeUnsaved ? "no_chat" : "ready";
   if (status.needsRecovery) return "recover";
   return website ? "no_chat" : "set_up";
 };
