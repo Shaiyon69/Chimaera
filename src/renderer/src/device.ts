@@ -50,3 +50,22 @@ export const startLayoutClass = () => {
   update();
   onWindowResize(update);
 };
+
+let downloading = false;
+
+/** True while the page opens a download, which the browser announces like a closing page. */
+export const isDownloading = () => downloading;
+
+/** Downloads a file that its server sends as an attachment. The page stays open. */
+export const downloadUrl = (url: string) => {
+  downloading = true;
+  // Listeners run in the order they were added, so a call's own one still reads true.
+  window.addEventListener(
+    "beforeunload",
+    () => {
+      downloading = false;
+    },
+    { once: true }
+  );
+  window.location.assign(url);
+};

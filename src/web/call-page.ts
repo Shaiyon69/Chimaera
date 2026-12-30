@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { isDownloading } from "@renderer/device";
 import { logger } from "@renderer/logger";
 import {
   getCall,
@@ -33,7 +34,7 @@ export const useCallPage = () => {
     };
     const askFirst = (event: BeforeUnloadEvent) => {
       // It may have ended just now.
-      if (getCall()) event.preventDefault();
+      if (getCall() && !isDownloading()) event.preventDefault();
     };
     void keepScreenOn();
     document.addEventListener("visibilitychange", onVisible);

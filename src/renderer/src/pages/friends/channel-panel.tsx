@@ -32,7 +32,12 @@ import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refr
 import { Button, ConfirmationModal } from "@renderer/components";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { formatBytes } from "@shared";
-import { isTouch, isWebsite, useMobileLayout } from "@renderer/device";
+import {
+  downloadUrl,
+  isTouch,
+  isWebsite,
+  useMobileLayout,
+} from "@renderer/device";
 import { useToast } from "@renderer/hooks";
 import { logger } from "@renderer/logger";
 import { ChatFile } from "./chat-file";
@@ -1054,8 +1059,7 @@ function Conversation({
       const url = await channelFileUrl(attachment);
       // A browser may block a new tab this long after the click. The server sends its own files as
       // downloads, so the page stays open.
-      if (isWebsite && !isOutsideFile(attachment.file_url))
-        window.location.assign(url);
+      if (isWebsite && !isOutsideFile(attachment.file_url)) downloadUrl(url);
       else await window.electron.openExternal(url);
       return null;
     } catch (err) {
