@@ -6,6 +6,8 @@ name: Publish website
 # App releases never start this, and this never starts an app release.
 # SKIBI_CORE_SSH_KEY: read-only deploy key of the private shaiyon-core repo, for the chat code.
 # VERCEL_TOKEN: Vercel token limited to the chimaera project. VERCEL_ORG_ID, VERCEL_PROJECT_ID: its team and project ids.
+# WEB_TEST_EMAIL, WEB_TEST_PASSWORD, WEB_TEST_RECOVERY_CODE: the test account of scripts/check-web.mjs.
+# WEB_TEST_CHAT: the one chat the test writes in, as in the site's address after ?open=.
 
 on:
   workflow_dispatch:
@@ -16,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: web-publish-${{ github.ref }}
+  # One at a time for both addresses, because they share the test account.
+  group: web-publish
   cancel-in-progress: false
 
 jobs:
@@ -73,6 +76,16 @@ jobs:
 
       - name: Build the website
         run: yarn web:build
+
+      # The only step that sees the test account. A failure stops the upload.
+      - name: Try the website in a browser
+        timeout-minutes: 8
+        env:
+          WEB_TEST_EMAIL: ${{ secrets.WEB_TEST_EMAIL }}
+          WEB_TEST_PASSWORD: ${{ secrets.WEB_TEST_PASSWORD }}
+          WEB_TEST_RECOVERY_CODE: ${{ secrets.WEB_TEST_RECOVERY_CODE }}
+          WEB_TEST_CHAT: ${{ secrets.WEB_TEST_CHAT }}
+        run: node scripts/check-web.mjs
 
       - name: Install Vercel CLI
         run: npm install --global --ignore-scripts vercel@69.10.0
