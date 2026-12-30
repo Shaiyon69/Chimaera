@@ -1,4 +1,5 @@
 // The page's side of the chat worker.
+import { onAskedToLeave } from "../../renderer/src/pages/friends/messapp/one-tab";
 import type { FromWorker, ToWorker } from "./messages";
 
 const STOPPED = "Chat stopped. Reload the page to go on.";
@@ -17,8 +18,11 @@ export interface ChatClient {
 export async function openChat(
   uid: string,
   onRoomsChanged: (rooms: string[]) => void,
-  /** The worker died by itself. Its open calls are rejected first. */
-  onCrash: () => void = () => {}
+  /**
+   * The worker ended, and not by `stop`. Moved: another tab took over, after the open calls
+   * finished. If not, it crashed, and its open calls were rejected.
+   */
+  onEnd: (moved: boolean) => void = () => {}
 ): Promise<ChatClient> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), {
     type: "module",
@@ -29,9 +33,12 @@ export async function openChat(
   >();
   let lastId = 0;
   let running = true;
+  let opened = false;
+  let leaving = false;
 
   const stop = () => {
     running = false;
+    stopListening();
     worker.terminate();
     waiting.forEach(({ reject }) => reject(STOPPED));
     waiting.clear();
@@ -40,17 +47,29 @@ export async function openChat(
   const ask = (request: { uid: string } | { channel: string; args: string }) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     new Promise<any>((resolve, reject) => {
-      if (!running) return reject(STOPPED);
+      if (!running || leaving) return reject(STOPPED);
       const id = ++lastId;
       waiting.set(id, { resolve, reject });
       worker.postMessage({ id, ...request } satisfies ToWorker);
     });
 
-  const crashed = () => {
+  const end = (moved: boolean) => {
     if (!running) return;
     stop();
-    onCrash();
+    onEnd(moved);
   };
+  const crashed = () => end(false);
+  const leaveWhenDone = () => {
+    if (leaving && waiting.size === 0) end(true);
+  };
+
+  const stopListening = onAskedToLeave(uid, () => {
+    if (!opened) return false;
+    leaving = true;
+    // After the answer to the other tab: ending closes the channel.
+    setTimeout(leaveWhenDone);
+    return true;
+  });
 
   worker.onerror = crashed;
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
@@ -60,10 +79,12 @@ export async function openChat(
     waiting.delete(data.id);
     if ("error" in data) request?.reject(data.error);
     else request?.resolve(JSON.parse(data.answer));
+    leaveWhenDone();
   };
 
   try {
     const { lost } = await ask({ uid });
+    opened = true;
     return {
       lost,
       invoke: (channel, ...args) =>

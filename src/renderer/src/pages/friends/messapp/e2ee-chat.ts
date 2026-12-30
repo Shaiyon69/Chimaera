@@ -9,6 +9,7 @@ import {
   phaseAfterError,
   phaseFor,
 } from "./e2ee-start-core";
+import { takeFromOtherTab } from "./one-tab";
 import { currentAccessToken } from "./use-messapp";
 
 /** `<flag>:<peer id>` is "1" once that chat moved to the new format; it never goes back. */
@@ -101,9 +102,9 @@ export const restoreE2ee = async (code: string) => {
   void fillChats();
 };
 
-/** The website's worker stopped by itself. The person can start it again. */
-export const failE2ee = () => {
-  if (owner) setPhase("error");
+/** The website's worker crashed, or another tab took the chats. The person can start it again. */
+export const loseE2ee = (next: "error" | "elsewhere") => {
+  if (owner) setPhase(next);
 };
 
 /** The person left, or the page locked. A call that is still running changes nothing after this. */
@@ -123,6 +124,18 @@ export const openE2ee = async (userId: string) => {
     if (owner !== userId || phase !== "ready") return;
   }
   void fillChats();
+};
+
+/** Website only: moves the chats from the tab that has them to this one. */
+export const moveE2eeHere = async (userId: string) => {
+  setPhase("loading");
+  const free = await takeFromOtherTab(userId).catch((err) => {
+    logger.error("Failed to take the chats from the other tab", err);
+    return false;
+  });
+  if (owner !== userId) return;
+  if (free) await openE2ee(userId);
+  else setPhase("stuck");
 };
 
 /** App-level: runs setup on sign-in. If it fails, chats stay on the old format. */

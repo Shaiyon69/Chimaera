@@ -1,5 +1,6 @@
 // The test page, driven by scripts/check-chat-web.mjs. It uses the site's own client and worker;
 // only the WebAssembly is another build, whose "test:" calls have an in-memory server.
+import { takeFromOtherTab } from "../../src/renderer/src/pages/friends/messapp/one-tab";
 import { type ChatClient, openChat } from "../../src/web/chat/client";
 
 /** Everything that crossed between the page and its workers. */
@@ -30,10 +31,29 @@ const client = (uid: string) => {
   return open;
 };
 
+const moved: string[] = [];
+
 const test = {
   transcript,
+  /** The accounts whose chats another tab took. */
+  moved,
+  take: (uid: string) => takeFromOtherTab(uid),
+  /** Holds an account's lock and answers nobody, as a frozen tab does. */
+  freeze: (uid: string) =>
+    new Promise<void>((held) => {
+      void navigator.locks.request(`chimaera-chat:${uid}`, () => {
+        held();
+        return new Promise<never>(() => {});
+      });
+    }),
   open: async (uid: string) => {
-    const opened = await openChat(uid, () => {});
+    const opened = await openChat(
+      uid,
+      () => {},
+      (toOtherTab) => {
+        if (toOtherTab) moved.push(uid);
+      }
+    );
     clients.set(uid, opened);
     return { lost: opened.lost };
   },

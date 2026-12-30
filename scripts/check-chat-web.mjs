@@ -92,8 +92,9 @@ async function check(name) {
     await page.goto(address);
     await page.waitForFunction(() => "test" in globalThis);
   };
-  const on = (method, ...args) =>
-    page.evaluate(([m, a]) => globalThis.test[m](...a), [method, args]);
+  const on = (method, ...args) => onPage(page, method, ...args);
+  const onPage = (tab, method, ...args) =>
+    tab.evaluate(([m, a]) => globalThis.test[m](...a), [method, args]);
   const call = async (...args) => (await on("call", ...args)).answer;
   const texts = async (uid) =>
     (await call(uid, "history", ROOM)).map(({ text }) => text).sort();
@@ -175,6 +176,41 @@ async function check(name) {
     assert.match(await crash, /Chat stopped/);
     assert(!console_.some((line) => line.includes("no secret in it")));
     assert.deepEqual(await on("open", ANA), { lost: false });
+
+    // Two tabs: the chats move back and forth, and what the old tab was sending still arrives.
+    const second = await context.newPage();
+    second.on("console", (message) => console_.push(message.text()));
+    second.on("pageerror", (error) => console_.push(String(error)));
+    await second.goto(address);
+    await second.waitForFunction(() => "test" in globalThis);
+    let [from, to] = [page, second];
+    for (let i = 0; i < 4; i++) {
+      const id = `move-${i}`;
+      const sending = onPage(from, "call", ANA, "send", ROOM, id, id);
+      const [taken] = await Promise.all([onPage(to, "take", ANA), sending]);
+      assert.equal(taken, true);
+      await from.waitForFunction(
+        ([uid, times]) =>
+          globalThis.test.moved.filter((id) => id === uid).length === times,
+        [ANA, Math.floor(i / 2) + 1]
+      );
+      await assert.rejects(
+        onPage(from, "invoke", ANA, "chatStatus", "token"),
+        /Chat stopped/
+      );
+      assert.deepEqual(await onPage(to, "open", ANA), { lost: false });
+      // Bob's chats stay open in the first tab all the time.
+      await call(BOB, "sync");
+      assert((await texts(BOB)).includes(id), `${id} was lost`);
+      [from, to] = [to, from];
+    }
+    assert(!(await page.evaluate(() => globalThis.test.moved)).includes(BOB));
+
+    // A frozen tab keeps the lock. Closing it frees the lock.
+    await onPage(second, "freeze", "frozen");
+    assert.equal(await on("take", "frozen"), false);
+    await second.close();
+    assert.equal(await on("take", "frozen"), true);
 
     // Half of the data gone, either half: all of it is, and the account asks for its code.
     for (const half of ["deleteFiles", "deleteSecrets"]) {

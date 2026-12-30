@@ -5,7 +5,7 @@ import { type ChatClient, openChat } from "./client";
 type RoomsListener = (rooms: string[]) => void;
 
 let session: { uid: string; client: Promise<ChatClient> } | null = null;
-let onCrash = () => {};
+let onEnd: (moved: boolean) => void = () => {};
 const roomsListeners = new Set<RoomsListener>();
 
 /** Tells the page that these rooms have new messages in this browser's store. */
@@ -19,9 +19,9 @@ export const listenToRooms = (listener: RoomsListener) => {
   };
 };
 
-/** Called when the worker dies by itself, not when `closeChat` ends it. */
-export const setCrashListener = (listener: () => void) => {
-  onCrash = listener;
+/** Called when the worker crashed or its chats moved to another tab, not when `closeChat` ends it. */
+export const setEndListener = (listener: (moved: boolean) => void) => {
+  onEnd = listener;
 };
 
 /** Ends the worker and frees its storage for another tab. The saved chats stay. */
@@ -50,8 +50,8 @@ const openFor = (uid: string) => {
   };
   const opened = {
     uid,
-    client: openChat(uid, announceRooms, () => {
-      if (forget()) onCrash();
+    client: openChat(uid, announceRooms, (moved) => {
+      if (forget()) onEnd(moved);
     }),
   };
   session = opened;

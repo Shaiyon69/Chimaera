@@ -7,6 +7,8 @@ export type E2eePhase =
   | "no_chat"
   /** Website only: another tab of this browser has the chats open. */
   | "elsewhere"
+  /** Website only: that tab did not answer when this one asked for the chats. */
+  | "stuck"
   | "ready"
   | "error";
 

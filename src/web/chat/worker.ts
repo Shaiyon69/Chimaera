@@ -2,6 +2,7 @@
 // errors, never a key or encryption state, and nothing here writes to the console.
 import init, { call, start } from "../../../out/chat-web/chat_web.js";
 import { OPEN_ELSEWHERE } from "../../renderer/src/pages/friends/messapp/e2ee-start-core";
+import { lockName } from "../../renderer/src/pages/friends/messapp/one-tab";
 import type { FromWorker, ToWorker } from "./messages";
 import { loadSecrets, saveSecrets } from "./secrets";
 
@@ -15,7 +16,7 @@ const holdAccount = (uid: string) =>
   new Promise<void>((resolve, reject) => {
     navigator.locks
       .request(
-        `chimaera-chat:${uid}`,
+        lockName(uid),
         { signal: AbortSignal.timeout(LOCK_WAIT_MS) },
         () => {
           resolve();
