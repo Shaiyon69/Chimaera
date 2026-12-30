@@ -13,6 +13,9 @@ export interface PageCall {
   end: () => void;
 }
 
+// Takes minutes with many old photos, and the next tab goes on where it was cut off.
+const CAN_BE_CUT_OFF = "chatImportAll";
+
 const STOPPED = "Chat stopped. Reload the page to go on.";
 
 export interface ChatClient {
@@ -41,7 +44,11 @@ export async function openChat(
   });
   const waiting = new Map<
     number,
-    { resolve: (answer: unknown) => void; reject: (error: string) => void }
+    {
+      channel?: string;
+      resolve: (answer: unknown) => void;
+      reject: (error: string) => void;
+    }
   >();
   let lastId = 0;
   let running = true;
@@ -62,7 +69,8 @@ export async function openChat(
     new Promise<any>((resolve, reject) => {
       if (!running || leaving) return reject(STOPPED);
       const id = ++lastId;
-      waiting.set(id, { resolve, reject });
+      const channel = "channel" in request ? request.channel : undefined;
+      waiting.set(id, { channel, resolve, reject });
       worker.postMessage({ id, ...request } satisfies ToWorker);
     });
 
@@ -73,7 +81,8 @@ export async function openChat(
   };
   const crashed = () => end(false);
   const leaveWhenDone = () => {
-    if (leaving && waiting.size === 0) end(true);
+    const open = [...waiting.values()];
+    if (leaving && open.every((c) => c.channel === CAN_BE_CUT_OFF)) end(true);
   };
 
   const stopListening = onAskedToLeave(
