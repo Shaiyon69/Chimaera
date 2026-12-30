@@ -163,9 +163,12 @@ const useRegistration = (userId: string | null) => {
         if (left || !id) return;
         setInstallation(id);
         token = await chatToken();
-        if (!document.hidden) await tellOnScreen(id, token, true);
-        // It was hidden while that was on its way, and may have been told in the wrong order.
-        if (document.hidden) await tellOnScreen(id, token, false);
+        // It can be hidden or shown again while that is on its way, and nothing else says so then.
+        let told: boolean;
+        do {
+          told = !document.hidden;
+          await tellOnScreen(id, token, told);
+        } while (told === document.hidden && !left);
       } catch (err) {
         // Tried again in a minute.
         logger.error("Failed to keep notifications on", err);
