@@ -1,4 +1,4 @@
-import { isAndroidApp } from "@renderer/device";
+import { isAndroidApp, isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { cleanMic } from "./clean-mic";
@@ -22,13 +22,16 @@ const FALLBACK_S = 60;
 
 /** Linux's webview: it must be the one that offers (see call-core). */
 export const isGtk = () =>
-  window.electron.platform === "linux" && !isAndroidApp;
+  !isWebsite && !isAndroidApp && window.electron.platform === "linux";
 
 /** Android's webview has no screen picker, so the app captures the screen there. */
-export const canShareScreen = () =>
-  isAndroidApp
+export const canShareScreen = () => {
+  // shortcut: the website only shows a friend's screen, until it can share one.
+  if (isWebsite) return false;
+  return isAndroidApp
     ? canSharePhoneScreen()
     : Boolean(navigator.mediaDevices?.getDisplayMedia);
+};
 
 let servers: { until: number; list: Promise<RTCIceServer[]> } | null = null;
 
@@ -88,6 +91,7 @@ const openRawMic = (noiseSuppression: boolean) =>
   );
 
 export const openMic = async () => {
+  if (isWebsite) return openRawMic(reducesNoise());
   if (!reducesNoise()) return openRawMic(false);
   try {
     // Two noise filters in a row hurt the voice.
@@ -264,7 +268,10 @@ export const watchSpeaking = (
   const analyser = context.createAnalyser();
   analyser.fftSize = 512;
   context.createMediaStreamSource(new MediaStream([track])).connect(analyser);
-  void context.resume();
+  const resume = () => void context.resume();
+  resume();
+  // A phone stops it while the page is away.
+  document.addEventListener("visibilitychange", resume);
   const samples = new Float32Array(analyser.fftSize);
   let speaking = false;
   let loudAt = 0;
@@ -279,6 +286,7 @@ export const watchSpeaking = (
   }, 100);
   return () => {
     clearInterval(timer);
+    document.removeEventListener("visibilitychange", resume);
     void context.close();
     if (speaking) onChange(false);
   };

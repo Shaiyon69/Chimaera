@@ -23,6 +23,7 @@ import {
   toForget,
 } from "./forget-core";
 import { stopChat } from "./stop-chat";
+import { leaveCall } from "@renderer/pages/friends/messapp/call-session";
 
 const ANSWER_MS = 10_000;
 
@@ -176,7 +177,10 @@ export const startAccess = () => {
     );
   window.addEventListener("storage", ({ key, newValue }) => {
     // This tab still has the account's data in memory, and could save it again.
-    if (saysForgotten(key, newValue)) location.reload();
+    if (!saysForgotten(key, newValue)) return;
+    // A call would hold the page open with a question.
+    leaveCall();
+    location.reload();
   });
   messapp.auth.onAuthStateChange((event, session) => {
     const next = session?.user.id ?? null;

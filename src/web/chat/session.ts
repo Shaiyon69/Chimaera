@@ -2,7 +2,7 @@
 // nothing here may import a renderer module that reads them.
 import { OPEN_ELSEWHERE } from "../../renderer/src/pages/friends/messapp/e2ee-start-core";
 import { finishForgetting } from "../forget";
-import { type ChatClient, openChat } from "./client";
+import { type ChatClient, openChat, type PageCall } from "./client";
 import { wipeChat } from "./wipe";
 
 type RoomsListener = (rooms: string[]) => void;
@@ -14,6 +14,7 @@ const REMOVAL_CHECK_EVERY_MS = 60_000;
 
 let session: { uid: string; client: Promise<ChatClient> } | null = null;
 let onEnd: (why: End) => void = () => {};
+let pageCall: PageCall | undefined;
 const roomsListeners = new Set<RoomsListener>();
 
 /** Tells the page that these rooms have new messages in this browser's store. */
@@ -30,6 +31,11 @@ export const listenToRooms = (listener: RoomsListener) => {
 /** Called when the chats ended by themselves, not when `closeChat` ends them. */
 export const setEndListener = (listener: (why: End) => void) => {
   onEnd = listener;
+};
+
+/** The call that ends when another tab takes the chats. */
+export const setPageCall = (call: PageCall) => {
+  pageCall = call;
 };
 
 /** Ends the worker and frees its storage for another tab. The saved chats stay. */
@@ -58,9 +64,14 @@ const openFor = (uid: string) => {
   };
   const opened = {
     uid,
-    client: openChat(uid, announceRooms, (moved) => {
-      if (forget()) onEnd(moved ? "moved" : "crashed");
-    }),
+    client: openChat(
+      uid,
+      announceRooms,
+      (moved) => {
+        if (forget()) onEnd(moved ? "moved" : "crashed");
+      },
+      pageCall
+    ),
   };
   session = opened;
   // The next try must start a new worker.

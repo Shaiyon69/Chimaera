@@ -13,9 +13,6 @@ export const isAndroidApp = platform === "android";
 
 export const isWebsite = platform === "web";
 
-/** Calls and voice channels. */
-export const hasCalls = !isWebsite;
-
 /** Behaviour for fingers: swipes, holds, no focus that opens the keyboard, Enter breaks the line. */
 export const isTouch = isTouchDevice(
   platform,

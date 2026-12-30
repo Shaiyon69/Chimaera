@@ -22,6 +22,11 @@ export const usePlayer = <T extends HTMLMediaElement>(
     };
     play();
     track.addEventListener("unmute", play);
+    // A phone stops the sound while the page is away.
+    const back = () => {
+      if (!document.hidden && element.paused) play();
+    };
+    document.addEventListener("visibilitychange", back);
     const retry = setInterval(() => {
       if (element.readyState > HTMLMediaElement.HAVE_NOTHING) {
         clearInterval(retry);
@@ -30,6 +35,7 @@ export const usePlayer = <T extends HTMLMediaElement>(
     return () => {
       clearInterval(retry);
       track.removeEventListener("unmute", play);
+      document.removeEventListener("visibilitychange", back);
       element.srcObject = null;
     };
   }, [track]);

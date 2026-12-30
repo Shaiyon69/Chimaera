@@ -20,11 +20,13 @@ import "@renderer/components/header/header.scss";
 import { NavDock, Toast } from "@renderer/components";
 import { closeToast } from "@renderer/features";
 import { useAppDispatch, useAppSelector } from "@renderer/hooks";
+import { CallWindow } from "@renderer/pages/friends/call-window";
 import Friends from "@renderer/pages/friends/friends";
 import { useChatSetup } from "@renderer/pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "@renderer/pages/friends/messapp/presence";
 import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { store } from "@renderer/store";
+import { useCallPage } from "./call-page";
 import { OldMessagesNotice, useOldMessagesCheck } from "./old-messages";
 import { Settings } from "./settings";
 
@@ -37,6 +39,7 @@ function Frame() {
   usePresenceBroadcast(userId, null);
   useChatSetup(userId);
   useOldMessagesCheck(userId);
+  useCallPage();
 
   return (
     <>
@@ -55,6 +58,7 @@ function Frame() {
           </section>
         </article>
       </main>
+      <CallWindow userId={userId} />
       <Toast {...toast} onClose={() => dispatch(closeToast())} />
     </>
   );

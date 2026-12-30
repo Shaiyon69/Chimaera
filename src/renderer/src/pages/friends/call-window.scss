@@ -565,6 +565,11 @@
   }
 }
 
+// A message must not cover the button that hangs up.
+body:has(.call--open) .toast {
+  bottom: calc(var(--safe-bottom, 0px) + 96px);
+}
+
 @keyframes call-in {
   from {
     opacity: 0;

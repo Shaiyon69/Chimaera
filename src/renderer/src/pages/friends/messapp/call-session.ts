@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import type { MessappProfile } from "./api";
@@ -60,7 +61,10 @@ export type CallNotice =
   | "call_ended"
   | "call_failed"
   | "call_mic_failed"
+  | "call_mic_refused"
+  | "call_mic_missing"
   | "call_camera_failed"
+  | "call_camera_refused"
   | "call_screen_failed";
 
 export interface CallState {
@@ -98,6 +102,8 @@ interface Session {
   saidByeAt?: number;
   /** Whether I was muted when I turned the sound off. */
   mutedBefore: boolean;
+  /** The system ended my microphone while the page was hidden, and I was not muted. */
+  micTaken?: boolean;
   ringing?: ReturnType<typeof setInterval>;
   ending?: ReturnType<typeof setTimeout>;
   /** Settles once the server was asked to ring closed phones too. */
@@ -195,6 +201,9 @@ const publish = (call: Session, kind: TrackKind, track: MediaStreamTrack) => {
   // The device was unplugged, or sharing was stopped from the system's own bar.
   track.addEventListener("ended", () => {
     if (session === call && myMedia(call, kind)?.track === track) {
+      if (kind === "mic" && document.hidden) {
+        call.micTaken = !call.state.me.muted;
+      }
       drop(call, kind);
     }
   });
@@ -244,6 +253,21 @@ const hearSpeaking = (call: Session, id: string, on: boolean) => {
   update(call, { speaking: on ? [...others, id] : others });
 };
 
+/** A browser asks for each device, so the website can say what to do about it. */
+const whyFailed = (
+  kind: TrackKind,
+  err: unknown,
+  failure: CallNotice
+): CallNotice => {
+  const name = isWebsite && err instanceof DOMException && err.name;
+  if (name === "NotAllowedError") {
+    if (kind === "mic") return "call_mic_refused";
+    if (kind === "camera") return "call_camera_refused";
+  }
+  if (name === "NotFoundError" && kind === "mic") return "call_mic_missing";
+  return failure;
+};
+
 /** Opens a device and shares it, unless the call ended or it failed meanwhile. */
 const turnOn = async (
   call: Session,
@@ -263,7 +287,7 @@ const turnOn = async (
     return true;
   } catch (err) {
     logger.warn("Failed to turn on", kind, err);
-    if (session === call) notify(failure);
+    if (session === call) notify(whyFailed(kind, err, failure));
     return false;
   } finally {
     call.opening.delete(kind);
@@ -550,7 +574,19 @@ const hasMic = (call: Session) =>
 const setMuted = (call: Session, muted: boolean) => {
   const mic = myMedia(call, "mic");
   if (mic) mic.track.enabled = !muted;
+  call.micTaken = false;
   announce(call, { muted });
+};
+
+/** For when the page is back: opens the microphone again if the system ended it meanwhile. */
+export const reopenMic = async () => {
+  const call = session;
+  if (!call) return;
+  // The page can be back before it hears that the track ended.
+  const ended =
+    !call.state.me.muted && myMedia(call, "mic")?.track.readyState === "ended";
+  if (!call.micTaken && !ended) return;
+  if ((await turnOnMic(call)) && session === call) setMuted(call, false);
 };
 
 export const toggleMute = async () => {

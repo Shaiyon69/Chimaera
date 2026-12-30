@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { onAskedToLeave, takeFromOtherTab } from "./one-tab.js";
+import {
+  isOtherTabInCall,
+  onAskedToLeave,
+  takeFromOtherTab,
+} from "./one-tab.js";
 
 /** A lock that another tab holds until `free` is called. Node 22 has no Web Locks. */
 const heldLock = () => {
@@ -49,6 +53,20 @@ describe("one tab at a time", () => {
     });
     assert.equal(await takeFromOtherTab("ana", undefined, locks, 2000), true);
     assert.equal(asked, 2);
+    stop();
+  });
+
+  it("knows whether the other tab is in a call", async () => {
+    assert.equal(await isOtherTabInCall("ana", 50), false);
+    let inCall = true;
+    const stop = onAskedToLeave(
+      "ana",
+      () => assert.fail("only asked about the call"),
+      () => inCall
+    );
+    assert.equal(await isOtherTabInCall("ana"), true);
+    inCall = false;
+    assert.equal(await isOtherTabInCall("ana"), false);
     stop();
   });
 

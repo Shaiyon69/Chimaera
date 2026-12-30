@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { hasCalls } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { onServerEvent } from "./api";
@@ -65,7 +64,7 @@ export function useServers(userId: string | null) {
       setFailed(false);
       // shortcut: heard only while the Friends page is open; watch app-wide if people get removed
       // mid-call elsewhere.
-      const place = hasCalls ? getCall()?.place : undefined;
+      const place = getCall()?.place;
       if (
         place?.kind === "channel" &&
         !next.channels.some(({ id }) => id === place.id)

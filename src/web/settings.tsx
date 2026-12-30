@@ -1,14 +1,24 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
   ChevronRightIcon,
+  DeviceCameraVideoIcon,
   PersonIcon,
   ShieldLockIcon,
 } from "@primer/octicons-react";
 
+import { CheckboxField } from "@renderer/components";
 import { useMobileLayout } from "@renderer/device";
+import {
+  reducesNoise,
+  setReducesNoise,
+} from "@renderer/pages/friends/messapp/call-media";
+import {
+  toggleNoise,
+  useCall,
+} from "@renderer/pages/friends/messapp/call-session";
 import { BlockedPeople } from "@renderer/pages/friends/security/blocked-people";
 import {
   MessageSoundsSetting,
@@ -32,6 +42,29 @@ function Account() {
     <section className="settings-context-panel__group shell__account">
       <SignOutButton />
       <p>{t("built", { date: built })}</p>
+    </section>
+  );
+}
+
+function Calls() {
+  const { t } = useTranslation("web");
+  const call = useCall();
+  const [saved, setSaved] = useState(reducesNoise);
+  const on = call?.reducesNoise ?? saved;
+  return (
+    <section className="settings-context-panel__group">
+      <CheckboxField
+        label={t("calls_noise")}
+        checked={on}
+        onChange={() => {
+          // During a call the microphone opens again with the new choice.
+          if (call) void toggleNoise();
+          else setReducesNoise(!on);
+          setSaved(reducesNoise());
+        }}
+      />
+      <p>{t("calls_noise_hint")}</p>
+      <p>{t("calls_page_hint")}</p>
     </section>
   );
 }
@@ -61,6 +94,13 @@ const SECTIONS: Section[] = [
         <OldMessagesSetting />
       </>
     ),
+  },
+  {
+    id: "calls",
+    label: "settings_calls",
+    icon: <DeviceCameraVideoIcon size={18} />,
+    tint: "#7fa7e0",
+    content: <Calls />,
   },
   {
     id: "account",

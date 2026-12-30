@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { fetchGroups, fetchProfiles, isBlocked } from "./api";
@@ -141,10 +142,13 @@ export const useIncomingCall = (userId: string | null) => {
     /** The ring whose notification had "Answer" pressed. */
     let answered: string | null = null;
 
-    const checkMissed = () =>
-      void announceMissed(userId, tRef.current("missed_call")).catch((err) =>
+    const checkMissed = () => {
+      // The website has no notifications yet, and saying them marks them read everywhere.
+      if (isWebsite) return;
+      announceMissed(userId, tRef.current("missed_call")).catch((err) =>
         logger.warn("Failed to read missed calls", err)
       );
+    };
 
     const onRing = async (ring: CallRing) => {
       if (
@@ -200,6 +204,7 @@ export const useIncomingCall = (userId: string | null) => {
               caller: found.caller,
               answered: answered === ring.id,
             });
+            if (isWebsite) return;
             if (document.hasFocus()) return;
             const text = tRef.current(
               ring.video ? "calls_you_video" : "calls_you"
