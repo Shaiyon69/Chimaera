@@ -116,7 +116,7 @@ const listeners = new Set<() => void>();
 const noticeListeners = new Set<(notice: CallNotice) => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
-const notify = (notice: CallNotice) =>
+export const notify = (notice: CallNotice) =>
   noticeListeners.forEach((listener) => listener(notice));
 
 const update = (call: Session, change: Partial<CallState>) => {
