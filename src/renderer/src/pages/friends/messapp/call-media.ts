@@ -1,7 +1,7 @@
 import { isAndroidApp, isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
-import { cleanMic } from "./clean-mic";
+import { cleanMic, type NoiseModel } from "./clean-mic";
 import { messapp } from "./client";
 import { canSharePhoneScreen, openPhoneScreen } from "./phone-screen";
 import { fromBase64Pcm, nextStart } from "./screen-sound-core";
@@ -25,13 +25,10 @@ export const isGtk = () =>
   !isWebsite && !isAndroidApp && window.electron.platform === "linux";
 
 /** Android's webview has no screen picker, so the app captures the screen there. */
-export const canShareScreen = () => {
-  // shortcut: the website only shows a friend's screen, until it can share one.
-  if (isWebsite) return false;
-  return isAndroidApp
+export const canShareScreen = () =>
+  isAndroidApp
     ? canSharePhoneScreen()
     : Boolean(navigator.mediaDevices?.getDisplayMedia);
-};
 
 let servers: { until: number; list: Promise<RTCIceServer[]> } | null = null;
 
@@ -90,17 +87,23 @@ const openRawMic = (noiseSuppression: boolean) =>
     })
   );
 
+/** The website downloads the model. Without one, its browser reduces the noise. */
+let webModel: NoiseModel | undefined;
+export const setWebNoiseModel = (model: NoiseModel) => {
+  webModel = model;
+};
+
 export const openMic = async () => {
-  if (isWebsite) return openRawMic(reducesNoise());
   if (!reducesNoise()) return openRawMic(false);
+  if (isWebsite && !webModel) return openRawMic(true);
   try {
     // Two noise filters in a row hurt the voice.
-    return await cleanMic(() => openRawMic(false));
+    return await cleanMic(() => openRawMic(false), webModel);
   } catch (err) {
     // I said no; asking again changes nothing.
     if (err instanceof DOMException && err.name === "NotAllowedError")
       throw err;
-    logger.warn("The webview reduces noise instead", err);
+    logger.warn("The browser reduces noise instead", err);
     return openRawMic(true);
   }
 };
@@ -239,15 +242,21 @@ export const openScreen = async (notice: string) => {
   if (isAndroidApp) return openPhoneScreen(notice, openScreenSound);
   const shared = isGtk() && (await openLinuxScreen());
   if (shared) return shared;
+  // A browser that cannot leave the call out of the computer's sound offers only a tab's sound.
+  const leavesCallOut =
+    "restrictOwnAudio" in navigator.mediaDevices.getSupportedConstraints();
+  const web = isWebsite && !leavesCallOut && { systemAudio: "exclude" };
   const stream = await navigator.mediaDevices.getDisplayMedia({
+    ...web,
     video: { frameRate: { ideal: 30, max: 30 } },
     // Without this the call itself would echo back. WebKitGTK shares no sound.
-    // The DOM types do not know the second one yet.
+    // The DOM types do not know the last two yet.
     audio: isGtk()
       ? false
       : ({
           echoCancellation: false,
           suppressLocalAudioPlayback: false,
+          ...(isWebsite && leavesCallOut && { restrictOwnAudio: true }),
         } as MediaTrackConstraints),
   });
   const [video] = stream.getVideoTracks();

@@ -7,6 +7,7 @@ import {
   reopenMic,
   useCall,
 } from "@renderer/pages/friends/messapp/call-session";
+import "./noise";
 
 /** What a call needs from the browser: the screen stays on, and closing the page asks first. */
 export const useCallPage = () => {

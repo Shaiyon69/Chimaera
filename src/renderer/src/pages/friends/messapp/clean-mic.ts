@@ -3,17 +3,32 @@ import { logger } from "@renderer/logger";
 /** A slow phone needs a moment to load the model. */
 const LOAD_MS = 10_000;
 
+export interface NoiseModel {
+  /** The caller may give the memory away, so each call needs its own. */
+  load: () => Promise<ArrayBuffer>;
+  worklet: string;
+}
+
+const packedModel: NoiseModel = {
+  load: async () => {
+    const response = await fetch("/noise.wasm");
+    if (!response.ok) throw new Error(`No noise model: ${response.status}`);
+    return response.arrayBuffer();
+  },
+  worklet: "/noise-worklet.js",
+};
+
 /** Runs a microphone through the noise model (native/noise). The result stops the microphone with it. */
-export const cleanMic = async (openMic: () => Promise<MediaStreamTrack>) => {
+export const cleanMic = async (
+  openMic: () => Promise<MediaStreamTrack>,
+  model = packedModel
+) => {
   const context = new AudioContext({ sampleRate: 48_000 });
   let mic: MediaStreamTrack | undefined;
   try {
     const [wasm] = await Promise.all([
-      fetch("/noise.wasm").then((response) => {
-        if (!response.ok) throw new Error(`No noise model: ${response.status}`);
-        return response.arrayBuffer();
-      }),
-      context.audioWorklet.addModule("/noise-worklet.js"),
+      model.load(),
+      context.audioWorklet.addModule(model.worklet),
     ]);
     const node = new AudioWorkletNode(context, "noise-reduction", {
       channelCount: 1,
