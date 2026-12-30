@@ -146,8 +146,13 @@ const track = async (name: string, topic: Topic, now = false) => {
   }
   const key = await claim.key;
   const proof = key && (await signCall(key, name, me.id, toPresence(me)));
-  // I changed or left meanwhile; that has its own announcement.
-  if (!proof || topic.me !== me || !topic.channel) return;
+  if (!proof || !topic.channel) return;
+  if (topic.me !== me) {
+    // I changed or left meanwhile; that has its own announcement. Its wait must not hold up
+    // joining: until I am announced, a friend I call does not ring.
+    if (now && topic.me?.id === me.id) await track(name, topic, true);
+    return;
+  }
   topic.sent = [...topic.sent.slice(-9), Date.now()];
   const result = await topic.channel.track({ call: 1, ...proof });
   if (result !== "ok") logger.warn("Failed to announce the call", result);
