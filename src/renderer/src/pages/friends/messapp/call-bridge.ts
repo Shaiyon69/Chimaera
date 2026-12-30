@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { isAndroidApp } from "@renderer/device";
+import { isAndroidApp, isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import type { IncomingCall } from "./call-ring";
@@ -19,6 +19,8 @@ import {
   watchScreen,
 } from "./call-watch";
 import { usePeople } from "./use-people";
+
+const hasOverlay = !isAndroidApp && !isWebsite;
 
 /** One after another, or an older view could arrive last. */
 let publishing: Promise<void> = Promise.resolve();
@@ -40,25 +42,27 @@ interface CallBridge {
 export const useCallBridge = (bridge: CallBridge) => {
   const { call, incoming } = bridge;
   const people = usePeople(
-    call && !isAndroidApp
+    call && hasOverlay
       ? [call.me, ...call.peers].map((peer) => peer.profileId)
       : []
   );
   // As text, so a change the overlay does not show is not sent.
   const view = JSON.stringify(toCallView(call, incoming, people));
   useEffect(() => {
-    if (!isAndroidApp) publish(JSON.parse(view));
+    if (hasOverlay) publish(JSON.parse(view));
   }, [view]);
 
   const media = call?.media;
-  useEffect(() => syncWatchers(), [media]);
+  useEffect(() => {
+    if (hasOverlay) syncWatchers();
+  }, [media]);
 
   const latest = useRef(bridge);
   useEffect(() => {
     latest.current = bridge;
   });
   useEffect(() => {
-    if (isAndroidApp) return;
+    if (!hasOverlay) return;
     const onCommand = (command: CallCommand) => {
       const { userId, incoming: ringing, onAnswer, onDecline } = latest.current;
       switch (command.type) {

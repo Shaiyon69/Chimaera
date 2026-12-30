@@ -7,6 +7,12 @@ import {
 import { onAskedToLeave } from "../../renderer/src/pages/friends/messapp/one-tab";
 import type { FromWorker, ToWorker } from "./messages";
 
+/** The page's call. It ends when another tab takes the chats, so its line can still be written. */
+export interface PageCall {
+  isOn: () => boolean;
+  end: () => void;
+}
+
 const STOPPED = "Chat stopped. Reload the page to go on.";
 
 export interface ChatClient {
@@ -27,7 +33,8 @@ export async function openChat(
    * The worker ended, and not by `stop`. Moved: another tab took over, after the open calls
    * finished. If not, it crashed, and its open calls were rejected.
    */
-  onEnd: (moved: boolean) => void = () => {}
+  onEnd: (moved: boolean) => void = () => {},
+  call: PageCall = { isOn: () => false, end: () => {} }
 ): Promise<ChatClient> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), {
     type: "module",
@@ -69,13 +76,22 @@ export async function openChat(
     if (leaving && waiting.size === 0) end(true);
   };
 
-  const stopListening = onAskedToLeave(uid, () => {
-    if (!opened) return false;
-    leaving = true;
-    // After the answer to the other tab: ending closes the channel.
-    setTimeout(leaveWhenDone);
-    return true;
-  });
+  const stopListening = onAskedToLeave(
+    uid,
+    () => {
+      if (!opened) return false;
+      if (call.isOn()) {
+        // The next ask finds the line about the call already on its way into the chat.
+        call.end();
+        return false;
+      }
+      leaving = true;
+      // After the answer to the other tab: ending closes the channel.
+      setTimeout(leaveWhenDone);
+      return true;
+    },
+    call.isOn
+  );
 
   worker.onerror = crashed;
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {

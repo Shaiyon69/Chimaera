@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertIcon,
@@ -6,7 +6,7 @@ import {
   CommentDiscussionIcon,
 } from "@primer/octicons-react";
 
-import { Button } from "@renderer/components";
+import { Button, ConfirmationModal } from "@renderer/components";
 import { logger } from "@renderer/logger";
 
 import {
@@ -18,6 +18,7 @@ import {
   setUpWithCode,
 } from "./messapp/e2ee-chat";
 import type { E2eePhase } from "./messapp/e2ee-start-core";
+import { isOtherTabInCall } from "./messapp/one-tab";
 import { LinkDevice } from "./security/link-device";
 import { RecoveryCode } from "./security/recovery-code";
 import "./security/security.scss";
@@ -47,6 +48,7 @@ export function ChatStart({ userId, phase }: Readonly<ChatStartProps>) {
   const codePage = useRef<HTMLElement>(null);
   const before = useRef(phase);
   const code = getFirstCode();
+  const [endsCall, setEndsCall] = useState(false);
 
   // The button that asked for the code is gone. Opening another chat must not move the focus.
   useEffect(() => {
@@ -98,6 +100,11 @@ export function ChatStart({ userId, phase }: Readonly<ChatStartProps>) {
   }
   const Icon = ICONS[phase];
   const { run, label } = ACTIONS[phase];
+  const start = async () => {
+    if (run === moveE2eeHere && (await isOtherTabInCall(userId)))
+      setEndsCall(true);
+    else await run(userId);
+  };
   return (
     <div className="friends__placeholder" role="status">
       <Icon size={32} />
@@ -105,10 +112,22 @@ export function ChatStart({ userId, phase }: Readonly<ChatStartProps>) {
       <p className="friends__hint">{t(`chat_start_${phase}_hint`)}</p>
       <Button
         theme={phase === "no_chat" ? "primary" : "outline"}
-        onClick={() => void run(userId)}
+        onClick={() => void start()}
       >
         {t(label)}
       </Button>
+      <ConfirmationModal
+        visible={endsCall}
+        title={t("chat_start_call_title")}
+        descriptionText={t("chat_start_call_text")}
+        confirmButtonLabel={t("chat_start_call_confirm")}
+        cancelButtonLabel={t("cancel")}
+        onClose={() => setEndsCall(false)}
+        onConfirm={() => {
+          setEndsCall(false);
+          void run(userId);
+        }}
+      />
     </div>
   );
 }

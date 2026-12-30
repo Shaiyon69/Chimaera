@@ -50,6 +50,7 @@ import {
   toggleScreen,
   useCall,
   type CallMedia,
+  type CallNotice,
   type CallState,
 } from "./messapp/call-session";
 import { playCalling, playRing } from "./messapp/chat-sounds";
@@ -662,6 +663,14 @@ function IncomingCard({
   );
 }
 
+const HOW_TO_FIX: Partial<Record<CallNotice, string>> = {
+  call_mic_refused: "call_mic_refused_hint",
+  call_mic_missing: "call_mic_missing_hint",
+  call_camera_refused: "call_camera_refused_hint",
+};
+/** Long enough to read. */
+const HOW_TO_FIX_MS = 10_000;
+
 /** The call I am in and the one ringing, above every page. */
 export function CallWindow({ userId }: Readonly<{ userId: string | null }>) {
   const { t } = useTranslation("messapp");
@@ -692,7 +701,11 @@ export function CallWindow({ userId }: Readonly<{ userId: string | null }>) {
   useEffect(() => leaveCall, [userId]);
 
   const say = useCallback(
-    (notice: string) => showWarningToast(t(notice)),
+    (notice: CallNotice) => {
+      const how = HOW_TO_FIX[notice];
+      if (how) showWarningToast(t(notice), t(how), HOW_TO_FIX_MS);
+      else showWarningToast(t(notice));
+    },
     [showWarningToast, t]
   );
   useEffect(() => onCallNotice(say), [say]);
