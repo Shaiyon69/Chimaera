@@ -100,7 +100,7 @@
   "settings_privacy": "Privacy",
   "settings_calls": "Calls",
   "calls_noise": "Reduce background noise",
-  "calls_noise_hint": "Your browser filters noise out of your microphone.",
+  "calls_noise_hint": "Takes fans, typing and other sounds out of your microphone. On a computer, your first call downloads 28 MB for this.",
   "calls_page_hint": "Calls reach you only while this page is open on your screen. A phone may stop a call when you leave the page or lock the phone.",
   "settings_account": "Account",
   "sign_out_title": "Sign out here?",

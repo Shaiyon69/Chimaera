@@ -26,7 +26,7 @@
     "prepare": "husky",
     "web:dev": "vite --config vite.web.config.ts",
     "web:chat": "node scripts/build-chat-web.mjs",
-    "web:build": "yarn web:chat && vite build --config vite.web.config.ts",
+    "web:build": "node scripts/build-noise.mjs && yarn web:chat && vite build --config vite.web.config.ts",
     "tauri:dev": "tauri dev",
     "tauri:build": "node scripts/fetch-companions.mjs && tauri build",
     "companions": "node scripts/fetch-companions.mjs",
