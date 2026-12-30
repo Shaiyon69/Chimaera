@@ -16,7 +16,9 @@ export interface ChatClient {
 /** Starts the account's chat worker. Fails while another tab of this browser has it open. */
 export async function openChat(
   uid: string,
-  onRoomsChanged: (rooms: string[]) => void
+  onRoomsChanged: (rooms: string[]) => void,
+  /** The worker died by itself. Its open calls are rejected first. */
+  onCrash: () => void = () => {}
 ): Promise<ChatClient> {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), {
     type: "module",
@@ -44,9 +46,15 @@ export async function openChat(
       worker.postMessage({ id, ...request } satisfies ToWorker);
     });
 
-  worker.onerror = stop;
+  const crashed = () => {
+    if (!running) return;
+    stop();
+    onCrash();
+  };
+
+  worker.onerror = crashed;
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
-    if ("stopped" in data) return stop();
+    if ("stopped" in data) return crashed();
     if ("rooms" in data) return onRoomsChanged(JSON.parse(data.rooms));
     const request = waiting.get(data.id);
     waiting.delete(data.id);

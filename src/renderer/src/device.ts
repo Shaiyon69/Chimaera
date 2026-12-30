@@ -13,9 +13,6 @@ export const isAndroidApp = platform === "android";
 
 export const isWebsite = platform === "web";
 
-/** Direct messages, groups and what belongs to them. Off on the website until it has the keys. */
-export const hasEncryptedChats = !isWebsite;
-
 /** Calls and voice channels. */
 export const hasCalls = !isWebsite;
 

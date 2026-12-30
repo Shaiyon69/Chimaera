@@ -12,6 +12,8 @@ import { refreshInbox } from "./messapp/use-dm-inbox";
 import { useGroups } from "./messapp/use-groups";
 import { useServers } from "./messapp/use-servers";
 import { ChannelPanel } from "./channel-panel";
+import { ChatStart } from "./chat-start";
+import { useE2eePhase } from "./messapp/e2ee-chat";
 import { NotReadyChat } from "./not-ready-chat";
 import { GroupMembers } from "./group-members";
 import { FriendsList } from "./friends-list";
@@ -21,12 +23,7 @@ import { ChatBanner } from "./security/chat-banner";
 import type { FriendRow } from "./messapp/api";
 import type { Forward } from "./messapp/send-forward";
 import { SkeletonRows } from "@renderer/components/skeleton-rows/skeleton-rows";
-import {
-  hasEncryptedChats,
-  isWebsite,
-  keepsViewInUrl,
-  useMobileLayout,
-} from "@renderer/device";
+import { isWebsite, keepsViewInUrl, useMobileLayout } from "@renderer/device";
 import "./friends.scss";
 
 export default function Friends() {
@@ -100,6 +97,13 @@ export default function Friends() {
   const [activity, setActivity] = useState(0);
   // Stable so the chat's realtime subscription isn't rebuilt on every render.
   const bumpActivity = useCallback(() => setActivity((n) => n + 1), []);
+  // The apps show a chat in every phase, because the old format needs no setup.
+  const phase = useE2eePhase();
+  const startPhase = isWebsite && phase !== "ready" ? phase : null;
+  // The website cannot read the previews before its chat is open.
+  useEffect(() => {
+    if (isWebsite && phase === "ready") bumpActivity();
+  }, [phase, bumpActivity]);
   const lastMessages = useLastMessages(
     messappState.userId,
     messappState.friends,
@@ -165,7 +169,7 @@ export default function Friends() {
 
   // Tells the inbox which chat is on screen so its messages count as read.
   // A chat that only says it is not ready was not read.
-  const readId = hasEncryptedChats || activeChannel ? activeId : null;
+  const readId = !startPhase || activeChannel ? activeId : null;
   useEffect(() => {
     setViewingPeer(readId);
     return () => setViewingPeer(null);
@@ -247,11 +251,12 @@ export default function Friends() {
       />
 
       <section className="friends__chat">
-        {hasEncryptedChats && <ChatBanner />}
-        {!hasEncryptedChats && (activeGroup || active) ? (
+        {!isWebsite && <ChatBanner />}
+        {startPhase && (activeGroup || active) ? (
           <NotReadyChat
             key={activeId}
             userId={messappState.userId}
+            phase={startPhase}
             peer={
               active?.profile ??
               groupProfile(activeGroup!, messappState.userId, t("group"))
@@ -268,7 +273,7 @@ export default function Friends() {
             }}
             onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
-        ) : hasEncryptedChats && activeGroup ? (
+        ) : activeGroup ? (
           <ChatPanel
             key={activeGroup.id}
             userId={messappState.userId}
@@ -302,7 +307,7 @@ export default function Friends() {
             onUnlock={messappState.unlock}
             onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
-        ) : hasEncryptedChats && active ? (
+        ) : active ? (
           <ChatPanel
             key={active.profile.id}
             userId={messappState.userId}
@@ -332,19 +337,17 @@ export default function Friends() {
             onRead={servers.markChannelRead}
             onBack={mobileLayout ? () => navigate(-1) : undefined}
           />
+        ) : startPhase ? (
+          <ChatStart userId={messappState.userId} phase={startPhase} />
         ) : (
           <div className="friends__placeholder">
             <CommentDiscussionIcon size={32} />
-            <p className="friends__empty">
-              {t(hasEncryptedChats ? "select_friend" : "select_chat")}
-            </p>
-            <p className="friends__hint">
-              {t(hasEncryptedChats ? "select_friend_hint" : "select_chat_hint")}
-            </p>
+            <p className="friends__empty">{t("select_friend")}</p>
+            <p className="friends__hint">{t("select_friend_hint")}</p>
           </div>
         )}
       </section>
-      {hasEncryptedChats && forward && messappState.userId && (
+      {forward && messappState.userId && (
         <ForwardModal
           userId={messappState.userId}
           keyring={messappState.keyring}

@@ -44,11 +44,7 @@ import {
 } from "./messapp/api";
 import { stripEffects } from "./messapp/effects-core";
 import { logger } from "@renderer/logger";
-import {
-  hasEncryptedChats,
-  isWebsite,
-  useMobileLayout,
-} from "@renderer/device";
+import { isWebsite, useMobileLayout } from "@renderer/device";
 import { useE2eePhase } from "./messapp/e2ee-chat";
 import { isNetworkError } from "./messapp/errors";
 import { groupInitials, groupProfile, groupTitle } from "./messapp/groups-core";
@@ -281,7 +277,7 @@ export function FriendsList({
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [addingFriend, setAddingFriend] = useState(false);
   const [tab, setTab] = useState<Tab>("chats");
-  const canReadChats = useE2eePhase() === "ready" && hasEncryptedChats;
+  const canReadChats = useE2eePhase() === "ready";
   const searchRef = useRef<HTMLInputElement>(null);
   const tooltipId = useId();
   // The search shows in the app header and, on phones, the tabs above the nav dock.
@@ -977,14 +973,12 @@ export function FriendsList({
           onClose={() => setAddingFriend(false)}
         />
       )}
-      {hasEncryptedChats && (
-        <NewGroupModal
-          visible={creatingGroup}
-          friends={accepted.map((f) => f.profile)}
-          onClose={() => setCreatingGroup(false)}
-          onCreated={onGroupCreated}
-        />
-      )}
+      <NewGroupModal
+        visible={creatingGroup}
+        friends={accepted.map((f) => f.profile)}
+        onClose={() => setCreatingGroup(false)}
+        onCreated={onGroupCreated}
+      />
     </aside>
   );
 }

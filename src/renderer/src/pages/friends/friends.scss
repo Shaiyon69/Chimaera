@@ -198,6 +198,11 @@
     border-bottom: 0.5px solid var(--line);
   }
 
+  &__not-ready {
+    padding-bottom: calc(globals.$spacing-unit * 3);
+    text-align: center;
+  }
+
   &__not-ready-actions {
     display: flex;
     flex-wrap: wrap;
@@ -3117,6 +3122,11 @@ html.is-mobile .friends {
   .friends__body > .chat-security {
     padding: calc(var(--chat-top, 64px) + 16px + var(--safe-top)) 0
       var(--safe-bottom);
+  }
+
+  // The website's recovery form, in a chat that cannot open yet.
+  .friends__thread > .chat-security {
+    padding: calc(var(--chat-top, 64px) + 16px + var(--safe-top)) 12px 0;
   }
 
   .friends__pane {

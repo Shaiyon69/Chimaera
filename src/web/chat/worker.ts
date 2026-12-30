@@ -1,12 +1,36 @@
 // The chat worker: the only place on the website with chat keys. The page gets plain text and
 // errors, never a key or encryption state, and nothing here writes to the console.
 import init, { call, start } from "../../../out/chat-web/chat_web.js";
+import { OPEN_ELSEWHERE } from "../../renderer/src/pages/friends/messapp/e2ee-start-core";
 import type { FromWorker, ToWorker } from "./messages";
 import { loadSecrets, saveSecrets } from "./secrets";
 
 const post = (message: FromWorker) => globalThis.postMessage(message);
 
+// A reload, or a worker that was just ended, needs a moment to let go.
+const LOCK_WAIT_MS = 1500;
+
+/** Two workers on one database would break its encryption state. Held until this worker ends. */
+const holdAccount = (uid: string) =>
+  new Promise<void>((resolve, reject) => {
+    navigator.locks
+      .request(
+        `chimaera-chat:${uid}`,
+        { signal: AbortSignal.timeout(LOCK_WAIT_MS) },
+        () => {
+          resolve();
+          return new Promise<never>(() => {});
+        }
+      )
+      .catch((error) =>
+        reject(
+          error?.name === "TimeoutError" ? new Error(OPEN_ELSEWHERE) : error
+        )
+      );
+  });
+
 const open = async (uid: string) => {
+  await holdAccount(uid);
   await init();
   const lost = await start(uid, await loadSecrets(uid), (secrets) =>
     // The Rust side hands over its own copy, never shared memory.

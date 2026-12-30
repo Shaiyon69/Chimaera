@@ -1,7 +1,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
+import {
+  deviceNameFor,
+  type E2eePhase,
+  phaseAfterError,
+  phaseFor,
+} from "./e2ee-start-core";
 import { currentAccessToken } from "./use-messapp";
 
 /** `<flag>:<peer id>` is "1" once that chat moved to the new format; it never goes back. */
@@ -16,17 +23,9 @@ export const chatToken = async () => {
   return value;
 };
 
-export const deviceName = () => {
-  // Android's user agent also says Linux.
-  const system = ["Windows", "Android"].find((name) =>
-    navigator.userAgent.includes(name)
-  );
-  return `Chimaera on ${system ?? "Linux"}`;
-};
+export const deviceName = () => deviceNameFor(navigator.userAgent, isWebsite);
 
-/** Where this device stands; one value for the whole app, set on sign-in. */
-export type E2eePhase = "off" | "loading" | "recover" | "ready" | "error";
-
+// One value for the whole app, set on sign-in.
 let phase: E2eePhase = "off";
 const listeners = new Set<() => void>();
 const setPhase = (next: E2eePhase) => {
@@ -60,15 +59,18 @@ const setUp = async (userId: string) => {
     const token = await chatToken();
     if (owner !== userId) return;
     const status = await window.electron.chatStatus(token);
-    if (status.registered) return settle("ready");
-    if (status.needsRecovery) return settle("recover");
-    // Nobody sees this first code: the banner makes a new one when the user asks.
-    await window.electron.chatSetup(token, deviceName());
-    localStorage.setItem(BACKUP_BANNER, "1");
-    settle("ready");
+    const next = phaseFor(status, isWebsite);
+    if (next !== "set_up") return settle(next);
+    // Never the website: a person must see the code there. The check keeps this out of its build.
+    if (!isWebsite) {
+      // Nobody sees this first code: the banner makes a new one when the user asks.
+      await window.electron.chatSetup(token, deviceName());
+      localStorage.setItem(BACKUP_BANNER, "1");
+      settle("ready");
+    }
   } catch (err) {
     logger.error("Failed to start encrypted chat", err);
-    settle("error");
+    settle(phaseAfterError(err));
   }
 };
 
@@ -99,16 +101,37 @@ export const restoreE2ee = async (code: string) => {
   void fillChats();
 };
 
+/** The website's worker stopped by itself. The person can start it again. */
+export const failE2ee = () => {
+  if (owner) setPhase("error");
+};
+
+/** The person left, or the page locked. A call that is still running changes nothing after this. */
+export const stopE2ee = () => {
+  owner = null;
+  running = null;
+  setPhase("off");
+};
+
+/** Starts chat and brings old messages in. */
+export const openE2ee = async (userId: string) => {
+  const started = startE2ee(userId);
+  // The website has nowhere to put them before its chat is open. In the apps old DMs are copied
+  // whether or not setup works.
+  if (isWebsite) {
+    await started;
+    if (owner !== userId || phase !== "ready") return;
+  }
+  void fillChats();
+};
+
 /** App-level: runs setup on sign-in. If it fails, chats stay on the old format. */
 export function useChatSetup(userId: string | null) {
   useEffect(() => {
     if (!userId) {
-      owner = null;
-      setPhase("off");
+      stopE2ee();
       return;
     }
-    void startE2ee(userId);
-    // Old DMs are copied whether or not setup works.
-    void fillChats();
+    void openE2ee(userId);
   }, [userId]);
 }

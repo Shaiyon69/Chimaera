@@ -21,6 +21,7 @@ import { NavDock, Toast } from "@renderer/components";
 import { closeToast } from "@renderer/features";
 import { useAppDispatch, useAppSelector } from "@renderer/hooks";
 import Friends from "@renderer/pages/friends/friends";
+import { useChatSetup } from "@renderer/pages/friends/messapp/e2ee-chat";
 import { usePresenceBroadcast } from "@renderer/pages/friends/messapp/presence";
 import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { store } from "@renderer/store";
@@ -31,7 +32,9 @@ function Frame() {
   const toast = useAppSelector((state) => state.toast);
   const dispatch = useAppDispatch();
   const onSettings = useLocation().pathname === "/settings";
-  usePresenceBroadcast(useMessappUserId(), null);
+  const userId = useMessappUserId();
+  usePresenceBroadcast(userId, null);
+  useChatSetup(userId);
 
   return (
     <>

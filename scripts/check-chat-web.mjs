@@ -140,7 +140,7 @@ async function check(name) {
     const speed = await call(ANA, "speed");
 
     // One worker per account.
-    assert.match(await on("openAgain", ANA), /Chat storage did not open/);
+    assert.match(await on("openAgain", ANA), /Chat is open in another tab/);
     await checkLeaks();
 
     // The browser closes and opens again.

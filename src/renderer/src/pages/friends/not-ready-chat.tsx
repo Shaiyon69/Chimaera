@@ -1,11 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  AlertIcon,
-  ArrowLeftIcon,
-  BlockedIcon,
-  CommentDiscussionIcon,
-} from "@primer/octicons-react";
+import { AlertIcon, ArrowLeftIcon, BlockedIcon } from "@primer/octicons-react";
 
 import { Button, ConfirmationModal } from "@renderer/components";
 import { logger } from "@renderer/logger";
@@ -15,14 +10,17 @@ import {
   type MessappProfile,
 } from "./messapp/api";
 import { isNetworkError } from "./messapp/errors";
+import type { E2eePhase } from "./messapp/e2ee-start-core";
 import type { FriendPresence } from "./messapp/presence-core";
 import { shownName } from "./messapp/profile-merge";
 import { markRead } from "./messapp/unread";
+import { ChatStart } from "./chat-start";
 import { PersonAvatar } from "./person-avatar";
 import { PresenceDot } from "./presence-dot";
 
 interface NotReadyChatProps {
   userId: string;
+  phase: Exclude<E2eePhase, "ready">;
   peer: MessappProfile;
   /** Set for a friend, who can be removed or blocked here. Not for a group. */
   friendshipId?: string;
@@ -32,9 +30,10 @@ interface NotReadyChatProps {
   onBack?: () => void;
 }
 
-/** Stands where an encrypted chat opens, on the website until it can read them. */
+/** Stands where an encrypted chat opens, on the website until this browser can read them. */
 export function NotReadyChat({
   userId,
+  phase,
   peer,
   friendshipId,
   presence,
@@ -46,6 +45,8 @@ export function NotReadyChat({
   const [confirming, setConfirming] = useState<"remove" | "block" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const name = shownName(peer);
+  // Gone again in a moment, so no buttons that would only flash.
+  const opening = phase === "off" || phase === "loading";
 
   const run = async (action: () => Promise<unknown>) => {
     setConfirming(null);
@@ -83,13 +84,9 @@ export function NotReadyChat({
           )}
         </div>
       </header>
-      <div className="friends__placeholder">
-        <CommentDiscussionIcon size={32} />
-        <p className="friends__empty">
-          {t(friendshipId ? "dm_not_ready" : "group_not_ready")}
-        </p>
-        <p className="friends__hint">{t("chat_not_ready_hint")}</p>
-        {friendshipId && (
+      <ChatStart userId={userId} phase={phase} />
+      <div className="friends__not-ready">
+        {friendshipId && !opening && (
           <div className="friends__not-ready-actions">
             <Button theme="outline" onClick={() => setConfirming("remove")}>
               {t("remove_friend_title")}

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { hasEncryptedChats, isAndroidApp, isWebsite } from "@renderer/device";
+import { isAndroidApp, isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import {
@@ -123,7 +123,6 @@ export function useDmInbox() {
 
     /** What a message is, for its toast. Only this device can read it. */
     const describe = async (peer: string, message: InboxMessage) => {
-      if (!hasEncryptedChats) return "sent_message";
       const username = myNameIn.get(peer);
       try {
         const token = await chatToken();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 
-import { hasEncryptedChats, isWebsite } from "@renderer/device";
+import { isWebsite } from "@renderer/device";
 import { logger } from "@renderer/logger";
 
 import { messapp } from "./client";
@@ -178,7 +178,8 @@ export function useMessapp() {
     setFriendsStatus(cached.length ? "ready" : "loading");
     retryFriends();
 
-    if (!hasEncryptedChats) return;
+    // The website reads old messages from the chat store, not with the old key.
+    if (isWebsite) return;
     // Saved by a previous unlock or by Messapp desktop on this PC (one shared OS vault),
     // keyed in Rust by a session it verifies for itself.
     (async () => {
@@ -202,7 +203,7 @@ export function useMessapp() {
   );
 
   const unlock = useCallback(async (pin: string) => {
-    if (!hasEncryptedChats) return;
+    if (isWebsite) return;
     const token = await currentAccessToken();
     if (!token) throw new Error("Not signed in");
 

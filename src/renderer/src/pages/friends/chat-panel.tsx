@@ -63,7 +63,12 @@ import {
 import { PullToRefresh } from "@renderer/components/pull-to-refresh/pull-to-refresh";
 import { ContextMenu } from "@renderer/components/context-menu/context-menu";
 import { logger } from "@renderer/logger";
-import { isTouch, useMobileLayout } from "@renderer/device";
+import {
+  hasCalls,
+  isTouch,
+  isWebsite,
+  useMobileLayout,
+} from "@renderer/device";
 import {
   MESSAGE_PAGE_SIZE,
   deleteMessage,
@@ -521,7 +526,8 @@ export function ChatPanel({
   // Groups exist only in the new format.
   const isGroup = Boolean(group);
   const [e2ee, setE2ee] = useState(
-    () => isGroup || localStorage.getItem(e2eeKey) === "1"
+    // The website has no old format.
+    () => isGroup || isWebsite || localStorage.getItem(e2eeKey) === "1"
   );
   useEffect(() => {
     if (phase !== "ready" || e2ee) return;
@@ -1483,20 +1489,21 @@ export function ChatPanel({
     return person ? shownName(person) : t("former_member");
   };
 
-  const callPlace: CallPlace | null = roomId
-    ? {
-        kind: isGroup ? "group" : "dm",
-        id: roomId,
-        topic: dmCallTopic(roomId),
-        title: shownName(peer),
-        profile: peer,
-        ring: group
-          ? group.members
-              .map((member) => member.profile.id)
-              .filter((id) => id !== userId)
-          : [peer.id],
-      }
-    : null;
+  const callPlace: CallPlace | null =
+    hasCalls && roomId
+      ? {
+          kind: isGroup ? "group" : "dm",
+          id: roomId,
+          topic: dmCallTopic(roomId),
+          title: shownName(peer),
+          profile: peer,
+          ring: group
+            ? group.members
+                .map((member) => member.profile.id)
+                .filter((id) => id !== userId)
+            : [peer.id],
+        }
+      : null;
 
   const systemText = (line: ChatLine) => {
     const { system } = line;

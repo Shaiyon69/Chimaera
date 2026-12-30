@@ -2,6 +2,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, TextField } from "@renderer/components";
+import { logger } from "@renderer/logger";
+
+import { restoreProblem } from "../messapp/e2ee-start-core";
 
 // Crockford base32 has no U; typed O, I and L are read as 0 and 1 later, in Rust.
 const isCompleteCode = (input: string) =>
@@ -30,9 +33,8 @@ export function LinkDevice({ onRecover }: Readonly<LinkDeviceProps>) {
     try {
       await onRecover(code);
     } catch (err) {
-      setError(
-        String(err).includes("WRONG_CODE") ? t("code_wrong") : String(err)
-      );
+      logger.error("Failed to unlock chats with the recovery code", err);
+      setError(t(`code_${restoreProblem(err)}`));
     } finally {
       setBusy(false);
     }
@@ -53,7 +55,8 @@ export function LinkDevice({ onRecover }: Readonly<LinkDeviceProps>) {
           autoComplete="off"
           spellCheck={false}
           value={code}
-          error={error}
+          aria-invalid={Boolean(error)}
+          error={error && <span role="alert">{error}</span>}
           onChange={(event) => {
             setCode(event.target.value);
             setError(null);
