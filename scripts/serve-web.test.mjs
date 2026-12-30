@@ -48,7 +48,10 @@ test("the app page and its scripts get the app's policy, closed to the rest", ()
     assert.match(policy(path), /^default-src 'none';/);
     assert.match(policy(path), /script-src 'self' 'wasm-unsafe-eval';/);
     assert.match(policy(path), /worker-src 'self';/);
-    assert.doesNotMatch(policy(path), /unsafe-inline|'unsafe-eval'|data:|\*/);
+    // Link cards carry their picture as a data: address. Nothing else may.
+    assert.match(policy(path), /img-src 'self' blob: data: /);
+    assert.doesNotMatch(policy(path).replace(/img-src [^;]*;/, ""), /data:/);
+    assert.doesNotMatch(policy(path), /unsafe-inline|'unsafe-eval'|\*/);
     assert.match(devices(path), /camera=\(self\), microphone=\(self\)/);
   }
 });

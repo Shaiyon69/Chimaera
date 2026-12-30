@@ -7,6 +7,7 @@ import { logger } from "@renderer/logger";
 import { formatBytes } from "@shared";
 import type { MessageAttachment } from "./messapp/attachments";
 import { viewKind } from "./messapp/file-kinds-core";
+import { FilePercent } from "./file-percent";
 import { FileTypeIcon } from "./file-type-icon";
 import { type LoadChatFile, useChatFile } from "./use-chat-file";
 
@@ -87,7 +88,12 @@ export function FileViewer({
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       return <pre tabIndex={0}>{text}</pre>;
     }
-    return <p role="status">{t("file_loading")}</p>;
+    return (
+      <p>
+        <span role="status">{t("file_loading")}</span>
+        <FilePercent size={attachment.file_size} />
+      </p>
+    );
   };
 
   return (
@@ -109,6 +115,7 @@ export function FileViewer({
         >
           <DownloadIcon size={16} />
           {t("download")}
+          {saving && <FilePercent size={attachment.file_size} />}
         </Button>
       </div>
     </Modal>

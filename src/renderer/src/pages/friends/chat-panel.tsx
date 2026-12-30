@@ -213,6 +213,7 @@ import { ChatSearchModal } from "./message-search";
 import { EmojiText } from "./emoji-text";
 import { PendingFile } from "./pending-file";
 import { ScreenEffect } from "./screen-effect";
+import { FilePercent } from "./file-percent";
 import { FileViewer } from "./file-viewer";
 import { PhotoViewer } from "./photo-viewer";
 import { KlipyGif } from "./klipy-gif";
@@ -3193,7 +3194,15 @@ export function ChatPanel({
                           </button>
                         </span>
                       ) : line.status === "sending" ? (
-                        <span className="friends__time">{t("sending")}</span>
+                        <span className="friends__time">
+                          {t("sending")}
+                          {line.attachments[0] && (
+                            <FilePercent
+                              size={line.attachments[0].file_size}
+                              up
+                            />
+                          )}
+                        </span>
                       ) : (
                         mobileLayout && time
                       )}

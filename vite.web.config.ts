@@ -20,11 +20,14 @@ const linkPages: Plugin = {
 
 export default defineConfig({
   root: "src/web",
+  // As in the app build. Without these the GIF key is never read.
+  envDir: resolve("."),
+  envPrefix: ["RENDERER_VITE_", "VITE_"],
   build: {
     outDir: resolve("out/web"),
     emptyOutDir: true,
     target: "es2022",
-    // The security policy in public/vercel.json refuses data: addresses.
+    // The security policy in public/vercel.json refuses data: addresses for all but pictures.
     assetsInlineLimit: 0,
     rollupOptions: {
       // Pages import from these folders, which also hold the launcher's parts, and from Tauri's

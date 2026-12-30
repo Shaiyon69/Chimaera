@@ -2,14 +2,16 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlayIcon } from "@primer/octicons-react";
 
+import { isWebsite } from "@renderer/device";
 import { OpenLinkContext } from "./open-link";
 import { useNear } from "./use-chat-file";
 import { previewOf } from "./use-link-preview";
 import { youtubeId } from "./messapp/link-preview-core";
 import type { LinkPreview } from "./messapp/e2ee-lines";
 
-// YouTube plays only inside a page with a web address, which Linux's `tauri://` isn't.
-const PLAYS_INLINE = location.protocol.startsWith("http");
+// YouTube plays only inside a page with a web address, which Linux's `tauri://` isn't. The website
+// lets no other site into its pages.
+const PLAYS_INLINE = location.protocol.startsWith("http") && !isWebsite;
 
 interface LinkCardProps {
   /** From the message's text, never from the preview, so a card can't name another page. */
@@ -54,6 +56,8 @@ export function LinkCard({
   }, [wanted, link]);
 
   if (!preview && !video && !only) {
+    // The website can only ask YouTube.
+    if (isWebsite) return null;
     if (autoLoad) return state === "none" ? null : <div ref={frameRef} />;
     return (
       <button

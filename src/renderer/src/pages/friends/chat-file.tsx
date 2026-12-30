@@ -10,6 +10,7 @@ import {
   voiceSeconds,
   waveBars,
 } from "./messapp/file-kinds-core";
+import { FilePercent } from "./file-percent";
 import { FileTypeIcon } from "./file-type-icon";
 import { type LoadChatFile, useChatFile, useNear } from "./use-chat-file";
 
@@ -78,6 +79,7 @@ function VideoFile({ attachment, mine, load }: Readonly<ChatFileProps>) {
         <span className="friends__file-name">{attachment.file_name}</span>
         <span role={failed ? "alert" : undefined}>
           {failed ? t("file_unavailable") : formatBytes(attachment.file_size)}
+          {busy && <FilePercent size={attachment.file_size} />}
         </span>
       </span>
     </button>

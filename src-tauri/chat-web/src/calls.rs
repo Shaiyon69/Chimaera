@@ -1,7 +1,8 @@
-//! The app's chat channels (`src-tauri/src/ipc.rs`), with the same names and arguments. Saving to a
-//! file and link previews are not here: the page does the first, and a website cannot do the second.
+//! The app's chat channels (`src-tauri/src/ipc.rs`), with the same names and arguments. Link
+//! previews are not here: the page asks for those (src/web/link-preview.ts).
 
 use crate::storage::Browser;
+use base64::Engine;
 use chimaera_chat as chat;
 use js_sys::Function;
 use serde_json::{Value, json};
@@ -27,6 +28,12 @@ pub async fn run(channel: &str, args: &[Value], rooms_changed: &Function) -> Res
         "chatSend" => chat::send(app, token, word(1), value(2), text(3)).await,
         "chatSendFile" => chat::send_file(app, token, word(1), false, value(2)).await,
         "chatFile" => chat::file(app, token, word(1), word(2), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
+        // The page saves it with the browser's own download, so it needs the name too.
+        "chatFileToSave" => {
+            let index = args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize;
+            let (name, bytes) = chat::file_to_save(app, token, word(1), word(2), index).await?;
+            Ok(json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+        }
         "chatImportAll" => chat::import_all(app, token).await,
         "chatGroupCreate" => chat::group_create(app, token, word(1), value(2)).await,
         "chatGroupSend" => chat::group_send(app, token, word(1), value(2), text(3)).await,

@@ -1,4 +1,9 @@
 // The page's side of the chat worker.
+import {
+  endAllTransfers,
+  endTransfer,
+  reportTransfer,
+} from "../../renderer/src/pages/friends/messapp/file-progress-core";
 import { onAskedToLeave } from "../../renderer/src/pages/friends/messapp/one-tab";
 import type { FromWorker, ToWorker } from "./messages";
 
@@ -40,6 +45,7 @@ export async function openChat(
     running = false;
     stopListening();
     worker.terminate();
+    endAllTransfers();
     waiting.forEach(({ reject }) => reject(STOPPED));
     waiting.clear();
   };
@@ -75,6 +81,8 @@ export async function openChat(
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if ("stopped" in data) return crashed();
     if ("rooms" in data) return onRoomsChanged(JSON.parse(data.rooms));
+    if ("transfer" in data) return reportTransfer(data.transfer);
+    if ("transferEnded" in data) return endTransfer(data.transferEnded);
     const request = waiting.get(data.id);
     waiting.delete(data.id);
     if ("error" in data) request?.reject(data.error);

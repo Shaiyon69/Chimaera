@@ -2,6 +2,7 @@
 // the name it has in src/preload/index.ts. `yarn web:build` fails when a page uses one that is not
 // here (scripts/web-parity.mjs).
 import { announceRooms, chatChannel, listenToRooms } from "./chat/session";
+import { linkPreview } from "./link-preview";
 
 type Electron = typeof window.electron;
 
@@ -102,17 +103,16 @@ export const onChatRoomsChanged: Electron["onChatRoomsChanged"] = listenToRooms;
 export const announceChatRooms: Electron["announceChatRooms"] = async (rooms) =>
   announceRooms(rooms);
 
-// shortcut: no link cards for what is typed here, until the website can ask for them
-export const chatLinkPreview: Electron["chatLinkPreview"] = async () => null;
+export const chatLinkPreview: Electron["chatLinkPreview"] = linkPreview;
 
-// shortcut: the saved file has a plain name, until saving gets the sender's file name
+const fileToSave = chatChannel("chatFileToSave");
 export const chatSaveFile: Electron["chatSaveFile"] = async (...args) => {
-  const { mime, data } = await chatFile(...args);
-  const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+  const { name, data } = await fileToSave(...args);
+  // A plain loop: a callback per byte takes far longer on a phone.
+  const raw = atob(data);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   // Never the sender's type, so the browser saves it and does not open it on this address.
-  download(
-    new Blob([bytes], { type: "application/octet-stream" }),
-    `chimaera-file.${/\/([a-z0-9]+)$/.exec(mime)?.[1] ?? "bin"}`
-  );
+  download(new Blob([bytes], { type: "application/octet-stream" }), name);
   return true;
 };

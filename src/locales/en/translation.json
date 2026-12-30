@@ -3148,6 +3148,7 @@
     "file_no_preview": "No preview for this type of file. Download it to open it in another app.",
     "file_too_long": "Too large to preview. Download it to read it.",
     "file_loading": "Opening the file",
+    "file_progress": "File progress",
     "download": "Download",
     "remove_preview": "Remove link preview",
     "youtube_video": "YouTube video",

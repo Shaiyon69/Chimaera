@@ -1859,6 +1859,11 @@
     display: inline;
   }
 
+  // Digits of one width, so the line does not shake while it counts.
+  &__percent {
+    font-variant-numeric: tabular-nums;
+  }
+
   // More air above a day label than below it, so it binds to its own messages.
   &__day {
     align-self: center;

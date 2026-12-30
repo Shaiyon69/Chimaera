@@ -5,8 +5,14 @@ import { OPEN_ELSEWHERE } from "../../renderer/src/pages/friends/messapp/e2ee-st
 import { lockName } from "../../renderer/src/pages/friends/messapp/one-tab";
 import type { FromWorker, ToWorker } from "./messages";
 import { loadSecrets, saveSecrets } from "./secrets";
+import { watchTransfers } from "./transfers";
 
 const post = (message: FromWorker) => globalThis.postMessage(message);
+
+watchTransfers(
+  (transfer) => post({ transfer }),
+  (transferEnded) => post({ transferEnded })
+);
 
 // A reload, or a worker that was just ended, needs a moment to let go.
 const LOCK_WAIT_MS = 1500;
