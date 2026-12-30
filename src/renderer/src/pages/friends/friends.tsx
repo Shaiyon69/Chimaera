@@ -71,12 +71,10 @@ export default function Friends({ notice }: Readonly<FriendsProps>) {
       );
     }
   };
-  useEffect(() => {
-    if (!keepsViewInUrl || openParam) return;
-    setActive(null);
-    setActiveGroupId(null);
-    setActiveChannelId(null);
-  }, [openParam]);
+  // The website's list is always the entry before an open chat. The person may have left already.
+  const leaveChat = () => {
+    if (openRef.current === activeId) navigate(-1);
+  };
   // A message picked in the list's search; the chat it is in clears it once shown.
   const [jump, setJump] = useState<{ chat: string; message: string } | null>(
     null
@@ -152,6 +150,20 @@ export default function Friends({ notice }: Readonly<FriendsProps>) {
   const linkedChannel = servers.list?.channels.find(
     (channel) => channel.id === linkedChat && channel.type === "text"
   );
+  // Back can also lead to a chat that is gone, which shows the list like no chat does.
+  const showsNoChat =
+    !openParam ||
+    (isWebsite &&
+      openParam !== activeId &&
+      !linkedGroup &&
+      !linkedFriend &&
+      !linkedChannel);
+  useEffect(() => {
+    if (!keepsViewInUrl || !showsNoChat) return;
+    setActive(null);
+    setActiveGroupId(null);
+    setActiveChannelId(null);
+  }, [openParam, showsNoChat]);
   useEffect(() => {
     if (!linkedGroup && !linkedFriend && !linkedChannel) return;
     setActiveChannelId(linkedChannel?.id ?? null);
@@ -278,8 +290,7 @@ export default function Friends({ notice }: Readonly<FriendsProps>) {
               activeGroup && groupInitials(activeGroup, messappState.userId)
             }
             onRemoved={async () => {
-              // The list is always the entry before an open chat. The person may have left already.
-              if (openRef.current === activeId) navigate(-1);
+              leaveChat();
               await messappState.retryFriends();
             }}
             onBack={mobileLayout ? () => navigate(-1) : undefined}
@@ -307,7 +318,8 @@ export default function Friends({ notice }: Readonly<FriendsProps>) {
             }
             onGroupChanged={refreshGroups}
             onRemoved={async () => {
-              setActiveGroupId(null);
+              if (isWebsite) leaveChat();
+              else setActiveGroupId(null);
               await refreshGroups();
             }}
             presence={presenceOf(activeGroup.id)}
@@ -325,7 +337,8 @@ export default function Friends({ notice }: Readonly<FriendsProps>) {
             peer={active.profile}
             friendshipId={active.friendship.id}
             onRemoved={async () => {
-              setActive(null);
+              if (isWebsite) leaveChat();
+              else setActive(null);
               await messappState.refreshFriends();
             }}
             presence={presenceOf(active.profile.id)}
