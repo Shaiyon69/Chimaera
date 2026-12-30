@@ -38,6 +38,8 @@ export interface ChatLine {
   reactions: MessageReaction[];
   /** Images on an old-format DM that could not be copied (gone, or no key opens them). */
   oldPhotos?: number;
+  /** Images on an old-format DM that are still being copied. */
+  photosComing?: number;
   /** A group's membership line or a call, shown in grey instead of a bubble. */
   system?: SystemLine | ({ kind: "call"; target: null } & CallRecord);
   /** When it disappears, milliseconds since the Unix epoch. */
@@ -68,6 +70,7 @@ export interface StoredMessage {
   reactions: Record<string, string[]>;
   files?: { name: string; mime: string; size: number; spoiler: boolean }[];
   oldPhotos?: number;
+  photosComing?: number;
   system?: SystemLine;
   expiresAt?: number;
   preview?: LinkPreview;
@@ -101,6 +104,7 @@ export const toChatLine = (
   })),
   replyToId: message.replyTo ?? null,
   oldPhotos: message.oldPhotos,
+  photosComing: message.photosComing,
   system: message.call
     ? { kind: "call", target: null, ...message.call }
     : message.system,

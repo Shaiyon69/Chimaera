@@ -1026,7 +1026,7 @@ mod files {
 mod import {
     use super::*;
     use crate::history;
-    use crate::import::import;
+    use crate::import::{attach_photos, copy_photos, import, room_keys, waiting_photos};
     use crate::files::open_file;
     use crate::server::{OldAttachment, OldReaction, OldRow};
     use shaiyon_crypto::{derive_shared, encrypt_bytes, encrypt_text, generate_keypair};
@@ -1074,7 +1074,22 @@ mod import {
         assert_eq!(page[1].reply_to.as_deref(), Some("m1"));
         assert!(page[1].edited);
         assert_eq!(page[1].reactions["👍"], ["bob"]);
-        assert_eq!(page[2].old_photos, 1);
+        // The text does not wait for the images: they are only noted.
+        assert_eq!((page[2].photos_coming, page[2].old_photos, page[2].files.len()), (2, 0, 0));
+
+        let server = Fake::new("ana", &world);
+        let waiting = waiting_photos(&ana.store).unwrap();
+        assert_eq!(waiting.len(), 1);
+        let old = room_keys(&server, "ana", "r1", &keys).await.unwrap().unwrap();
+        let copied = copy_photos(&server, &ana.store, &old, &waiting[0]).await.unwrap();
+        // What happened to the message while they were fetched stays.
+        let like = shaiyon_ratchet::Content::Reaction { target: "m3".into(), emoji: "👍".into(), remove: false };
+        history::apply(&ana.store, "r1", "r", "bob", 1, &like.into()).unwrap();
+        attach_photos(&ana.store, &waiting[0], copied).unwrap();
+        assert!(waiting_photos(&ana.store).unwrap().is_empty());
+        let page = history::page(&ana.store, "r1", None, 10).unwrap();
+        assert_eq!(page[2].reactions["👍"], ["bob"]);
+        assert_eq!((page[2].photos_coming, page[2].old_photos), (0, 1));
         assert_eq!((page[2].files[0].name.as_str(), page[2].files[0].spoiler), ("cat.png", true));
         let (mime, bytes) = open_file((), &Fake::new("ana", &world), &ana.store, "r1", "m3", 0).await.unwrap();
         assert_eq!((mime.as_str(), bytes.as_slice()), ("image/png", b"png bytes".as_slice()));

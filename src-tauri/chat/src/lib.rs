@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use server::{Rest, Server};
 use session::verify_session;
 use shaiyon_crypto::Jwk;
-use shaiyon_keys::{KeyVault, SecretStore};
+use shaiyon_keys::{E2eeKeys, KeyVault, SecretStore};
 use std::sync::Arc;
 use store::ChatStore;
 
@@ -36,6 +36,10 @@ static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Held for writing while an account is deleted: `status`, `peer_ready` and `history_page` can
 /// skip `BUSY`, and opening the store then would make its file and key again.
 static DELETING: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+/// Held while old images are copied, which needs `BUSY` only for a moment per message. Taken
+/// before `DELETING` and `BUSY`.
+static PHOTOS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn open(app: &impl Outside, token: &str) -> Result<(Rest, Arc<ChatStore>), String> {
     open_as(app, Rest::new(token).await?).await
@@ -348,7 +352,39 @@ pub async fn import_all(app: &impl Outside, token: &str, rooms_changed: impl Fn(
             rooms_changed(vec![room]);
         }
     }
+    copy_photos(app, token, &server, &keys, rooms_changed).await?;
     Ok(json!(copied))
+}
+
+/// Without `BUSY` while it downloads, so chats can be used meanwhile. An image that fails for a
+/// network reason stays on the list for the next `import_all`.
+async fn copy_photos(app: &impl Outside, token: &str, server: &Rest, keys: &E2eeKeys, rooms_changed: impl Fn(Vec<String>)) -> Result<(), String> {
+    let _one = PHOTOS.lock().await;
+    let waiting = {
+        let _open = DELETING.read().await;
+        import::waiting_photos(&*open(app, token).await?.1)?
+    };
+    for photos in waiting.chunk_by(|a, b| a.room == b.room) {
+        let room = &photos[0].room;
+        let Some(keys) = import::room_keys(server, &server.user, room, keys).await? else { return Ok(()) };
+        for photo in photos {
+            let _open = DELETING.read().await;
+            // Opened each time: once the account is deleted this fails, and nothing is stored again.
+            let (server, store) = open(app, token).await?;
+            match import::copy_photos(&server, &store, &keys, photo).await {
+                Ok(copied) => {
+                    let _busy = BUSY.lock().await;
+                    import::attach_photos(&store, photo, copied)?;
+                }
+                Err(e) => {
+                    eprintln!("[Chat] An old photo was not copied: {e}");
+                    continue;
+                }
+            }
+            rooms_changed(vec![room.clone()]);
+        }
+    }
+    Ok(())
 }
 
 /// Messages per history page; the renderer's `MESSAGE_PAGE_SIZE` must match.

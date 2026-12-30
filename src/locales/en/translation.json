@@ -3296,6 +3296,8 @@
     "message_placeholder": "Write a message",
     "send": "Send",
     "unreadable": "Message can't be decrypted on this device",
+    "photos_coming_one": "Loading a photo...",
+    "photos_coming_other": "Loading {{count}} photos...",
     "old_photos_one": "A photo from before couldn't be copied here, open it in MessApp",
     "old_photos_other": "{{count}} photos from before couldn't be copied here, open them in MessApp",
     "unlocking": "Unlocking...",

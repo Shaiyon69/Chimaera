@@ -201,6 +201,8 @@ declare global {
     files?: ChatFileInfo[];
     /** Images on an old-format DM that could not be copied. */
     oldPhotos?: number;
+    /** Images on an old-format DM that are still being copied. */
+    photosComing?: number;
     /** A group's membership line; the server writes it in plain text. */
     system?: ChatSystemLine;
     /** When it disappears, milliseconds since the Unix epoch. */

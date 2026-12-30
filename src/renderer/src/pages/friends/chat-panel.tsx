@@ -164,6 +164,7 @@ import {
   restoreE2ee,
   startE2ee,
   useE2eePhase,
+  retryOldPhotos,
 } from "./messapp/e2ee-chat";
 import {
   fileIndex,
@@ -803,6 +804,7 @@ export function ChatPanel({
           );
           history = page.map((m) => toChatLine(m, userId));
           full = page.length === MESSAGE_PAGE_SIZE;
+          if (page.some((m) => m.photosComing)) retryOldPhotos();
           void (async () => {
             // Asked for first: new messages must not wait for the check below.
             const synced = syncRoom(room);
@@ -3020,6 +3022,13 @@ export function ChatPanel({
                                 {t("unreadable")}
                               </span>
                             )}
+                            {line.photosComing ? (
+                              <span className="friends__bubble-unreadable">
+                                {t("photos_coming", {
+                                  count: line.photosComing,
+                                })}
+                              </span>
+                            ) : null}
                             {line.oldPhotos ? (
                               <span className="friends__bubble-unreadable">
                                 {t("old_photos", { count: line.oldPhotos })}

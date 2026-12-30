@@ -128,7 +128,7 @@ pub async fn dispatch(app: &AppHandle, window: &WebviewWindow, channel: &str, ar
         "chatFile" => chat::file(&chat::Here::of(app)?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
         "chatSaveFile" => chat::save_file(app, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), arg_str(args, 2).unwrap_or_default(), args.get(3).and_then(Value::as_u64).unwrap_or_default() as usize).await,
         "chatLinkPreview" => chat::link_preview::fetch(arg_str(args, 0).unwrap_or_default()).await.map(|p| json!(p)),
-        "chatImportAll" => chat::import_all(&chat::Here::of(app)?, arg_str(args, 0).unwrap_or_default(), |_| {}).await,
+        "chatImportAll" => chat::import_all(app, arg_str(args, 0).unwrap_or_default()).await,
         "chatGroupCreate" => chat::group_create(&chat::Here::of(app)?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default()).await,
         "chatGroupSend" => chat::group_send(&chat::Here::of(app)?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), args.get(2).cloned().unwrap_or_default(), arg_str(args, 3)).await,
         "chatGroupSendFile" => chat::send_file(&chat::Here::of(app)?, arg_str(args, 0).unwrap_or_default(), arg_str(args, 1).unwrap_or_default(), true, args.get(2).cloned().unwrap_or_default()).await,

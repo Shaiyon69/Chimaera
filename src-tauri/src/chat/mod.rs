@@ -62,6 +62,12 @@ pub async fn preview(app: &AppHandle, token: &str, room: &str, id: &str) -> Resu
     chimaera_chat::preview(&Here::of(app)?, token, room, id, changed).await
 }
 
+/// `chimaera_chat::import_all`; an open chat hears of old messages and photos as they come in.
+pub async fn import_all(app: &AppHandle, token: &str) -> Result<Value, String> {
+    let changed = |rooms| drop(app.emit("on-chat-rooms-changed", [json!(rooms)]));
+    chimaera_chat::import_all(&Here::of(app)?, token, changed).await
+}
+
 /// Asks where to save a file of a stored message, then writes it there. False when cancelled.
 pub async fn save_file(app: &AppHandle, token: &str, room: &str, message: &str, index: usize) -> Result<Value, String> {
     // First, as the session can end while the dialog waits, and a phone makes the file at once.

@@ -33,6 +33,9 @@ pub struct Message {
     /// Images on an old-format message that could not be copied (gone, or no key opens them).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub old_photos: usize,
+    /// Images on an old-format message that are still being copied.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub photos_coming: usize,
     /// A group membership line; `from_user` is who did it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<SystemLine>,
@@ -69,6 +72,10 @@ pub fn insert(store: &ChatStore, room: &str, message: &Message) -> Result<bool, 
     }
     save(store, &kind(room), &message.id, message)?;
     Ok(true)
+}
+
+pub fn replace(store: &ChatStore, room: &str, message: &Message) -> Result<(), String> {
+    save(store, &kind(room), &message.id, message)
 }
 
 /// The plain text of a `message_backup` row. The sender and every receiving PC write one, so a

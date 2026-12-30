@@ -146,7 +146,7 @@ pub struct OldRow {
 }
 
 /// An old-format file: a JSON AES envelope in `chat-attachments`, sealed with the old DM key.
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct OldAttachment {
     pub file_url: String,
     #[serde(default)]

@@ -101,6 +101,15 @@ const fillChats = () =>
     .then((token) => window.electron.chatImportAll(token))
     .catch((err) => logger.error("Failed to copy old chats", err));
 
+let retry: Promise<unknown> | null = null;
+
+/** Old photos that failed to load are tried again when their chat shows; one try at a time. */
+export const retryOldPhotos = () => {
+  retry ??= fillChats().finally(() => {
+    retry = null;
+  });
+};
+
 export const restoreE2ee = async (code: string) => {
   const userId = owner;
   await window.electron.chatRestore(await chatToken(), code, deviceName());
