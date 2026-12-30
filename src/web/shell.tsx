@@ -27,6 +27,7 @@ import { usePresenceBroadcast } from "@renderer/pages/friends/messapp/presence";
 import { useMessappUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { store } from "@renderer/store";
 import { useCallPage } from "./call-page";
+import { NotificationsNotice, useNotifications } from "./notifications";
 import { OldMessagesNotice, useOldMessagesCheck } from "./old-messages";
 import { Settings } from "./settings";
 
@@ -40,6 +41,7 @@ function Frame() {
   useChatSetup(userId);
   useOldMessagesCheck(userId);
   useCallPage();
+  useNotifications(userId);
 
   return (
     <>
@@ -74,7 +76,13 @@ export function Shell() {
             <Route element={<Frame />}>
               <Route
                 path="/friends"
-                element={<Friends notice={<OldMessagesNotice />} />}
+                element={
+                  <Friends
+                    notice={
+                      <OldMessagesNotice next={<NotificationsNotice />} />
+                    }
+                  />
+                }
               />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/friends" replace />} />

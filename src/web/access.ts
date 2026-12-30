@@ -22,6 +22,7 @@ import {
   startForgetting,
   toForget,
 } from "./forget-core";
+import { dropSubscription } from "./push-browser";
 import { stopChat } from "./stop-chat";
 import { leaveCall } from "@renderer/pages/friends/messapp/call-session";
 
@@ -30,10 +31,15 @@ const ANSWER_MS = 10_000;
 let screen: Screen = "starting";
 const listeners = new Set<() => void>();
 
+const dropNotifications = () =>
+  step("drop the notifications", dropSubscription);
+
 const show = (next: Screen) => {
   if (next === screen) return;
   if (screen === "open") stopChat();
   screen = next;
+  // Also when the session was ended from elsewhere.
+  if (next === "sign_in" || next === "suspended") void dropNotifications();
   for (const listener of listeners) listener();
 };
 
@@ -100,6 +106,7 @@ const leave = () => {
 /** Ends this browser's session only. The other devices stay signed in. */
 const endSession = async () => {
   const own = round;
+  await dropNotifications();
   await logoutMessapp(userId ?? null).catch((err) =>
     logger.error("Failed to sign out", err)
   );
@@ -154,6 +161,7 @@ export const forgetHere = async () => {
   round++;
   stopChecks();
   show("signing_out");
+  await dropNotifications();
   // Fails offline and on the only device. The list drops an unused browser after 60 days.
   await step("leave the device list", (signal) => leaveDeviceList(uid, signal));
   closeChat();

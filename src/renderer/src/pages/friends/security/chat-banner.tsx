@@ -13,17 +13,19 @@ import "./security.scss";
 let unlockDismissed = false;
 
 interface NoticeProps {
+  icon?: ReactNode;
   title: string;
   description: string;
   action: string;
   onAction: () => void;
   onDismiss: () => void;
   /** The dialog the action opens. */
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 /** One offer above a chat, with a way to say no. */
 export function ChatNotice({
+  icon = <KeyIcon size={16} />,
   title,
   description,
   action,
@@ -34,7 +36,7 @@ export function ChatNotice({
   const { t } = useTranslation("chat_security");
   return (
     <div className="chat-security__banner" role="status">
-      <KeyIcon size={16} />
+      {icon}
       <div className="chat-security__banner-text">
         <strong>{title}</strong>
         <span>{description}</span>
