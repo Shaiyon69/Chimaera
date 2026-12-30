@@ -10,11 +10,22 @@ import { readServerInvite } from "./server-invite-core";
 import { DeadInvite, InviteInApp, InviteQuestion } from "./server-invite-page";
 import { Shell } from "./shell";
 import { SignOutButton } from "./sign-out-button";
+import { useSupport } from "./support";
+import { Unsupported } from "./unsupported";
+
+function Waiting({ text }: Readonly<{ text: string }>) {
+  return (
+    <main className="starting">
+      <p role="status">{text}</p>
+    </main>
+  );
+}
 
 /** The one screen that fits the session, the web access and the connection. */
 export function Screens(): ReactNode {
   const { t } = useTranslation("web");
   const screen = useScreen();
+  const support = useSupport();
   // Kept until the person answers, so it is still there after a sign-in.
   const [invite, setInvite] = useState(() =>
     readServerInvite(location.pathname)
@@ -35,11 +46,7 @@ export function Screens(): ReactNode {
   switch (screen) {
     case "starting":
     case "signing_out":
-      return (
-        <main className="starting">
-          <p role="status">{t(screen)}</p>
-        </main>
-      );
+      return <Waiting text={t(screen)} />;
     case "cannot_connect":
       return (
         <Page key={screen} title={t("cannot_connect_title")} focusTitle>
@@ -73,6 +80,8 @@ export function Screens(): ReactNode {
         return (
           <InviteQuestion key={screen} code={code} onLeave={leaveInvite} />
         );
+      if (!support) return <Waiting text={t("starting")} />;
+      if (support !== "ok") return <Unsupported key={screen} why={support} />;
       return <Shell key={screen} />;
   }
 }

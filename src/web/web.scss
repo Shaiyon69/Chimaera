@@ -208,6 +208,35 @@ h2 {
   }
 }
 
+.home-steps {
+  @include globals.surface;
+  margin: 0;
+  padding: globals.$spacing-unit 16px;
+  list-style: none;
+  counter-reset: step;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 0;
+    color: var(--text);
+    counter-increment: step;
+
+    &::before {
+      content: counter(step);
+      min-width: 1ch;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  svg {
+    flex-shrink: 0;
+    color: var(--accent-text);
+  }
+}
+
 // A link that looks like the button it stands beside.
 a.button {
   min-height: 48px;

@@ -36,6 +36,7 @@ const TYPES = {
   ".js": "text/javascript",
   ".css": "text/css",
   ".png": "image/png",
+  ".webmanifest": "application/manifest+json",
   ".wasm": "application/wasm",
   ".woff": "font/woff",
   ".woff2": "font/woff2",

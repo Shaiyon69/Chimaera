@@ -48,6 +48,7 @@ test("the app page and its scripts get the app's policy, closed to the rest", ()
     assert.match(policy(path), /^default-src 'none';/);
     assert.match(policy(path), /script-src 'self' 'wasm-unsafe-eval';/);
     assert.match(policy(path), /worker-src 'self';/);
+    assert.match(policy(path), /manifest-src 'self';/);
     // Link cards carry their picture as a data: address. Nothing else may.
     assert.match(policy(path), /img-src 'self' blob: data: /);
     assert.doesNotMatch(policy(path).replace(/img-src [^;]*;/, ""), /data:/);
