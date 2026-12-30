@@ -134,6 +134,8 @@ export const openStatus: typeof window.electron.chatStatus = async (
   const status = await ask(accessToken);
   if (!status.registered) return status;
   const check = deleteIfRemoved(uid, accessToken);
+  // Always, because the caller may not be the one that starts the chats. That one is not started twice.
+  void check.then(tellRemoved);
   // A slow server must not keep the chats closed.
   const removed = await Promise.race([
     check,
@@ -141,6 +143,5 @@ export const openStatus: typeof window.electron.chatStatus = async (
       setTimeout(resolve, REMOVAL_ANSWER_MS, null)
     ),
   ]);
-  if (removed === null) void check.then(tellRemoved);
   return removed ? ask(accessToken) : status;
 };
