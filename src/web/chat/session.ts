@@ -1,11 +1,19 @@
 // The page's one open chat. src/web/electron.ts imports this before the page's globals exist, so
 // nothing here may import a renderer module that reads them.
+import { OPEN_ELSEWHERE } from "../../renderer/src/pages/friends/messapp/e2ee-start-core";
+import { finishForgetting } from "../forget";
 import { type ChatClient, openChat } from "./client";
+import { wipeChat } from "./wipe";
 
 type RoomsListener = (rooms: string[]) => void;
+/** Removed: another device took this browser off the account, and its chats are deleted. */
+type End = "moved" | "crashed" | "removed";
+
+const REMOVAL_ANSWER_MS = 3000;
+const REMOVAL_CHECK_EVERY_MS = 60_000;
 
 let session: { uid: string; client: Promise<ChatClient> } | null = null;
-let onEnd: (moved: boolean) => void = () => {};
+let onEnd: (why: End) => void = () => {};
 const roomsListeners = new Set<RoomsListener>();
 
 /** Tells the page that these rooms have new messages in this browser's store. */
@@ -19,8 +27,8 @@ export const listenToRooms = (listener: RoomsListener) => {
   };
 };
 
-/** Called when the worker crashed or its chats moved to another tab, not when `closeChat` ends it. */
-export const setEndListener = (listener: (moved: boolean) => void) => {
+/** Called when the chats ended by themselves, not when `closeChat` ends them. */
+export const setEndListener = (listener: (why: End) => void) => {
   onEnd = listener;
 };
 
@@ -51,7 +59,7 @@ const openFor = (uid: string) => {
   const opened = {
     uid,
     client: openChat(uid, announceRooms, (moved) => {
-      if (forget()) onEnd(moved);
+      if (forget()) onEnd(moved ? "moved" : "crashed");
     }),
   };
   session = opened;
@@ -68,5 +76,60 @@ export const chatChannel =
     const uid = accountOf(accessToken);
     if (channel !== "chatStatus" && session?.uid !== uid)
       throw new Error("Chat is not open");
-    return (await openFor(uid)).invoke(channel, accessToken, ...args);
+    try {
+      return await (await openFor(uid)).invoke(channel, accessToken, ...args);
+    } catch (error) {
+      // A removed browser's syncs and sends fail.
+      if (session && Date.now() - checkedAt > REMOVAL_CHECK_EVERY_MS)
+        void deleteIfRemoved(uid, accessToken).then(tellRemoved);
+      throw error;
+    }
   };
+
+let checkedAt = 0;
+let checking: Promise<boolean> | null = null;
+
+/** Deletes the chats if the account took this browser off its list. No clear answer deletes nothing. */
+const deleteIfRemoved = (uid: string, accessToken: string) => {
+  checkedAt = Date.now();
+  checking ??= (async () => {
+    const asked = session;
+    const client = await asked?.client;
+    const gone = await client?.invoke("chatWasRemoved", accessToken);
+    if (gone !== true || session !== asked) return false;
+    closeChat();
+    // If this fails after the keys are gone, the next start clears the rest.
+    await wipeChat(uid).catch(() => {});
+    return true;
+  })()
+    .catch(() => false)
+    .finally(() => {
+      checking = null;
+    });
+  return checking;
+};
+
+const tellRemoved = (removed: boolean) => {
+  if (removed) onEnd("removed");
+};
+
+/** `chatStatus`, after deleting what this browser may no longer keep. */
+export const openStatus: typeof window.electron.chatStatus = async (
+  accessToken
+) => {
+  const uid = accountOf(accessToken);
+  if (!(await finishForgetting(uid))) throw new Error(OPEN_ELSEWHERE);
+  const ask = chatChannel("chatStatus");
+  const status = await ask(accessToken);
+  if (!status.registered) return status;
+  const check = deleteIfRemoved(uid, accessToken);
+  // A slow server must not keep the chats closed.
+  const removed = await Promise.race([
+    check,
+    new Promise<null>((resolve) =>
+      setTimeout(resolve, REMOVAL_ANSWER_MS, null)
+    ),
+  ]);
+  if (removed === null) void check.then(tellRemoved);
+  return removed ? ask(accessToken) : status;
+};

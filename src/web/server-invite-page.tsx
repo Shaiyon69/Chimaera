@@ -17,7 +17,7 @@ import {
 } from "@renderer/pages/friends/messapp/servers-core";
 import { currentUserId } from "@renderer/pages/friends/messapp/use-messapp";
 import { PersonAvatar } from "@renderer/pages/friends/person-avatar";
-import { signOutHere } from "./access";
+import { SignOutButton } from "./sign-out-button";
 import { Page } from "./page";
 import { inviteStanding } from "./server-invite-core";
 import { Wrong } from "./wrong";
@@ -99,9 +99,7 @@ export function InviteInApp({
       </p>
       <div className="invite__actions">
         {signedIn ? (
-          <Button theme="outline" onClick={() => void signOutHere()}>
-            {t("sign_out")}
-          </Button>
+          <SignOutButton />
         ) : (
           <Button onClick={() => setSigningIn(true)}>
             {t("invite_sign_in")}

@@ -1,5 +1,8 @@
 import * as electron from "./electron";
 import { withWebVersions } from "./electron-core";
+import { forgetSavedAtStart } from "./forget-core";
+
+forgetSavedAtStart(localStorage);
 
 // The app page. The app reads these globals while its modules load, so it is imported after them.
 const environment = { platform: "web", env: {} };

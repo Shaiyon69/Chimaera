@@ -19,10 +19,12 @@ export const onAskedToLeave = (uid: string, leave: () => boolean) => {
 
 /**
  * Asks the tab that holds the chats to let go, and waits until it did. False when it does not
- * answer. Never takes the lock by force: two holders could use a message key twice.
+ * answer. Never takes the lock by force: two holders could use a message key twice. `whileFree` runs
+ * before any tab can open them again.
  */
 export const takeFromOtherTab = async (
   uid: string,
+  whileFree: () => void | Promise<void> = () => {},
   locks: Pick<LockManager, "request"> = navigator.locks,
   answerMs = ANSWER_MS
 ): Promise<boolean> => {
@@ -43,7 +45,7 @@ export const takeFromOtherTab = async (
   };
   ask();
   try {
-    await locks.request(lockName(uid), { signal: waiting.signal }, () => {});
+    await locks.request(lockName(uid), { signal: waiting.signal }, whileFree);
     return true;
   } catch (error) {
     if (waiting.signal.aborted) return false;

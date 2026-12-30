@@ -1,9 +1,16 @@
-import { loseE2ee, stopE2ee } from "@renderer/pages/friends/messapp/e2ee-chat";
+import {
+  loseE2ee,
+  reopenE2ee,
+  stopE2ee,
+} from "@renderer/pages/friends/messapp/e2ee-chat";
 import { messapp } from "@renderer/pages/friends/messapp/client";
 import { resetUnread } from "@renderer/pages/friends/messapp/unread";
 import { closeChat, setEndListener } from "./chat/session";
 
-setEndListener((moved) => loseE2ee(moved ? "elsewhere" : "error"));
+setEndListener((why) => {
+  if (why === "removed") reopenE2ee();
+  else loseE2ee(why === "moved" ? "elsewhere" : "error");
+});
 
 /**
  * Everything that must end when the page locks or the person leaves: put it here, a call first,

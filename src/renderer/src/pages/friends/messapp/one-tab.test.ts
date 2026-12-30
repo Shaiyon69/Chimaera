@@ -28,15 +28,15 @@ describe("one tab at a time", () => {
       setTimeout(free, 300);
       return true;
     });
-    assert.equal(await takeFromOtherTab("ana", locks, 150), true);
+    assert.equal(await takeFromOtherTab("ana", undefined, locks, 150), true);
     stop();
   });
 
   it("gives up when the other tab does not answer, and works once it is closed", async () => {
     const { free, locks } = heldLock();
-    assert.equal(await takeFromOtherTab("ana", locks, 50), false);
+    assert.equal(await takeFromOtherTab("ana", undefined, locks, 50), false);
     free();
-    assert.equal(await takeFromOtherTab("ana", locks, 50), true);
+    assert.equal(await takeFromOtherTab("ana", undefined, locks, 50), true);
   });
 
   it("asks again when the other tab could not leave yet", async () => {
@@ -47,7 +47,7 @@ describe("one tab at a time", () => {
       free();
       return true;
     });
-    assert.equal(await takeFromOtherTab("ana", locks, 2000), true);
+    assert.equal(await takeFromOtherTab("ana", undefined, locks, 2000), true);
     assert.equal(asked, 2);
     stop();
   });
@@ -56,7 +56,7 @@ describe("one tab at a time", () => {
     const { locks } = heldLock();
     let asked = false;
     const stop = onAskedToLeave("bob", () => (asked = true));
-    assert.equal(await takeFromOtherTab("ana", locks, 100), false);
+    assert.equal(await takeFromOtherTab("ana", undefined, locks, 100), false);
     assert.equal(asked, false);
     stop();
   });

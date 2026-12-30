@@ -1,7 +1,12 @@
 // The website's version of each window.electron channel its pages use. One export per channel, with
 // the name it has in src/preload/index.ts. `yarn web:build` fails when a page uses one that is not
 // here (scripts/web-parity.mjs).
-import { announceRooms, chatChannel, listenToRooms } from "./chat/session";
+import {
+  announceRooms,
+  chatChannel,
+  listenToRooms,
+  openStatus,
+} from "./chat/session";
 import { linkPreview } from "./link-preview";
 
 type Electron = typeof window.electron;
@@ -18,7 +23,7 @@ export const clipboard: Pick<Electron["clipboard"], "writeText"> = {
 };
 
 // Chat runs in its own worker (src/web/chat).
-export const chatStatus: Electron["chatStatus"] = chatChannel("chatStatus");
+export const chatStatus: Electron["chatStatus"] = openStatus;
 export const chatNewRecoveryCode: Electron["chatNewRecoveryCode"] = chatChannel(
   "chatNewRecoveryCode"
 );

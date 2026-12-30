@@ -115,6 +115,11 @@ export const loseE2ee = (next: "error" | "elsewhere") => {
   if (owner) setPhase(next);
 };
 
+/** Website only: this browser was removed from the account and its chats deleted, so chat asks for the code. */
+export const reopenE2ee = () => {
+  if (owner) void openE2ee(owner);
+};
+
 /** The person left, or the page locked. A call that is still running changes nothing after this. */
 export const stopE2ee = () => {
   owner = null;

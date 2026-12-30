@@ -3,22 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@renderer/components/button/button";
 import { AuthForm } from "@renderer/pages/friends/auth-form";
-import { restartAccess, signOutHere, useScreen } from "./access";
+import { restartAccess, useScreen } from "./access";
 import { GetChimaera } from "./downloads";
 import { Page } from "./page";
 import { readServerInvite } from "./server-invite-core";
 import { DeadInvite, InviteInApp, InviteQuestion } from "./server-invite-page";
 import { Shell } from "./shell";
-
-function SignOutButton() {
-  const { t } = useTranslation("web");
-
-  return (
-    <Button theme="outline" onClick={() => void signOutHere()}>
-      {t("sign_out")}
-    </Button>
-  );
-}
+import { SignOutButton } from "./sign-out-button";
 
 /** The one screen that fits the session, the web access and the connection. */
 export function Screens(): ReactNode {

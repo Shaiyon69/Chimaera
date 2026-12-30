@@ -90,7 +90,13 @@
   "settings_privacy": "Privacy",
   "settings_account": "Account",
   "sign_out_title": "Sign out here?",
-  "sign_out_body": "This signs you out in this browser. Your other devices stay signed in.",
+  "sign_out_body": "This signs you out in this browser. Your other devices stay signed in, and your chats stay saved here for next time.",
+  "sign_out_shared": "On a shared computer, forget this browser too. That also deletes your messages and keys from it.",
+  "sign_out_forget": "Sign out and forget this browser",
+  "forget_checking": "Checking your devices…",
+  "forget_title": "Forget this browser?",
+  "forget_only_device": "No other device has your chats. Once this browser forgets them, only your recovery code brings your messages back.",
+  "forget_unknown": "Chimaera could not check your other devices. If no other device has your chats, only your recovery code brings your messages back.",
   "cancel": "Cancel",
   "built": "Chimaera web, made on {{date}}"
 }

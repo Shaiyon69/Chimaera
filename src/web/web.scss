@@ -389,3 +389,19 @@ body:has(.shell) {
     align-items: flex-start;
   }
 }
+
+.sign-out {
+  display: flex;
+  flex-direction: column;
+  gap: calc(globals.$spacing-unit * 2);
+
+  &__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: globals.$spacing-unit;
+
+    @media (max-width: 600px) {
+      flex-direction: column-reverse;
+    }
+  }
+}
