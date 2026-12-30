@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftIcon,
+  BellIcon,
   ChevronRightIcon,
   DeviceCameraVideoIcon,
   PersonIcon,
@@ -26,6 +27,7 @@ import {
   ReadReceiptsSetting,
 } from "@renderer/pages/friends/security/chat-privacy";
 import "@renderer/pages/settings/settings.scss";
+import { NotificationsSetting } from "./notifications";
 import { OldMessagesSetting } from "./old-messages";
 import { SignOutButton } from "./sign-out-button";
 
@@ -94,6 +96,13 @@ const SECTIONS: Section[] = [
         <OldMessagesSetting />
       </>
     ),
+  },
+  {
+    id: "notifications",
+    label: "settings_notifications",
+    icon: <BellIcon size={18} />,
+    tint: "#8fb8f0",
+    content: <NotificationsSetting />,
   },
   {
     id: "calls",

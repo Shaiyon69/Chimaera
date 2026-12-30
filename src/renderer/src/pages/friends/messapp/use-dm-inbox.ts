@@ -173,7 +173,7 @@ export function useDmInbox() {
     };
 
     const raise = async (toast: Parameters<typeof showChatToast>[0]) => {
-      // shortcut: no notification on the website, only the sound, until it has its own
+      // The server's push notifies there (src/web/notifications.tsx). Two would say all twice.
       if (isWebsite) return playReceived();
       try {
         await showChatToast(toast);

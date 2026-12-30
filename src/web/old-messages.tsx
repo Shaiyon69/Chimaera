@@ -1,4 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { Modal } from "@renderer/components/modal/modal";
@@ -78,8 +83,8 @@ const useUnlock = () => {
   };
 };
 
-/** Above the chats: offers the old PIN until it is used or the person says no. */
-export function OldMessagesNotice() {
+/** Above the chats: offers the old PIN until it is used or the person says no, then `next`. */
+export function OldMessagesNotice({ next }: Readonly<{ next: ReactNode }>) {
   const { t } = useTranslation("web");
   const userId = useMessappUserId();
   const locked = useLocked();
@@ -88,7 +93,7 @@ export function OldMessagesNotice() {
   const [, setSkipped] = useState(false);
 
   const flag = `${SKIPPED}:${userId}`;
-  if (!locked || localStorage.getItem(flag) === "1") return null;
+  if (!locked || localStorage.getItem(flag) === "1") return next;
 
   return (
     <ChatNotice
