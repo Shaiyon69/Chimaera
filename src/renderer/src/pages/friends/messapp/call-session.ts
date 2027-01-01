@@ -90,6 +90,8 @@ interface Session {
   answering: boolean;
   /** It was started as a video call; my camera may still be opening while it rings. */
   video: boolean;
+  /** I used the camera button, so a video call must not turn it on by itself any more. */
+  choseCamera?: boolean;
   /** When I began to ring them; not set in a call I only joined. */
   rangAt?: number;
   /** The ids of everyone who was in it with me. */
@@ -541,7 +543,7 @@ export const joinCall = async (
   if (!(await turnOnMic(call)) && session === call && !myMedia(call, "mic")) {
     announce(call, { muted: true });
   }
-  if (video && session === call) await turnOnCamera(call);
+  if (video && session === call && !call.choseCamera) await turnOnCamera(call);
 };
 
 const hasMic = (call: Session) =>
@@ -574,6 +576,7 @@ export const toggleDeafen = () => {
 
 export const toggleCamera = async () => {
   if (!session) return;
+  session.choseCamera = true;
   if (myMedia(session, "camera")) drop(session, "camera");
   else await turnOnCamera(session);
 };
