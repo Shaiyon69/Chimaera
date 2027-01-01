@@ -200,10 +200,11 @@ jobs:
 
       # Tauri's WebKitGTK stack, dbus for the keyring, xdo for the companion build, GStreamer for the AppImage's media framework.
       - name: Install Linux packages
+        # libunwind-dev: GStreamer needs it, and apt only swaps out the runner's own libunwind-14-dev when it is named.
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libxdo-dev libclang-dev patchelf xdg-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libgstreamer1.0-dev
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libgstreamer1.0-dev libunwind-dev
 
       - uses: actions/setup-node@v4
         with:
