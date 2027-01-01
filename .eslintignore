@@ -8,3 +8,4 @@ hydra-native/
 chimaera-next/
 src-tauri/target/
 resources/companions/
+supabase/
